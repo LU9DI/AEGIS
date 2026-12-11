@@ -2,7 +2,16 @@ from __future__ import annotations
 
 import unittest
 
-from anonlab.pir import _pack_queries_from_mask, answer_query, create_queries, recover_record, retrieve_for_demo
+from anonlab.pir import (
+    MAX_DATABASE_BYTES,
+    MAX_RECORDS,
+    MAX_RECORD_BYTES,
+    _pack_queries_from_mask,
+    answer_query,
+    create_queries,
+    recover_record,
+    retrieve_for_demo,
+)
 
 
 class TwoServerPIRTests(unittest.TestCase):
@@ -54,6 +63,34 @@ class TwoServerPIRTests(unittest.TestCase):
             answer_query(b"\x00", [b"a", b"bb"])
         with self.assertRaises(ValueError):
             answer_query(b"\x00", [b"", b""])
+
+    def test_resource_bounds_reject_oversized_inputs_before_allocation(self):
+        # A huge record_count must be rejected by validation, not by trying
+        # to allocate a mask/query of that size (1 << record_count).
+        with self.assertRaises(ValueError):
+            create_queries(MAX_RECORDS + 1, 0, _mask_value_for_testing=0)
+        with self.assertRaises(ValueError):
+            _pack_queries_from_mask(MAX_RECORDS + 1, 0, 0)
+        # Boundary itself stays usable.
+        query = create_queries(MAX_RECORDS, MAX_RECORDS - 1, _mask_value_for_testing=0)
+        self.assertEqual(len(query.server_a), MAX_RECORDS // 8)
+        # Oversized rows / answers are rejected like in pir_two_server.
+        with self.assertRaises(ValueError):
+            answer_query(b"\x01", [b"x" * (MAX_RECORD_BYTES + 1)])
+        with self.assertRaises(ValueError):
+            recover_record(b"x" * (MAX_RECORD_BYTES + 1), b"y" * (MAX_RECORD_BYTES + 1))
+        # Database-wide cap: many individually-legal rows can still exceed it.
+        row = b"x" * MAX_RECORD_BYTES
+        rows = [row] * (MAX_DATABASE_BYTES // MAX_RECORD_BYTES + 1)
+        with self.assertRaises(ValueError):
+            answer_query(bytes((len(rows) + 7) // 8), rows)
+        with self.assertRaises(ValueError):
+            retrieve_for_demo(rows, 0)
+        # Records must be a tuple/list of bytes, not e.g. a bytes/str blob.
+        with self.assertRaises(ValueError):
+            answer_query(b"\x01", b"abcd")
+        with self.assertRaises(ValueError):
+            retrieve_for_demo("abcd", 0)
 
     def test_command_demo_is_marked_local_and_non_fhe(self):
         result = retrieve_for_demo(self.records, 0).to_dict()
