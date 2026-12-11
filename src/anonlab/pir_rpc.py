@@ -9,6 +9,15 @@ Two modes are supported:
 
 Remote binds are permitted only in TLS mode, with explicit ``allow_remote=True``.
 This is a research transport, not a production distributed PIR service.
+
+Replay state is process-local unless ``replay_state_path`` is configured, in
+which case nonce admission is persisted (write-ahead, under a cross-process
+advisory lock) before a request is accepted, so replay protection and the
+wall-clock high-water mark survive restarts and overlapping replacement
+processes on a local filesystem (issue #30). Restoring an older copy of the
+state file, a hostile same-UID process, or a host-level clock rollback while
+the endpoint is down remain outside this protection; see the
+``AuthenticatedPirRpcServer`` docstring.
 """
 
 from __future__ import annotations
@@ -21,12 +30,24 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
+import os
 from pathlib import Path
 import secrets
 import ssl
+import stat
 import tempfile
 import time
 from typing import Sequence
+
+try:  # POSIX advisory locking for cross-process replay-state serialization.
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platform
+    fcntl = None  # type: ignore[assignment]
+try:  # Windows byte-range locking fallback.
+    import msvcrt
+except ImportError:  # pragma: no cover - non-Windows platform
+    msvcrt = None  # type: ignore[assignment]
 
 from .pir_two_server import MAX_DATABASE_BYTES, MAX_RECORDS, MAX_RECORD_BYTES, make_query_pair
 
@@ -43,6 +64,9 @@ MAX_REQUEST_RATE = 10_000.0
 MAX_REQUEST_BURST = 10_000
 _REQUEST_DOMAIN = b"AEGIS-PIR-RPC-v1/request\x00"
 _RESPONSE_DOMAIN = b"AEGIS-PIR-RPC-v1/response\x00"
+REPLAY_STATE_SCHEMA_VERSION = 1
+# Bounded by MAX_SEEN_NONCES entries of ~110 encoded bytes each, with headroom.
+MAX_REPLAY_STATE_BYTES = 16 * 1024 * 1024
 
 
 class PirRpcError(RuntimeError):
@@ -208,6 +232,23 @@ class AuthenticatedPirRpcServer:
     caller explicitly sets ``allow_remote=True`` and does not distribute a shared
     HMAC key to clients. Anonymous TLS clients are accepted; server authentication
     is performed by the client using the configured CA and hostname.
+
+    ``replay_state_path`` makes replay protection durable (issue #30): nonce
+    admission and the wall-clock high-water mark are written ahead to that
+    file (mode 0600, atomic replace, fsync) under an exclusive advisory lock
+    on a sibling ``<state>.lock`` file, reloading persisted state under the
+    lock so overlapping old/new processes cannot both admit one nonce and a
+    restart does not reopen the acceptance window. Corrupt, symlinked,
+    wrong-server, over-permissive, or disappeared state fails closed.
+    ``require_persistent_replay_state`` refuses operation without a path;
+    any non-loopback deployment should set both. Residual risks: restoring
+    an older state-file copy (backup/host rollback), a hostile same-UID
+    process ignoring advisory locks or replacing path components (issue
+    #10), weak-locking network filesystems, and a wall clock that steps
+    forward and back entirely while the endpoint is down are not defeated
+    by a local file; strong rollback resistance needs an OS monotonic
+    store, transparency log, or independent quorum. The operator must place
+    the state file in a private directory.
     """
 
     def __init__(
@@ -223,6 +264,8 @@ class AuthenticatedPirRpcServer:
         request_timeout_seconds: float = RPC_READ_TIMEOUT_SECONDS,
         max_requests_per_second: float = DEFAULT_MAX_REQUESTS_PER_SECOND,
         request_burst: int = DEFAULT_REQUEST_BURST,
+        replay_state_path: str | os.PathLike[str] | None = None,
+        require_persistent_replay_state: bool = False,
     ) -> None:
         _validate_server_id(server_id)
         if shared_key is not None:
@@ -260,6 +303,10 @@ class AuthenticatedPirRpcServer:
                 raise ValueError("remote binds require TLS, allow_remote=True, and no client-shared HMAC key")
         if not isinstance(replay_cache_capacity, int) or isinstance(replay_cache_capacity, bool) or not 1 <= replay_cache_capacity <= MAX_SEEN_NONCES:
             raise ValueError(f"replay_cache_capacity must be within 1..{MAX_SEEN_NONCES}")
+        if not isinstance(require_persistent_replay_state, bool):
+            raise ValueError("require_persistent_replay_state must be a bool")
+        if require_persistent_replay_state and replay_state_path is None:
+            raise ValueError("persistent replay state is required but replay_state_path is not configured")
         # Reuse the shared validation rules from the in-process PIR reference server.
         from .pir_two_server import PirReferenceServer
         self._reference = PirReferenceServer(records)
@@ -280,6 +327,16 @@ class AuthenticatedPirRpcServer:
         # nonce -> (wall-clock expiry, monotonic retention deadline)
         self._seen_nonces: OrderedDict[bytes, tuple[float, float]] = OrderedDict()
         self._wall_clock_high_water: float | None = None
+        self._replay_state_path = Path(replay_state_path) if replay_state_path is not None else None
+        self._replay_state_seen = False
+        if self._replay_state_path is not None:
+            # Validate existing state at startup, under the lock, so corrupt
+            # or foreign state fails closed before the listener opens.
+            fd = self._acquire_replay_state_lock()
+            try:
+                self._reload_replay_state_locked()
+            finally:
+                self._release_replay_state_lock(fd)
         self._active_connections = 0
         self._rate_limiter = _GlobalTokenBucket(float(max_requests_per_second), request_burst)
         self._requests_accepted = 0
@@ -384,20 +441,268 @@ class AuthenticatedPirRpcServer:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         await self.close()
 
+    # -- durable replay state (issue #30) --------------------------------
+
+    def _acquire_replay_state_lock(self) -> int:
+        assert self._replay_state_path is not None
+        path = self._replay_state_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.parent / f"{path.name}.lock"
+        if lock_path.is_symlink():
+            raise ValueError("replay state lock path must not be a symbolic link")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
+        except OSError as exc:
+            raise ValueError("replay state lock cannot be opened safely") from exc
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("replay state lock must be a regular file")
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            elif msvcrt is not None:  # pragma: no cover - Windows only
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:  # pragma: no cover - no locking primitive on this platform
+                raise ValueError(
+                    "no cross-process locking primitive is available; "
+                    "refusing persistent replay state"
+                )
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    @staticmethod
+    def _release_replay_state_lock(fd: int) -> None:
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows only
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
+
+    def _load_replay_state(self) -> tuple[OrderedDict[bytes, float], float | None]:
+        """Parse and strictly validate the persisted replay state."""
+        assert self._replay_state_path is not None
+        path = self._replay_state_path
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("replay state must be a regular non-symlink file")
+        metadata = path.stat()
+        if metadata.st_size > MAX_REPLAY_STATE_BYTES:
+            raise ValueError("replay state exceeds the configured size limit")
+        if os.name == "posix" and metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise ValueError("replay state permissions are too broad; require mode 0600")
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            with os.fdopen(fd, "rb", closefd=True) as stream:
+                raw = stream.read(MAX_REPLAY_STATE_BYTES + 1)
+        except OSError as exc:
+            raise ValueError("replay state cannot be read") from exc
+        if len(raw) > MAX_REPLAY_STATE_BYTES:
+            raise ValueError("replay state exceeds the configured size limit")
+        try:
+            state = json.loads(raw.decode("ascii"), object_pairs_hook=_strict_json_object)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("replay state is malformed") from exc
+        if not isinstance(state, dict) or set(state) != {
+            "schema_version", "server_id", "wall_clock_high_water", "nonces",
+        }:
+            raise ValueError("replay state has missing or unknown fields")
+        if state["schema_version"] != REPLAY_STATE_SCHEMA_VERSION or isinstance(
+            state["schema_version"], bool
+        ):
+            raise ValueError("unsupported replay state schema version")
+        if state["server_id"] != self.server_id:
+            raise ValueError("replay state belongs to a different server_id")
+        high_water = state["wall_clock_high_water"]
+        if high_water is not None and (
+            not isinstance(high_water, (int, float))
+            or isinstance(high_water, bool)
+            or not math.isfinite(high_water)
+            or high_water <= 0
+        ):
+            raise ValueError("replay state wall_clock_high_water is invalid")
+        entries = state["nonces"]
+        if not isinstance(entries, list) or len(entries) > MAX_SEEN_NONCES:
+            raise ValueError("replay state nonce list is invalid")
+        nonces: OrderedDict[bytes, float] = OrderedDict()
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) != {"nonce", "wall_expiry"}:
+                raise ValueError("replay state nonce entry is invalid")
+            nonce_hex, wall_expiry = entry["nonce"], entry["wall_expiry"]
+            if (
+                not isinstance(nonce_hex, str)
+                or len(nonce_hex) != NONCE_BYTES * 2
+                or any(ch not in "0123456789abcdef" for ch in nonce_hex)
+                or not isinstance(wall_expiry, (int, float))
+                or isinstance(wall_expiry, bool)
+                or not math.isfinite(wall_expiry)
+                or wall_expiry <= 0
+            ):
+                raise ValueError("replay state nonce entry is invalid")
+            nonce = bytes.fromhex(nonce_hex)
+            if nonce in nonces:
+                raise ValueError("replay state contains duplicate nonces")
+            nonces[nonce] = float(wall_expiry)
+        return nonces, (float(high_water) if high_water is not None else None)
+
+    def _reload_replay_state_locked(self) -> None:
+        """Merge persisted state into memory; caller holds the file lock.
+
+        Persisted membership is authoritative (an overlapping process may
+        have admitted nonces this instance never saw). A nonce already known
+        locally keeps its monotonic retention deadline so repeated reloads
+        cannot extend retention forever; a newly seen persisted nonce gets a
+        deadline covering the remainder of its acceptance window at the
+        high-water mark, bounded by the full 2*skew retention window.
+        """
+        assert self._replay_state_path is not None
+        path = self._replay_state_path
+        if not path.exists() and not path.is_symlink():
+            if self._replay_state_seen or self._seen_nonces:
+                raise ValueError(
+                    "replay state file disappeared; refusing to reset "
+                    "replay protection"
+                )
+            return
+        persisted, persisted_high_water = self._load_replay_state()
+        self._replay_state_seen = True
+        if persisted_high_water is not None and (
+            self._wall_clock_high_water is None
+            or persisted_high_water > self._wall_clock_high_water
+        ):
+            self._wall_clock_high_water = persisted_high_water
+        monotonic_now = time.monotonic()
+        merged: OrderedDict[bytes, tuple[float, float]] = OrderedDict()
+        for nonce, wall_expiry in persisted.items():
+            local = self._seen_nonces.get(nonce)
+            if local is not None and local[0] == wall_expiry:
+                merged[nonce] = local
+            else:
+                reference = self._wall_clock_high_water or wall_expiry
+                remaining = min(
+                    max(0.0, wall_expiry - reference),
+                    2.0 * MAX_CLOCK_SKEW_SECONDS,
+                )
+                merged[nonce] = (wall_expiry, monotonic_now + remaining)
+        # Never drop a locally admitted nonce that persistence somehow lacks
+        # (e.g. state restored from an older copy): keep it until expiry.
+        for nonce, entry in self._seen_nonces.items():
+            merged.setdefault(nonce, entry)
+        self._seen_nonces = merged
+
+    def _persist_replay_state(
+        self,
+        seen: OrderedDict[bytes, tuple[float, float]],
+        high_water: float | None,
+    ) -> None:
+        """Atomically write the candidate state; caller holds the file lock."""
+        assert self._replay_state_path is not None
+        path = self._replay_state_path
+        if path.is_symlink():
+            raise ValueError("replay state path must not be a symbolic link")
+        encoded = _canonical_json({
+            "schema_version": REPLAY_STATE_SCHEMA_VERSION,
+            "server_id": self.server_id,
+            "wall_clock_high_water": high_water,
+            "nonces": [
+                {"nonce": nonce.hex(), "wall_expiry": wall_expiry}
+                for nonce, (wall_expiry, _deadline) in seen.items()
+            ],
+        })
+        if len(encoded) > MAX_REPLAY_STATE_BYTES:
+            raise ValueError("replay state exceeds the configured size limit")
+        fd = -1
+        temporary: str | None = None
+        try:
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+            )
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+            with os.fdopen(fd, "wb", closefd=True) as stream:
+                fd = -1
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            temporary = None
+            if os.name == "posix":
+                dir_fd = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+        self._replay_state_seen = True
+
     def _accept_nonce(self, nonce: bytes, issued_at: int) -> None:
+        if self._replay_state_path is None:
+            seen, high_water = self._admit_nonce(
+                OrderedDict(self._seen_nonces), self._wall_clock_high_water,
+                nonce, issued_at,
+            )
+            self._seen_nonces, self._wall_clock_high_water = seen, high_water
+            return
+        # Durable path: serialize across processes, reload persisted state,
+        # and write the admission ahead before accepting the request, so a
+        # crash or restart after this point cannot replay it. Any state
+        # failure fails closed instead of admitting without protection.
+        try:
+            fd = self._acquire_replay_state_lock()
+        except (ValueError, OSError) as exc:
+            raise PirRpcProtocolError("replay state is unavailable; failing closed") from exc
+        try:
+            try:
+                self._reload_replay_state_locked()
+                seen, high_water = self._admit_nonce(
+                    OrderedDict(self._seen_nonces), self._wall_clock_high_water,
+                    nonce, issued_at,
+                )
+                self._persist_replay_state(seen, high_water)
+            except PirRpcProtocolError:
+                raise
+            except (ValueError, OSError) as exc:
+                raise PirRpcProtocolError(
+                    "replay state is unavailable; failing closed"
+                ) from exc
+            self._seen_nonces, self._wall_clock_high_water = seen, high_water
+        finally:
+            self._release_replay_state_lock(fd)
+
+    def _admit_nonce(
+        self,
+        seen: OrderedDict[bytes, tuple[float, float]],
+        high_water: float | None,
+        nonce: bytes,
+        issued_at: int,
+    ) -> tuple[OrderedDict[bytes, tuple[float, float]], float]:
         wall_now = time.time()
         monotonic_now = time.monotonic()
         # Issue #26: the wall clock can step forward (expiring nonces) and
         # then back, which would reopen the acceptance window for a captured
-        # request. Validate timestamps against the highest wall time this
-        # process has observed, never a rolled-back reading: after a rollback
-        # the endpoint fails closed until the wall clock catches up. The
+        # request. Validate timestamps against the highest wall time observed
+        # (persisted across restarts when replay_state_path is configured,
+        # issue #30), never a rolled-back reading: after a rollback the
+        # endpoint fails closed until the wall clock catches up. The
         # high-water mark only ever moves with observed wall time, not with
         # client-supplied issued_at values, so a future-dated request cannot
         # push it further than the skew window already permits.
-        if self._wall_clock_high_water is None or wall_now > self._wall_clock_high_water:
-            self._wall_clock_high_water = wall_now
-        now = self._wall_clock_high_water
+        if high_water is None or wall_now > high_water:
+            high_water = wall_now
+        now = high_water
         if abs(now - issued_at) > MAX_CLOCK_SKEW_SECONDS:
             raise PirRpcProtocolError("request timestamp is outside accepted window")
         # A nonce must be remembered until its issued_at leaves the acceptance
@@ -409,29 +714,29 @@ class AuthenticatedPirRpcServer:
         # can drop replay history early. Never evict an unexpired nonce to
         # make room: a flood of fresh nonces must not erase replay history.
         # When the cache is full of unexpired nonces, fail closed (same
-        # policy as the ntor/onion replay guards). This state is in-memory
-        # only; durable replay protection across restarts is issue #30.
+        # policy as the ntor/onion replay guards).
         def expired(entry: tuple[float, float]) -> bool:
             wall_expiry, monotonic_deadline = entry
             return wall_expiry < now and monotonic_deadline <= monotonic_now
 
-        while self._seen_nonces:
-            oldest_nonce, oldest_entry = next(iter(self._seen_nonces.items()))
+        while seen:
+            oldest_nonce, oldest_entry = next(iter(seen.items()))
             if not expired(oldest_entry):
                 break
-            self._seen_nonces.pop(oldest_nonce, None)
-        if nonce in self._seen_nonces:
+            seen.pop(oldest_nonce, None)
+        if nonce in seen:
             raise PirRpcProtocolError("request replay detected")
-        if len(self._seen_nonces) >= self._replay_capacity:
+        if len(seen) >= self._replay_capacity:
             # Insertion order is not expiry order (issued_at may be skewed);
             # drop every expired entry before deciding the cache is full.
-            for stale in [n for n, entry in self._seen_nonces.items() if expired(entry)]:
-                del self._seen_nonces[stale]
-        if len(self._seen_nonces) >= self._replay_capacity:
+            for stale in [n for n, entry in seen.items() if expired(entry)]:
+                del seen[stale]
+        if len(seen) >= self._replay_capacity:
             raise PirRpcProtocolError("replay cache is full; failing closed")
         wall_expiry = issued_at + MAX_CLOCK_SKEW_SECONDS
         monotonic_deadline = monotonic_now + max(0.0, wall_expiry - now)
-        self._seen_nonces[nonce] = (wall_expiry, monotonic_deadline)
+        seen[nonce] = (wall_expiry, monotonic_deadline)
+        return seen, high_water
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Bound concurrent handlers and slow clients. asyncio creates a task per
