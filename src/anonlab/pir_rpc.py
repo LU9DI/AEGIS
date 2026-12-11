@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 from pathlib import Path
 import secrets
 import ssl
@@ -34,6 +35,9 @@ PROTOCOL = "AEGIS-PIR-RPC-v1"
 MAX_FRAME_BYTES = 2_000_000
 NONCE_BYTES = 32
 MAX_CLOCK_SKEW_SECONDS = 60
+# A future-dated request (issued_at up to one skew window ahead) keeps its
+# nonce until issued_at + skew, i.e. up to two skew windows after admission.
+NONCE_RETENTION_SECONDS = 2 * MAX_CLOCK_SKEW_SECONDS
 MAX_SEEN_NONCES = 65_536
 MAX_ACTIVE_RPC_CONNECTIONS = 128
 RPC_READ_TIMEOUT_SECONDS = 5.0
@@ -201,6 +205,20 @@ class _GlobalTokenBucket:
         return True
 
 
+def required_replay_cache_capacity(max_requests_per_second: float, request_burst: int) -> int:
+    """Minimum replay-cache capacity for an admitted rate/burst (issue #23).
+
+    The token bucket admits at most ``request_burst + rate * T`` requests in
+    any interval of length ``T``, and every admitted nonce may be retained
+    for ``NONCE_RETENTION_SECONDS``. Capacity below
+    ``burst + ceil(rate * retention) + 1`` (the +1 covers the inclusive
+    expiry boundary: an entry is dropped only strictly after its wall
+    expiry) lets sustained admitted load fill the cache with unexpired
+    nonces, after which the endpoint fails closed for all new requests.
+    """
+    return request_burst + math.ceil(max_requests_per_second * NONCE_RETENTION_SECONDS - 1e-9) + 1
+
+
 class AuthenticatedPirRpcServer:
     """One RPC endpoint over a fixed replicated database.
 
@@ -260,6 +278,17 @@ class AuthenticatedPirRpcServer:
                 raise ValueError("remote binds require TLS, allow_remote=True, and no client-shared HMAC key")
         if not isinstance(replay_cache_capacity, int) or isinstance(replay_cache_capacity, bool) or not 1 <= replay_cache_capacity <= MAX_SEEN_NONCES:
             raise ValueError(f"replay_cache_capacity must be within 1..{MAX_SEEN_NONCES}")
+        required_capacity = required_replay_cache_capacity(
+            float(max_requests_per_second), request_burst
+        )
+        if replay_cache_capacity < required_capacity:
+            raise ValueError(
+                f"replay_cache_capacity must be at least {required_capacity} for "
+                f"max_requests_per_second={max_requests_per_second:g} and "
+                f"request_burst={request_burst} (burst + rate * "
+                f"{NONCE_RETENTION_SECONDS}s nonce retention + 1); lower the "
+                "rate/burst or raise the capacity"
+            )
         # Reuse the shared validation rules from the in-process PIR reference server.
         from .pir_two_server import PirReferenceServer
         self._reference = PirReferenceServer(records)

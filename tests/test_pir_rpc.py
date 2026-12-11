@@ -348,22 +348,71 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await server.close()
 
-    async def test_replay_cache_flood_cannot_evict_unexpired_nonce(self):
+    def test_replay_cache_flood_cannot_evict_unexpired_nonce(self):
+        # Issue #21/#23: saturation is exercised at _accept_nonce level
+        # because a valid rate/burst/capacity combination (issue #23) can
+        # no longer fill the cache through admitted network load alone.
+        # Smallest valid config: rate=0.1/s, burst=1 -> capacity 14.
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        server = AuthenticatedPirRpcServer(
+            records, server_id="replica-a", shared_key=secrets.token_bytes(32),
+            replay_cache_capacity=14, max_requests_per_second=0.1, request_burst=1,
+        )
+        victim = secrets.token_bytes(32)
+        self._accept_at(server, victim, 1_000, wall=1_000.0, monotonic=0.0)
+        for _ in range(13):
+            self._accept_at(
+                server, secrets.token_bytes(32), 1_000, wall=1_000.0, monotonic=0.0
+            )
+        # Full of unexpired nonces: fresh nonce fails closed, victim stays.
+        with self.assertRaisesRegex(PirRpcProtocolError, "replay cache is full"):
+            self._accept_at(
+                server, secrets.token_bytes(32), 1_000, wall=1_000.0, monotonic=0.0
+            )
+        with self.assertRaisesRegex(PirRpcProtocolError, "replay detected"):
+            self._accept_at(server, victim, 1_000, wall=1_000.0, monotonic=0.0)
+        # Recovery after every entry leaves the acceptance window.
+        self._accept_at(
+            server, secrets.token_bytes(32), 1_121, wall=1_121.0, monotonic=121.0
+        )
+
+    def test_replay_capacity_must_cover_rate_over_retention_window(self):
+        # Issue #23: a nonce can be retained for up to two skew windows
+        # (120 s), so capacity must cover burst + rate * 120 (+1 boundary
+        # entry); otherwise sustained admitted load predictably fills the
+        # cache and the endpoint fails closed for everyone.
         records = tuple(bytes([i]) * 4 for i in range(32))
         key = secrets.token_bytes(32)
-        server = await AuthenticatedPirRpcServer(
-            records, server_id="replica-a", shared_key=key, replay_cache_capacity=2,
-            max_requests_per_second=1000.0, request_burst=1000,
-        ).start()
-        try:
-            victim = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-            self.assertTrue(await self._submit(server.port, self._frame(key, victim)))
-            for _ in range(3):
-                flood = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-                await self._submit(server.port, self._frame(key, flood))
-            self.assertEqual(await self._submit(server.port, self._frame(key, victim)), b"")
-        finally:
-            await server.close()
+        # Boundary: rate=1/s, burst=1 -> required 1 + 120 + 1 = 122.
+        AuthenticatedPirRpcServer(
+            records, server_id="replica-a", shared_key=key,
+            replay_cache_capacity=122, max_requests_per_second=1.0, request_burst=1,
+        )
+        with self.assertRaisesRegex(ValueError, "replay_cache_capacity.*122"):
+            AuthenticatedPirRpcServer(
+                records, server_id="replica-a", shared_key=key,
+                replay_cache_capacity=121, max_requests_per_second=1.0, request_burst=1,
+            )
+        # Fractional rate rounds up: 2.5/s, burst=10 -> 10 + 300 + 1 = 311.
+        with self.assertRaisesRegex(ValueError, "replay_cache_capacity.*311"):
+            AuthenticatedPirRpcServer(
+                records, server_id="replica-a", shared_key=key,
+                replay_cache_capacity=310, max_requests_per_second=2.5, request_burst=10,
+            )
+        # Maximum rate/burst can never fit the maximum cache.
+        with self.assertRaisesRegex(ValueError, "replay_cache_capacity"):
+            AuthenticatedPirRpcServer(
+                records, server_id="replica-a", shared_key=key,
+                max_requests_per_second=10_000.0, request_burst=10_000,
+            )
+        # Small custom capacity with the default rate/burst is unsafe.
+        with self.assertRaisesRegex(ValueError, "replay_cache_capacity"):
+            AuthenticatedPirRpcServer(
+                records, server_id="replica-a", shared_key=key,
+                replay_cache_capacity=1_000,
+            )
+        # Default configuration remains valid.
+        AuthenticatedPirRpcServer(records, server_id="replica-a", shared_key=key)
 
     def test_duplicate_json_keys_in_envelope_are_rejected(self):
         key = secrets.token_bytes(32)

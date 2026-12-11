@@ -23,7 +23,7 @@ Do not rotate the CA and leaf certificate in one step unless client trust is alr
 
 ## Aggregate token bucket
 
-Each replica enforces a single aggregate token bucket (default 100 accepted requests/second and burst 128). Configuration is bounded to 0.1–10,000 requests/second and burst 1–10,000. The server exports only aggregate `requests_accepted`, `requests_rate_limited`, and `active_connections` counters. It intentionally stores no per-client IP, peer address or request identifier in the rate-limiter state.
+Each replica enforces a single aggregate token bucket (default 100 accepted requests/second and burst 128). Configuration is bounded to 0.1–10,000 requests/second and burst 1–10,000, and startup additionally rejects combinations whose replay cache cannot cover burst + rate × 120 s nonce retention (+1 boundary entry), so sustained admitted load cannot predictably fill the cache and fail the endpoint closed (issue #23). The server exports only aggregate `requests_accepted`, `requests_rate_limited`, and `active_connections` counters. It intentionally stores no per-client IP, peer address or request identifier in the rate-limiter state.
 
 This prevents excess application-level PIR computation once a request has been parsed and validated, but does not rate-limit TLS handshakes at the edge, prevent distributed denial-of-service, or isolate heavy clients from legitimate users. A public deployment still requires operator-managed edge controls, alerting, abuse policy, and load testing. Per-IP throttling is not implemented because it would collect/link client network identity and is often ineffective behind anonymity relays.
 
