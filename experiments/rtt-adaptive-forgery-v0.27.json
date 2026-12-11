@@ -1,0 +1,93 @@
+{
+  "baseline_attacker_share_median": 0.04,
+  "clients_per_topology": 25,
+  "seed": 20261211,
+  "strategies": {
+    "at_floor": {
+      "drop": {
+        "capture_mean": 0.386,
+        "capture_median": 0.33999999999999997,
+        "failures": 0
+      },
+      "off": {
+        "capture_mean": 0.386,
+        "capture_median": 0.33999999999999997,
+        "failures": 0
+      },
+      "penalize": {
+        "capture_mean": 0.386,
+        "capture_median": 0.33999999999999997,
+        "failures": 0
+      }
+    },
+    "at_threshold": {
+      "drop": {
+        "capture_mean": 0.458,
+        "capture_median": 0.4,
+        "failures": 0
+      },
+      "off": {
+        "capture_mean": 0.458,
+        "capture_median": 0.4,
+        "failures": 0
+      },
+      "penalize": {
+        "capture_mean": 0.458,
+        "capture_median": 0.4,
+        "failures": 0
+      }
+    },
+    "floor_x1.05": {
+      "drop": {
+        "capture_mean": 0.37,
+        "capture_median": 0.32,
+        "failures": 0
+      },
+      "off": {
+        "capture_mean": 0.37,
+        "capture_median": 0.32,
+        "failures": 0
+      },
+      "penalize": {
+        "capture_mean": 0.37,
+        "capture_median": 0.32,
+        "failures": 0
+      }
+    },
+    "floor_x1.3": {
+      "drop": {
+        "capture_mean": 0.264,
+        "capture_median": 0.24,
+        "failures": 0
+      },
+      "off": {
+        "capture_mean": 0.264,
+        "capture_median": 0.24,
+        "failures": 0
+      },
+      "penalize": {
+        "capture_mean": 0.264,
+        "capture_median": 0.24,
+        "failures": 0
+      }
+    },
+    "naive": {
+      "drop": {
+        "capture_mean": 0.016,
+        "capture_median": 0.0,
+        "failures": 0
+      },
+      "off": {
+        "capture_mean": 0.994,
+        "capture_median": 1.0,
+        "failures": 0
+      },
+      "penalize": {
+        "capture_mean": 0.05,
+        "capture_median": 0.04,
+        "failures": 0
+      }
+    }
+  },
+  "topologies": 20
+}
