@@ -2130,6 +2130,16 @@ class TelescopingClient:
                 raise ValueError("maximum laboratory circuit length reached")
             if any(hop.descriptor.identity_digest == target.identity_digest for hop in self.hops):
                 raise ValueError("relay already exists in this circuit")
+            # Defense in depth for callers not using a verified route: a
+            # shared onion key lets one holder decrypt two hops, and a
+            # duplicate endpoint is the same relay under another identity.
+            if any(hop.descriptor.onion_public_key == target.onion_public_key for hop in self.hops):
+                raise ValueError("relay onion key already exists in this circuit")
+            if any(
+                (hop.descriptor.host, hop.descriptor.port) == (target.host, target.port)
+                for hop in self.hops
+            ):
+                raise ValueError("relay endpoint already exists in this circuit")
             if self._verified_route is not None:
                 self._verified_route.assert_usable()
             last = self.hops[-1]
