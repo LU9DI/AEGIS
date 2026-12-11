@@ -284,6 +284,116 @@ class SignedDirectoryTests(unittest.TestCase):
             self.assertEqual(verifier.revocation_epoch, 0)
             self.assertEqual(verifier.revoked_relay_ids, frozenset())
 
+    def test_stale_verifier_cannot_overwrite_newer_descriptor_sequence(self) -> None:
+        # Issue #12: two independently initialized verifiers share one
+        # state_path. The stale instance must revalidate against the newer
+        # persisted sequence instead of last-writer-wins overwriting it.
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            first = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            stale = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            first.apply_revocations(self.empty_revocations, now=self.now)
+            rotated = self.issue_descriptor(sequence=2, onion_key=raw_x25519_public(X25519PrivateKey.generate()))
+            first.verify_descriptor(rotated, now=self.now + 1)
+
+            with self.assertRaisesRegex(ValueError, "sequence rollback"):
+                stale.verify_descriptor(self.descriptor, now=self.now + 2)
+            # Re-applying the already-persisted snapshot must not erase seq 2.
+            stale.apply_revocations(self.empty_revocations, now=self.now + 2)
+
+            restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            with self.assertRaisesRegex(ValueError, "sequence rollback"):
+                restarted.verify_descriptor(self.descriptor, now=self.now + 3)
+            self.assertEqual(restarted.verify_descriptor(rotated, now=self.now + 3).sequence, 2)
+
+    def test_stale_verifier_cannot_overwrite_newer_revocation_epoch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            first = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            stale = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            first.apply_revocations(self.empty_revocations, now=self.now)
+            stale.apply_revocations(self.empty_revocations, now=self.now)
+            relay_id = self.descriptor["relay_id"]
+            newer = self.authority.sign_revocations([relay_id], epoch=2, now=self.now + 1)
+            first.apply_revocations(newer, now=self.now + 1)
+
+            with self.assertRaisesRegex(ValueError, "revocation snapshot rollback"):
+                stale.apply_revocations(self.empty_revocations, now=self.now + 2)
+            with self.assertRaisesRegex(ValueError, "identity is revoked"):
+                stale.verify_descriptor(self.descriptor, now=self.now + 2)
+
+            restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            self.assertEqual(restarted.revocation_epoch, 2)
+            self.assertIn(relay_id, restarted.revoked_relay_ids)
+
+    def test_deleted_state_file_fails_closed_instead_of_resetting_rollback_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            verifier.apply_revocations(self.empty_revocations, now=self.now)
+            verifier.verify_descriptor(self.descriptor, now=self.now + 1)
+            state_path.unlink()
+            rotated = self.issue_descriptor(sequence=2, onion_key=raw_x25519_public(X25519PrivateKey.generate()))
+            with self.assertRaisesRegex(ValueError, "state file disappeared"):
+                verifier.verify_descriptor(rotated, now=self.now + 2)
+
+    def test_concurrent_verifiers_do_not_lose_each_others_updates(self) -> None:
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            first = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            second = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            first.apply_revocations(self.empty_revocations, now=self.now)
+            other_identity = Ed25519PrivateKey.generate()
+            rounds = 20
+            mine = [self.issue_descriptor(sequence=seq) for seq in range(1, rounds + 1)]
+            theirs = []
+            for seq in range(1, rounds + 1):
+                unsigned = create_relay_descriptor(
+                    other_identity, raw_x25519_public(X25519PrivateKey.generate()),
+                    "127.0.0.1", 9002, now=self.now, sequence=seq,
+                )
+                theirs.append(self.authority.certify(unsigned, now=self.now))
+            errors: list[BaseException] = []
+
+            def advance(verifier: DirectoryVerifier, descriptors: list[dict]) -> None:
+                try:
+                    for descriptor in descriptors:
+                        verifier.verify_descriptor(descriptor, now=self.now + 1)
+                except BaseException as exc:  # collected and asserted below
+                    errors.append(exc)
+
+            threads = [
+                threading.Thread(target=advance, args=(first, mine)),
+                threading.Thread(target=advance, args=(second, theirs)),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+
+            restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            self.assertEqual(restarted.verify_descriptor(mine[-1], now=self.now + 2).sequence, rounds)
+            self.assertEqual(restarted.verify_descriptor(theirs[-1], now=self.now + 2).sequence, rounds)
+            with self.assertRaisesRegex(ValueError, "sequence rollback"):
+                restarted.verify_descriptor(mine[-2], now=self.now + 2)
+            with self.assertRaisesRegex(ValueError, "sequence rollback"):
+                restarted.verify_descriptor(theirs[-2], now=self.now + 2)
+
+    @unittest.skipUnless(os.name == "posix", "symlink lock check is POSIX-specific")
+    def test_symlinked_state_lock_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            (Path(directory) / "elsewhere").write_text("x", encoding="ascii")
+            (Path(directory) / "state.json.lock").symlink_to(Path(directory) / "elsewhere")
+            verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+            with self.assertRaisesRegex(ValueError, "lock"):
+                verifier.apply_revocations(self.empty_revocations, now=self.now)
+            self.assertEqual(verifier.revocation_epoch, 0)
+
     def test_route_materialization_requires_fresh_revocations(self) -> None:
         verifier = DirectoryVerifier(self.authority.public_key_bytes)
         with self.assertRaisesRegex(ValueError, "no verified revocation snapshot"):

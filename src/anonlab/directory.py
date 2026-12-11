@@ -8,6 +8,8 @@ caller persists it.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import hmac
@@ -22,6 +24,15 @@ import tempfile
 import threading
 import time
 from typing import Any, Mapping
+
+try:  # POSIX advisory locking for cross-process state serialization.
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platform
+    fcntl = None  # type: ignore[assignment]
+try:  # Windows byte-range locking fallback.
+    import msvcrt
+except ImportError:  # pragma: no cover - non-Windows platform
+    msvcrt = None  # type: ignore[assignment]
 
 try:
     from cryptography.exceptions import InvalidSignature
@@ -372,6 +383,16 @@ class DirectoryVerifier:
     process. Strong rollback resistance needs an OS monotonic store, transparency
     log, or independent quorum. ``require_persistent_state`` refuses operation
     without a configured state file.
+
+    A state path may be shared by multiple verifier instances/processes on a
+    local filesystem: mutations and route-currency checks take an exclusive
+    advisory lock on a sibling ``<state>.lock`` file and reload/revalidate the
+    persisted state while holding it, so a stale instance cannot overwrite a
+    newer descriptor sequence or revocation epoch (issue #12). Advisory locks
+    do not stop a hostile same-UID process that ignores them or replaces path
+    components (issue #10), and network filesystems with weak locking are out
+    of scope. If no locking primitive is available, persistent operation
+    fails closed instead of silently racing.
     """
 
     def __init__(
@@ -391,6 +412,8 @@ class DirectoryVerifier:
         self._state_path = Path(state_path) if state_path is not None else None
         self._require_persistent_state = require_persistent_state
         self._lock = threading.RLock()
+        self._state_lock_depth = 0
+        self._state_lock_fd: int | None = None
         self._revocation_epoch = 0
         self._revocation_digest: bytes | None = None
         self._revocation_expires_at: int | None = None
@@ -624,6 +647,131 @@ class DirectoryVerifier:
         self._latest_descriptor_sequence = latest
         self._descriptor_sequence_digest = latest_digests
 
+    @contextmanager
+    def _serialized_state(self) -> Iterator[None]:
+        """Serialize durable-state access across instances and processes.
+
+        Caller must hold ``self._lock``. Re-entrant for nested calls on the
+        same instance (circuit verification calls descriptor verification);
+        other instances/processes block on the advisory file lock. State is
+        reloaded and revalidated under the lock before the caller acts, so
+        decisions never use a stale in-memory high-water mark.
+        """
+        if self._state_path is None:
+            yield
+            return
+        if self._state_lock_depth > 0:
+            self._state_lock_depth += 1
+            try:
+                yield
+            finally:
+                self._state_lock_depth -= 1
+            return
+        fd = self._acquire_state_file_lock()
+        self._state_lock_fd = fd
+        self._state_lock_depth = 1
+        try:
+            self._refresh_state_locked()
+            yield
+        finally:
+            self._state_lock_depth = 0
+            self._state_lock_fd = None
+            self._release_state_file_lock(fd)
+
+    def _acquire_state_file_lock(self) -> int:
+        assert self._state_path is not None
+        path = self._state_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.parent / f"{path.name}.lock"
+        if lock_path.is_symlink():
+            raise ValueError("directory state lock path must not be a symbolic link")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
+        except OSError as exc:
+            raise ValueError("directory state lock cannot be opened safely") from exc
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("directory state lock must be a regular file")
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            elif msvcrt is not None:  # pragma: no cover - Windows only
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:  # pragma: no cover - no locking primitive on this platform
+                raise ValueError(
+                    "no cross-process locking primitive is available; "
+                    "refusing persistent directory state"
+                )
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    @staticmethod
+    def _release_state_file_lock(fd: int) -> None:
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows only
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
+
+    def _refresh_state_locked(self) -> None:
+        """Reload persisted state under the file lock, refusing downgrades."""
+        assert self._state_path is not None
+        path = self._state_path
+        if not path.exists() and not path.is_symlink():
+            if self._revocation_epoch > 0 or self._latest_descriptor_sequence:
+                raise ValueError(
+                    "directory state file disappeared; refusing to reset "
+                    "anti-rollback state"
+                )
+            return
+        prior = (
+            self._revocation_epoch,
+            self._revocation_digest,
+            self._revocation_expires_at,
+            self._revocation_snapshot,
+            set(self._revoked_relay_ids),
+            dict(self._latest_descriptor_sequence),
+            dict(self._descriptor_sequence_digest),
+        )
+        self._load_state()
+        downgrade = self._revocation_epoch < prior[0] or (
+            self._revocation_epoch == prior[0]
+            and prior[1] is not None
+            and self._revocation_digest != prior[1]
+        )
+        if not downgrade:
+            for relay_id, sequence in prior[5].items():
+                current = self._latest_descriptor_sequence.get(relay_id, 0)
+                if current < sequence or (
+                    current == sequence
+                    and self._descriptor_sequence_digest.get((relay_id, sequence))
+                    != prior[6].get((relay_id, sequence))
+                ):
+                    downgrade = True
+                    break
+        if downgrade:
+            (
+                self._revocation_epoch,
+                self._revocation_digest,
+                self._revocation_expires_at,
+                self._revocation_snapshot,
+                self._revoked_relay_ids,
+                self._latest_descriptor_sequence,
+                self._descriptor_sequence_digest,
+            ) = prior
+            raise ValueError(
+                "directory state file was rolled back below the observed "
+                "anti-rollback high-water marks"
+            )
+
     def _ensure_fresh_revocations(self, now: int) -> None:
         if self._revocation_epoch < 1 or self._revocation_expires_at is None:
             raise ValueError("no verified revocation snapshot; fail closed before building a circuit")
@@ -631,7 +779,7 @@ class DirectoryVerifier:
             raise ValueError("revocation snapshot expired; refresh directory and revocations")
 
     def apply_revocations(self, snapshot: Mapping[str, Any], *, now: int | None = None) -> None:
-        with self._lock:
+        with self._lock, self._serialized_state():
             if set(snapshot) != _REVOCATION_KEYS:
                 raise ValueError("revocation snapshot has missing or unknown fields")
             body = {key: snapshot[key] for key in _REVOCATION_BODY_KEYS}
@@ -695,7 +843,7 @@ class DirectoryVerifier:
         max_hops: int = 5,
     ) -> list[Any]:
         """Verify a full route and require a current signed revocation feed."""
-        with self._lock:
+        with self._lock, self._serialized_state():
             current = _now_seconds(now)
             self._ensure_fresh_revocations(current)
             if not isinstance(descriptors, list) or not descriptors:
@@ -722,7 +870,7 @@ class DirectoryVerifier:
         max_hops: int = 5,
     ) -> VerifiedCircuitRoute:
         """Return a short-lived route object for the high-level client API."""
-        with self._lock:
+        with self._lock, self._serialized_state():
             if self._state_path is None:
                 raise ValueError("persistent directory state is required to issue a verified circuit route")
             current = _now_seconds(now)
@@ -741,7 +889,7 @@ class DirectoryVerifier:
             )
 
     def _assert_route_current(self, route: VerifiedCircuitRoute, now: int) -> None:
-        with self._lock:
+        with self._lock, self._serialized_state():
             self._ensure_fresh_revocations(now)
             if route.authority_key_fingerprint != self._authority_fingerprint:
                 raise ValueError("verified route trust anchor no longer matches")
@@ -764,13 +912,13 @@ class DirectoryVerifier:
         The caller should additionally compare the returned identity with the
         identity claimed in the authenticated transport transcript.
         """
-        with self._lock:
+        with self._lock, self._serialized_state():
             current = _now_seconds(now)
             self._ensure_fresh_revocations(current)
             return self.verify_descriptor(descriptor, now=current)
 
     def verify_descriptor(self, descriptor: Mapping[str, Any], *, now: int | None = None) -> VerifiedRelayDescriptor:
-        with self._lock:
+        with self._lock, self._serialized_state():
             if set(descriptor) != _SIGNED_DESCRIPTOR_KEYS:
                 raise ValueError("descriptor must include exactly the relay and authority signatures")
             body = _descriptor_body(descriptor)
