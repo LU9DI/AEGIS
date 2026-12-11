@@ -614,6 +614,62 @@ class SignedDirectoryTests(unittest.TestCase):
             self.assertEqual(restarted.revocation_epoch, verifier.revocation_epoch)
 
     @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_ancestor_writable_by_others_fails_closed(self) -> None:
+        # Issue #10: a private immediate parent is not enough when a
+        # grandparent is group/world-writable without the sticky bit --
+        # another local user could rename the parent away and substitute
+        # their own state directory.
+        with tempfile.TemporaryDirectory() as directory:
+            grandparent = Path(directory) / "shared"
+            parent = grandparent / "private"
+            parent.mkdir(parents=True)
+            parent.chmod(0o700)
+            grandparent.chmod(0o777)
+            with self.assertRaisesRegex(ValueError, "ancestor"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes,
+                    state_path=parent / "state.json",
+                )
+            self.assertFalse((parent / "state.json").exists())
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_ancestor_sticky_shared_directory_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            grandparent = Path(directory) / "shared"
+            parent = grandparent / "private"
+            parent.mkdir(parents=True)
+            parent.chmod(0o700)
+            grandparent.chmod(0o1777)
+            state_path = parent / "state.json"
+            verifier = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            verifier.apply_revocations(self.empty_revocations, now=self.now)
+            restarted = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            self.assertEqual(restarted.revocation_epoch, verifier.revocation_epoch)
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_ancestor_symlink_to_writable_directory_fails_closed(self) -> None:
+        # A symlinked ancestor above the immediate parent is tolerated
+        # only when its target cannot be rewritten by other local users.
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            parent = shared / "private"
+            parent.mkdir(parents=True)
+            parent.chmod(0o700)
+            shared.chmod(0o777)
+            alias = Path(directory) / "alias"
+            alias.symlink_to(shared, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "ancestor"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes,
+                    state_path=alias / "private" / "state.json",
+                )
+            self.assertFalse((parent / "state.json").exists())
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
     def test_created_state_parent_is_private_despite_permissive_umask(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "nested" / "state.json"

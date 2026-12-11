@@ -236,32 +236,50 @@ def create_relay_descriptor(
 
 
 def _validate_state_parent(parent: Path, label: str) -> None:
-    """Reject an unsafe immediate parent directory for durable state.
+    """Reject an unsafe parent directory chain for durable state (issue #10).
 
-    A symlinked parent redirects state to a location the operator did not
-    name, and a group/world-writable parent without the sticky bit lets
-    other local users replace the state or lock file between checks. A
-    parent that does not exist yet is created (and then revalidated) by
-    the persist/lock paths. Only the immediate parent is checked; higher
-    ancestors are a documented residual (issue #10).
+    A symlinked immediate parent redirects state to a location the operator
+    did not name, and a group/world-writable directory without the sticky
+    bit lets other local users replace its entries between checks. That
+    applies to every ancestor, not just the immediate parent: a writable
+    grandparent lets another user rename the whole parent directory away
+    and substitute their own state/lock files, so each existing ancestor
+    is checked. A symlinked ancestor above the immediate parent is not
+    rejected outright (system paths such as a symlinked home or ``/tmp``
+    alias are common), but its target must be a directory that is not
+    group/world-writable without the sticky bit, and the directory holding
+    the symlink is itself checked as an ancestor, so other users cannot
+    repoint it. Components that do not exist yet are created (and then
+    revalidated) by the persist/lock paths; their existing ancestors are
+    still checked here. This remains pathname-based hardening: it does
+    not pin the chain with ``openat``/directory descriptors, and a hostile
+    same-UID process is still out of scope (issue #10).
     """
-    try:
-        metadata = parent.lstat()
-    except FileNotFoundError:
-        return
-    except OSError as exc:
-        raise ValueError(f"{label} parent cannot be inspected") from exc
-    if stat.S_ISLNK(metadata.st_mode):
-        raise ValueError(f"{label} parent must not be a symbolic link")
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError(f"{label} parent must be a directory")
-    if os.name == "posix":
-        writable_by_others = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        if writable_by_others and not metadata.st_mode & stat.S_ISVTX:
-            raise ValueError(
-                f"{label} parent is group/world-writable without the "
-                "sticky bit; other local users could replace the state"
-            )
+    absolute = parent.absolute()
+    for depth, component in enumerate((absolute, *absolute.parents)):
+        role = "parent" if depth == 0 else "ancestor"
+        try:
+            metadata = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise ValueError(f"{label} {role} cannot be inspected") from exc
+        if stat.S_ISLNK(metadata.st_mode):
+            if depth == 0:
+                raise ValueError(f"{label} parent must not be a symbolic link")
+            try:
+                metadata = component.stat()
+            except OSError as exc:
+                raise ValueError(f"{label} ancestor cannot be inspected") from exc
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError(f"{label} {role} must be a directory")
+        if os.name == "posix":
+            writable_by_others = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+            if writable_by_others and not metadata.st_mode & stat.S_ISVTX:
+                raise ValueError(
+                    f"{label} {role} is group/world-writable without the "
+                    "sticky bit; other local users could replace the state"
+                )
 
 
 def _ensure_state_parent(parent: Path, label: str) -> None:
@@ -456,9 +474,10 @@ class DirectoryAuthority:
     downgrade below its in-memory high-water marks, and a disappeared
     file is refused, but a fresh process cannot tell a restored backup
     from the original), advisory locks do not stop a hostile same-UID
-    process, ancestors above the immediate parent are not proven
-    (issue #10), and a second process sharing the key but *not* the
-    state file is outside this registry. Strong rollback resistance
+    process, the ancestor chain is validated by pathname rather than
+    pinned with directory descriptors (issue #10), and a second process
+    sharing the key but *not* the state file is outside this registry.
+    Strong rollback resistance
     still needs an OS monotonic store, transparency log, or quorum;
     do not describe this signer as a production directory authority.
     """
@@ -900,14 +919,15 @@ class DirectoryVerifier:
     of scope. If no locking primitive is available, persistent operation
     fails closed instead of silently racing.
 
-    On POSIX the immediate parent directory must not be a symlink or
+    On POSIX the immediate parent directory must not be a symlink, no
+    ancestor directory (or symlinked ancestor's target) may be
     group/world-writable without the sticky bit (a sticky shared directory
     such as ``/tmp`` still prevents other users from replacing our files),
     and the state and lock files must be regular, singly-linked, owned by
     the effective UID, and mode 0600; metadata is checked on the opened
-    descriptor, not by pathname. Ancestors above the immediate parent and
-    hostile same-UID processes remain residual risks (issue #10): this is
-    pathname-based hardening, not an ``openat`` directory-chain proof.
+    descriptor, not by pathname. Hostile same-UID processes remain a
+    residual risk (issue #10): the ancestor chain is validated by
+    pathname, not pinned with an ``openat`` directory-chain proof.
     """
 
     def __init__(
