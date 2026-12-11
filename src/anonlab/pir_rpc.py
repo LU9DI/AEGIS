@@ -488,8 +488,15 @@ class AuthenticatedPirRpcServer:
                 raise PirRpcProtocolError("issued_at must be an integer Unix timestamp")
             nonce_text = payload["nonce"]
             query = _decode_b64(payload["query"], "query")
-            if len(query) != self._reference.query_bytes:
-                raise PirRpcProtocolError("query has an invalid size")
+            # Issue #18: validate the full query-mask shape (length and
+            # unused trailing bits) before admission, so a malformed query
+            # cannot consume a rate token or reserve a replay-cache entry.
+            # Previously only the length was checked here and trailing-bit
+            # validation happened inside answer(), after both were burned.
+            try:
+                self._reference.validate_query_mask(query)
+            except ValueError as exc:
+                raise PirRpcProtocolError("query mask is malformed") from exc
             # An aggregate token bucket limits total endpoint work without storing
             # per-client identifiers, which could become an anonymity side channel.
             # Rate-limit before recording the nonce so rejected/over-limit or

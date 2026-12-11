@@ -320,14 +320,57 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
             await writer.wait_closed()
 
-    def _frame(self, key, nonce_text, issued_at=None):
+    def _frame(self, key, nonce_text, issued_at=None, query=b"\x00" * 4):
         payload = {
             "protocol": "AEGIS-PIR-RPC-v1", "server_id": "replica-a",
             "nonce": nonce_text,
             "issued_at": int(time.time()) if issued_at is None else issued_at,
-            "query": base64.b64encode(b"\x00" * 4).decode("ascii"),
+            "query": base64.b64encode(query).decode("ascii"),
         }
         return _signed_envelope(payload, key, _REQUEST_DOMAIN)
+
+    async def test_malformed_query_burns_neither_nonce_nor_rate_token(self):
+        # Issue #18: query-mask shape (length AND unused trailing bits) must
+        # be validated before admission. With burst=1, a malformed request
+        # that consumed the only token -- or reserved the nonce in the
+        # replay cache -- would make the valid retry below fail.
+        # 10 records -> 2-byte mask; bits 10..15 of the last byte are unused.
+        records = tuple(bytes([i]) * 4 for i in range(10))
+        key = secrets.token_bytes(32)
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="replica-a", shared_key=key,
+            replay_cache_capacity=14, max_requests_per_second=0.1, request_burst=1,
+        ).start()
+        try:
+            nonce = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+            # Wrong mask length.
+            self.assertEqual(
+                await self._submit(server.port, self._frame(key, nonce, query=b"\x00")), b""
+            )
+            # Correct length, but sets a bit beyond the database size.
+            self.assertEqual(
+                await self._submit(
+                    server.port, self._frame(key, nonce, query=b"\x00\x04")
+                ),
+                b"",
+            )
+            self.assertEqual(len(server._seen_nonces), 0)
+            # Same nonce, now well-formed: admitted, proving neither the
+            # replay cache nor the single burst token was burned above.
+            self.assertTrue(
+                await self._submit(
+                    server.port, self._frame(key, nonce, query=b"\x00\x00")
+                )
+            )
+            # And the accepted request is replay-protected as usual.
+            self.assertEqual(
+                await self._submit(
+                    server.port, self._frame(key, nonce, query=b"\x00\x00")
+                ),
+                b"",
+            )
+        finally:
+            await server.close()
 
     async def test_pad_bit_nonce_variant_is_not_a_replay_bypass(self):
         records = tuple(bytes([i]) * 4 for i in range(32))
