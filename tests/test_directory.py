@@ -933,6 +933,68 @@ class SignedDirectoryTests(unittest.TestCase):
             self.verifier.verify_circuit_descriptors(
                 [self.descriptor, other], now=self.now + 1
             )
+    def _forged_small_order_descriptor(self, identity_public: bytes) -> dict:
+        # For a small-order identity key A, [k]A vanishes (identity A) or is
+        # attacker-computable, so R=[S]B with arbitrary S forges a relay
+        # signature without any private key. Build that forgery honestly.
+        prime = 2**255 - 19
+        d = -121665 * pow(121666, prime - 2, prime) % prime
+        by = 4 * pow(5, prime - 2, prime) % prime
+        xx = (by * by - 1) * pow(d * by * by + 1, prime - 2, prime) % prime
+        bx = pow(xx, (prime + 3) // 8, prime)
+        if (bx * bx - xx) % prime:
+            bx = bx * pow(2, (prime - 1) // 4, prime) % prime
+        if bx % 2:
+            bx = prime - bx
+
+        def add(point, other):
+            x1, y1 = point; x2, y2 = other
+            t = d * x1 * x2 * y1 * y2 % prime
+            return ((x1 * y2 + x2 * y1) * pow(1 + t, prime - 2, prime) % prime,
+                    (y1 * y2 + x1 * x2) * pow(1 - t, prime - 2, prime) % prime)
+
+        def encode(point):
+            x, y = point
+            raw = bytearray(y.to_bytes(32, "little")); raw[31] |= (x & 1) << 7
+            return bytes(raw)
+
+        scalar, result, base = 123456789, (0, 1), (bx, by)
+        while scalar:
+            if scalar & 1:
+                result = add(result, base)
+            base = add(base, base); scalar >>= 1
+        body = {
+            "schema_version": 1,
+            "relay_id": relay_identity_digest(identity_public).hex(),
+            "identity_public_key": identity_public.hex(),
+            "onion_public_key": raw_x25519_public(self.onion_private).hex(),
+            "host": "127.0.0.1", "port": 9001,
+            "not_before": self.now, "expires_at": self.now + 3600,
+            "sequence": 1, "serial": "ab" * 16,
+            "protocol": "malebolge-lab-ntor-v1",
+        }
+        signature = encode(result) + (123456789).to_bytes(32, "little")
+        return {**body, "relay_signature": signature.hex()}
+
+    def test_small_order_identity_key_cannot_be_certified_or_verified(self) -> None:
+        for identity_public in (bytes([1]) + bytes(31), bytes(32)):
+            with self.subTest(identity_public=identity_public.hex()):
+                forged = self._forged_small_order_descriptor(identity_public)
+                with self.assertRaisesRegex(ValueError, "small-order|non-canonical"):
+                    self.authority.certify(forged, now=self.now)
+                # Even with a (hypothetical) authority signature attached,
+                # client verification must refuse the identity key itself.
+                signed = {**forged, "authority_signature": "00" * 64}
+                with self.assertRaisesRegex(ValueError, "small-order|non-canonical"):
+                    self.verifier.verify_descriptor(signed, now=self.now + 1)
+
+    def test_small_order_or_noncanonical_authority_key_rejected(self) -> None:
+        prime = 2**255 - 19
+        noncanonical = (prime + 1).to_bytes(32, "little")  # y = p+1 aliases y=1
+        for key in (bytes([1]) + bytes(31), bytes(32), noncanonical):
+            with self.subTest(key=key.hex()):
+                with self.assertRaisesRegex(ValueError, "small-order|non-canonical"):
+                    DirectoryVerifier(key)
 
 
 if __name__ == "__main__":
