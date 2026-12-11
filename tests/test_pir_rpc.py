@@ -390,3 +390,58 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(rpc.time, "time", return_value=1_000_119.0):
             with self.assertRaises(PirRpcProtocolError):
                 server._accept_nonce(nonce, 1_000_060)
+
+    def _accept_at(self, server, nonce, issued_at, wall, monotonic):
+        from unittest import mock
+        import anonlab.pir_rpc as rpc
+        with (
+            mock.patch.object(rpc.time, "time", return_value=wall),
+            mock.patch.object(rpc.time, "monotonic", return_value=monotonic),
+        ):
+            server._accept_nonce(nonce, issued_at)
+
+    def _server(self, **kwargs):
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        return AuthenticatedPirRpcServer(
+            records, server_id="replica-a", shared_key=secrets.token_bytes(32), **kwargs
+        )
+
+    def test_wall_clock_forward_jump_then_rollback_cannot_replay(self):
+        # Issue #26: accept at t=1000, clock steps forward past expiry so a
+        # fresh request triggers cleanup, then steps back; the captured
+        # request must not become acceptable again.
+        server = self._server()
+        nonce, fresh = secrets.token_bytes(32), secrets.token_bytes(32)
+        self._accept_at(server, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+        self._accept_at(server, fresh, 1_200, wall=1_200.0, monotonic=10.0)
+        with self.assertRaises(PirRpcProtocolError):
+            self._accept_at(server, nonce, 1_000, wall=1_000.0, monotonic=20.0)
+
+    def test_nonce_retained_until_both_monotonic_and_wall_windows_pass(self):
+        # Wall clock advances 30s, then rolls back and stalls: even after the
+        # monotonic retention deadline, the nonce must be kept while the
+        # highest observed wall time is still inside its acceptance window.
+        server = self._server()
+        nonce, fresh = secrets.token_bytes(32), secrets.token_bytes(32)
+        self._accept_at(server, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+        self._accept_at(server, fresh, 1_030, wall=1_030.0, monotonic=30.0)
+        with self.assertRaises(PirRpcProtocolError):
+            self._accept_at(server, nonce, 1_000, wall=990.0, monotonic=200.0)
+
+    def test_rollback_fails_closed_until_wall_clock_catches_up(self):
+        server = self._server()
+        self._accept_at(server, secrets.token_bytes(32), 1_200, wall=1_200.0, monotonic=0.0)
+        # A fresh, correctly timestamped request for the rolled-back clock is
+        # refused rather than reopening the old acceptance window.
+        with self.assertRaises(PirRpcProtocolError):
+            self._accept_at(server, secrets.token_bytes(32), 1_000, wall=1_000.0, monotonic=10.0)
+        # Once the wall clock catches up to the high-water mark, service resumes.
+        self._accept_at(server, secrets.token_bytes(32), 1_200, wall=1_200.0, monotonic=20.0)
+
+    def test_nonce_reusable_after_both_windows_expire(self):
+        server = self._server()
+        nonce = secrets.token_bytes(32)
+        self._accept_at(server, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+        # Same nonce value with a new timestamp after wall expiry and the
+        # monotonic retention deadline: the cache entry must not ban it forever.
+        self._accept_at(server, nonce, 1_200, wall=1_200.0, monotonic=200.0)

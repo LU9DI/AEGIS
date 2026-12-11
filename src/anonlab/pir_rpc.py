@@ -277,7 +277,9 @@ class AuthenticatedPirRpcServer:
         self._request_timeout_seconds = float(request_timeout_seconds)
         self.host = host
         self._replay_capacity = replay_cache_capacity
-        self._seen_nonces: OrderedDict[bytes, float] = OrderedDict()
+        # nonce -> (wall-clock expiry, monotonic retention deadline)
+        self._seen_nonces: OrderedDict[bytes, tuple[float, float]] = OrderedDict()
+        self._wall_clock_high_water: float | None = None
         self._active_connections = 0
         self._rate_limiter = _GlobalTokenBucket(float(max_requests_per_second), request_burst)
         self._requests_accepted = 0
@@ -383,18 +385,39 @@ class AuthenticatedPirRpcServer:
         await self.close()
 
     def _accept_nonce(self, nonce: bytes, issued_at: int) -> None:
-        now = time.time()
+        wall_now = time.time()
+        monotonic_now = time.monotonic()
+        # Issue #26: the wall clock can step forward (expiring nonces) and
+        # then back, which would reopen the acceptance window for a captured
+        # request. Validate timestamps against the highest wall time this
+        # process has observed, never a rolled-back reading: after a rollback
+        # the endpoint fails closed until the wall clock catches up. The
+        # high-water mark only ever moves with observed wall time, not with
+        # client-supplied issued_at values, so a future-dated request cannot
+        # push it further than the skew window already permits.
+        if self._wall_clock_high_water is None or wall_now > self._wall_clock_high_water:
+            self._wall_clock_high_water = wall_now
+        now = self._wall_clock_high_water
         if abs(now - issued_at) > MAX_CLOCK_SKEW_SECONDS:
             raise PirRpcProtocolError("request timestamp is outside accepted window")
         # A nonce must be remembered until its issued_at leaves the acceptance
         # window (issued_at + skew), which can be up to 2*skew after insertion
-        # for future-dated requests. Expire only entries past that point, and
-        # never evict an unexpired nonce to make room: a flood of fresh nonces
-        # must not erase replay history. When the cache is full of unexpired
-        # nonces, fail closed (same policy as the ntor/onion replay guards).
+        # for future-dated requests. Retention is bounded by both clocks: an
+        # entry expires only after its wall expiry has passed at the
+        # high-water mark AND its monotonic retention deadline has elapsed,
+        # so neither a forward wall step nor a stalled/rolled-back wall clock
+        # can drop replay history early. Never evict an unexpired nonce to
+        # make room: a flood of fresh nonces must not erase replay history.
+        # When the cache is full of unexpired nonces, fail closed (same
+        # policy as the ntor/onion replay guards). This state is in-memory
+        # only; durable replay protection across restarts is issue #30.
+        def expired(entry: tuple[float, float]) -> bool:
+            wall_expiry, monotonic_deadline = entry
+            return wall_expiry < now and monotonic_deadline <= monotonic_now
+
         while self._seen_nonces:
-            oldest_nonce, oldest_expiry = next(iter(self._seen_nonces.items()))
-            if oldest_expiry >= now:
+            oldest_nonce, oldest_entry = next(iter(self._seen_nonces.items()))
+            if not expired(oldest_entry):
                 break
             self._seen_nonces.pop(oldest_nonce, None)
         if nonce in self._seen_nonces:
@@ -402,11 +425,13 @@ class AuthenticatedPirRpcServer:
         if len(self._seen_nonces) >= self._replay_capacity:
             # Insertion order is not expiry order (issued_at may be skewed);
             # drop every expired entry before deciding the cache is full.
-            for stale in [n for n, expiry in self._seen_nonces.items() if expiry < now]:
+            for stale in [n for n, entry in self._seen_nonces.items() if expired(entry)]:
                 del self._seen_nonces[stale]
         if len(self._seen_nonces) >= self._replay_capacity:
             raise PirRpcProtocolError("replay cache is full; failing closed")
-        self._seen_nonces[nonce] = issued_at + MAX_CLOCK_SKEW_SECONDS
+        wall_expiry = issued_at + MAX_CLOCK_SKEW_SECONDS
+        monotonic_deadline = monotonic_now + max(0.0, wall_expiry - now)
+        self._seen_nonces[nonce] = (wall_expiry, monotonic_deadline)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Bound concurrent handlers and slow clients. asyncio creates a task per

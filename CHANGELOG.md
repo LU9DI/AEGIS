@@ -1,3 +1,7 @@
+## Unreleased
+
+- PIR RPC replay guard hardened against wall-clock jumps (issue #26): request timestamps are validated against the highest wall time observed by the process, so a forward step followed by a rollback cannot reopen the acceptance window for a captured request; after a rollback the endpoint fails closed until the wall clock catches up. Nonce retention now requires both the wall-clock expiry (at the high-water mark) and a monotonic retention deadline to pass before an entry is dropped, and a full cache of unexpired nonces still fails closed without evicting live entries. The replay cache remains in-memory only: durable protection across process restarts is still issue #30, and no production-security claim is made.
+
 ## v0.26.0 — TLS certificate lifecycle and aggregate RPC rate limiting
 
 - Added live TLS leaf-certificate rotation on the existing listener. A candidate context validates a certificate/key pair before the active listener context changes; the API returns the new leaf certificate SHA-256 fingerprint for deployment audit records.
