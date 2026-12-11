@@ -15,6 +15,14 @@ from typing import Sequence
 
 from . import __version__
 
+# Resource bounds, aligned with pir_two_server (record/database sizes) and
+# with this module's own CLI demo cap (record count). Without them a caller
+# could force allocations proportional to an arbitrary record_count
+# (1 << record_count masks) or row width before any validation ran.
+MAX_RECORDS = 65_536
+MAX_RECORD_BYTES = 1_048_576
+MAX_DATABASE_BYTES = 64 * 1024 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class PIRQueryPair:
@@ -54,8 +62,8 @@ class PIRResult:
 
 
 def _query_len(record_count: int) -> int:
-    if not isinstance(record_count, int) or isinstance(record_count, bool) or record_count < 1:
-        raise ValueError("record_count must be an integer >= 1")
+    if not isinstance(record_count, int) or isinstance(record_count, bool) or not 1 <= record_count <= MAX_RECORDS:
+        raise ValueError(f"record_count must be an integer in [1, {MAX_RECORDS}]")
     return (record_count + 7) // 8
 
 
@@ -87,15 +95,26 @@ def create_queries(record_count: int, index: int, *, _mask_value_for_testing: in
     return PIRQueryPair(query_a, query_b, record_count)
 
 
-def answer_query(query: bytes, records: Sequence[bytes]) -> bytes:
-    """Compute XOR of the rows selected by one query vector."""
-    if not records:
-        raise ValueError("database must contain at least one record")
+def _validate_records(records: Sequence[bytes]) -> int:
+    """Return the common row width, rejecting unbounded databases."""
+    if not isinstance(records, (tuple, list)) or not records:
+        raise ValueError("records must be a non-empty tuple or list of bytes")
+    _query_len(len(records))
     if not all(isinstance(row, bytes) for row in records):
         raise ValueError("all database records must be bytes")
     row_size = len(records[0])
-    if row_size < 1 or any(len(row) != row_size for row in records):
-        raise ValueError("database rows must have a common positive byte length")
+    if not 1 <= row_size <= MAX_RECORD_BYTES or any(len(row) != row_size for row in records):
+        raise ValueError(
+            f"database rows must have a common byte length in [1, {MAX_RECORD_BYTES}]"
+        )
+    if len(records) * row_size > MAX_DATABASE_BYTES:
+        raise ValueError(f"database exceeds {MAX_DATABASE_BYTES} bytes")
+    return row_size
+
+
+def answer_query(query: bytes, records: Sequence[bytes]) -> bytes:
+    """Compute XOR of the rows selected by one query vector."""
+    row_size = _validate_records(records)
     length = _query_len(len(records))
     if not isinstance(query, bytes) or len(query) != length:
         raise ValueError("query length does not match database size")
@@ -110,17 +129,17 @@ def answer_query(query: bytes, records: Sequence[bytes]) -> bytes:
 
 
 def recover_record(answer_a: bytes, answer_b: bytes) -> bytes:
-    if not isinstance(answer_a, bytes) or not isinstance(answer_b, bytes) or not answer_a or len(answer_a) != len(answer_b):
-        raise ValueError("server answers must have the same positive byte length")
+    if (not isinstance(answer_a, bytes) or not isinstance(answer_b, bytes)
+            or not 1 <= len(answer_a) <= MAX_RECORD_BYTES or len(answer_a) != len(answer_b)):
+        raise ValueError(
+            f"server answers must have the same byte length in [1, {MAX_RECORD_BYTES}]"
+        )
     return bytes(a ^ b for a, b in zip(answer_a, answer_b))
 
 
 def retrieve_for_demo(records: Sequence[bytes], index: int) -> PIRResult:
     """Run both non-colluding server computations locally; no network is used."""
-    if not records or any(not isinstance(row, bytes) for row in records):
-        raise ValueError("records must be a non-empty sequence of bytes")
-    if any(len(row) != len(records[0]) or not row for row in records):
-        raise ValueError("all records must share a positive fixed width")
+    _validate_records(records)
     queries = create_queries(len(records), index)
     a = answer_query(queries.server_a, records)
     b = answer_query(queries.server_b, records)
@@ -142,8 +161,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--index", type=int, default=17)
     args = parser.parse_args(argv)
     try:
-        if args.records < 1 or args.records > 65536:
-            raise ValueError("--records must be within 1..65536")
+        if args.records < 1 or args.records > MAX_RECORDS:
+            raise ValueError(f"--records must be within 1..{MAX_RECORDS}")
         records = [f"demo-row-{i:08d}".encode("ascii").ljust(32, b" ") for i in range(args.records)]
         result = retrieve_for_demo(records, args.index)
         print(json.dumps(result.to_dict(), indent=2, sort_keys=True))
