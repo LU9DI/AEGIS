@@ -78,7 +78,7 @@ def test_checkpoint_atomic_persistence_round_trip(tmp_path):
     checkpoint = SnapshotCheckpoint()
     checkpoint.verify_and_advance(_manifest(key, sequence=12), key.public_key())
     path = tmp_path / "state" / "checkpoint.json"
-    path.parent.mkdir()
+    path.parent.mkdir(mode=0o700)
     save_checkpoint(path, checkpoint)
     restored = load_checkpoint(path)
     assert restored.sequence == checkpoint.sequence
@@ -87,11 +87,14 @@ def test_checkpoint_atomic_persistence_round_trip(tmp_path):
 
 def test_checkpoint_loader_rejects_malformed_or_unknown_schema(tmp_path):
     from anonlab.pir_manifest import load_checkpoint
+    import os
     path = tmp_path / "checkpoint.json"
     path.write_text('{"schema_version":99,"sequence":1,"manifest_digest":"' + '00' * 32 + '"}')
+    os.chmod(path, 0o600)
     with pytest.raises(ManifestError, match="schema"):
         load_checkpoint(path)
     path.write_text('{broken json')
+    os.chmod(path, 0o600)
     with pytest.raises(ManifestError, match="load checkpoint"):
         load_checkpoint(path)
 
@@ -105,11 +108,14 @@ def test_checkpoint_save_rejects_inconsistent_state(tmp_path):
 
 def test_checkpoint_loader_rejects_duplicate_keys_and_noncanonical_digest(tmp_path):
     from anonlab.pir_manifest import load_checkpoint
+    import os
     path = tmp_path / "checkpoint.json"
     path.write_text('{"schema_version":1,"sequence":5,"sequence":9,"manifest_digest":"' + "ab" * 32 + '"}')
+    os.chmod(path, 0o600)
     with pytest.raises(ManifestError):
         load_checkpoint(path)
     path.write_text('{"schema_version":1,"sequence":5,"manifest_digest":"' + "AB" * 32 + '"}')
+    os.chmod(path, 0o600)
     with pytest.raises(ManifestError):
         load_checkpoint(path)
 
@@ -118,3 +124,86 @@ def test_checkpoint_save_rejects_bool_sequence(tmp_path):
     from anonlab.pir_manifest import save_checkpoint
     with pytest.raises(ManifestError):
         save_checkpoint(tmp_path / "c.json", SnapshotCheckpoint(sequence=True, manifest_digest=b"\x00" * 32))
+
+
+def test_checkpoint_stale_writer_cannot_roll_back_persisted_state(tmp_path):
+    from anonlab.pir_manifest import load_checkpoint, save_checkpoint
+    path = tmp_path / "checkpoint.json"
+    save_checkpoint(path, SnapshotCheckpoint(sequence=12, manifest_digest=b"\x0c" * 32))
+    # A stale process holding an older checkpoint must not overwrite the
+    # newer persisted state and reopen the rollback window after restart.
+    with pytest.raises(ManifestError, match="rollback"):
+        save_checkpoint(path, SnapshotCheckpoint(sequence=5, manifest_digest=b"\x05" * 32))
+    assert load_checkpoint(path).sequence == 12
+    # Same sequence with a different digest is equivocation, not an update.
+    with pytest.raises(ManifestError, match="equivocation"):
+        save_checkpoint(path, SnapshotCheckpoint(sequence=12, manifest_digest=b"\xff" * 32))
+    assert load_checkpoint(path).manifest_digest == b"\x0c" * 32
+    # Re-saving the identical state is idempotent; advancing still works.
+    save_checkpoint(path, SnapshotCheckpoint(sequence=12, manifest_digest=b"\x0c" * 32))
+    save_checkpoint(path, SnapshotCheckpoint(sequence=13, manifest_digest=b"\x0d" * 32))
+    assert load_checkpoint(path).sequence == 13
+
+
+def test_checkpoint_save_refuses_to_overwrite_malformed_state(tmp_path):
+    import os
+    from anonlab.pir_manifest import save_checkpoint
+    path = tmp_path / "checkpoint.json"
+    path.write_text("{broken json")
+    os.chmod(path, 0o600)
+    with pytest.raises(ManifestError):
+        save_checkpoint(path, SnapshotCheckpoint(sequence=1, manifest_digest=b"\x01" * 32))
+    assert path.read_text() == "{broken json"
+
+
+def test_checkpoint_symlink_target_rejected_on_save_and_load(tmp_path):
+    from anonlab.pir_manifest import load_checkpoint, save_checkpoint
+    real = tmp_path / "real.json"
+    save_checkpoint(real, SnapshotCheckpoint(sequence=3, manifest_digest=b"\x03" * 32))
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+    with pytest.raises(ManifestError):
+        load_checkpoint(link)
+    with pytest.raises(ManifestError):
+        save_checkpoint(link, SnapshotCheckpoint(sequence=4, manifest_digest=b"\x04" * 32))
+    assert load_checkpoint(real).sequence == 3
+
+
+def test_checkpoint_load_rejects_broad_permissions_and_hard_links(tmp_path):
+    import os
+    from anonlab.pir_manifest import load_checkpoint, save_checkpoint
+    path = tmp_path / "checkpoint.json"
+    save_checkpoint(path, SnapshotCheckpoint(sequence=3, manifest_digest=b"\x03" * 32))
+    os.chmod(path, 0o644)
+    with pytest.raises(ManifestError):
+        load_checkpoint(path)
+    os.chmod(path, 0o600)
+    alias = tmp_path / "alias.json"
+    os.link(path, alias)
+    with pytest.raises(ManifestError):
+        load_checkpoint(path)
+
+
+def test_checkpoint_concurrent_writers_never_regress(tmp_path):
+    import threading
+    from anonlab.pir_manifest import load_checkpoint, save_checkpoint
+    path = tmp_path / "checkpoint.json"
+    save_checkpoint(path, SnapshotCheckpoint(sequence=1, manifest_digest=b"\x01" * 32))
+    errors = []
+
+    def writer(sequence):
+        try:
+            save_checkpoint(
+                path,
+                SnapshotCheckpoint(sequence=sequence, manifest_digest=bytes([sequence]) * 32),
+            )
+        except ManifestError as exc:  # losing writer fails closed
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(seq,)) for seq in (9, 10, 8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in threads)
+    assert load_checkpoint(path).sequence == 10
