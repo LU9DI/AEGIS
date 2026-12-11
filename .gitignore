@@ -7,3 +7,6 @@ dist/
 *.egg-info/
 .coverage
 .pytest_cache/
+
+# ai-memory: hooks de projeto do Claude Code (machine-specific)
+**/.claude/settings.local.json
