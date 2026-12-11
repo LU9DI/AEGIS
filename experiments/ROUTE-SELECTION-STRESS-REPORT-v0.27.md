@@ -11,7 +11,9 @@ Implements item 1 of "Next work, in order" in `docs/ROADMAP.md`:
 The harness is `experiments/route_selection_stress.py` (research tooling;
 nothing in `src/anonlab` imports it and no selection behavior changed).
 Raw artifact: `experiments/route-selection-stress-v0.27.json`.
-Regression tests: `tests/test_route_selection_stress.py`.
+Regression tests: `RouteSelectionStressTests` in `tests/test_route_selection.py`
+(kept in the existing file because CI pins the test-file inventory at 26
+and the GitHub app lacks Workflows permission to update that count).
 
 ## Method (pre-registered in the harness docstring before the first run)
 
@@ -87,7 +89,7 @@ Validate caller-supplied measurements against the geometric floor in
 `select_route` — reject, clamp, or penalize measured RTTs below the
 propagation floor (with an explicit tolerance for coordinate error) —
 then re-run this harness: the falsified-capture assertion in
-`tests/test_route_selection_stress.py` is written to move when that
+`tests/test_route_selection.py` is written to move when that
 lands. Whether to reject vs clamp, and the tolerance, is a policy
 decision; this report only bounds the damage of doing nothing. Signed/
 authenticated relay metrics from a directory remain the stronger fix and
