@@ -182,6 +182,112 @@ class SignedDirectoryTests(unittest.TestCase):
             thread.join()
         self.assertEqual(sorted(outcomes), ["issued", "refused"])
 
+    def test_durable_authority_registry_survives_restart(self) -> None:
+        # Issue #7: with state_path, a restarted authority (same key) must
+        # refuse the conflicts the process-local registry already refused.
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "authority-state.json"
+            authority = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            issued = self.issue_descriptor(sequence=2, authority=authority)
+            authority.sign_revocations(["a" * 40], epoch=2, now=self.now)
+            self.assertTrue(state_path.exists())
+            if os.name == "posix":
+                self.assertEqual(state_path.stat().st_mode & 0o777, 0o600)
+
+            restarted = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            # Identical re-certification stays idempotent across restart.
+            again = restarted.certify(
+                {k: v for k, v in issued.items() if k != "authority_signature"},
+                now=self.now,
+            )
+            self.assertEqual(again, issued)
+            with self.assertRaisesRegex(ValueError, "conflicting descriptor"):
+                self.issue_descriptor(sequence=2, port=9002, authority=restarted)
+            with self.assertRaisesRegex(ValueError, "sequence rollback"):
+                self.issue_descriptor(sequence=1, authority=restarted)
+            with self.assertRaisesRegex(ValueError, "serial"):
+                self.issue_descriptor(sequence=3, serial=issued["serial"], authority=restarted)
+            with self.assertRaisesRegex(ValueError, "epoch rollback"):
+                restarted.sign_revocations(["a" * 40], epoch=1, now=self.now)
+            with self.assertRaisesRegex(ValueError, "cannot be un-revoked"):
+                restarted.sign_revocations([], epoch=3, now=self.now)
+            # Rejected attempts did not advance the durable registry.
+            self.assertEqual(
+                self.issue_descriptor(sequence=3, authority=restarted)["sequence"], 3
+            )
+
+    def test_durable_authority_registry_serializes_across_instances(self) -> None:
+        # Two instances sharing key + state_path model two processes: the
+        # stale instance must revalidate under the file lock, and concurrent
+        # conflicting certification yields exactly one issuance.
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "authority-state.json"
+            first = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            stale = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            self.issue_descriptor(sequence=1, authority=first)
+            with self.assertRaisesRegex(ValueError, "conflicting descriptor"):
+                self.issue_descriptor(sequence=1, port=9002, authority=stale)
+
+            outcomes: list[str] = []
+
+            def attempt(authority: DirectoryAuthority, port: int) -> None:
+                try:
+                    self.issue_descriptor(sequence=2, port=port, authority=authority)
+                    outcomes.append("issued")
+                except ValueError:
+                    outcomes.append("refused")
+
+            threads = [
+                threading.Thread(target=attempt, args=(first, 9101)),
+                threading.Thread(target=attempt, args=(stale, 9102)),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(sorted(outcomes), ["issued", "refused"])
+
+    def test_durable_authority_state_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "authority-state.json"
+            authority = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            self.issue_descriptor(sequence=1, authority=authority)
+            # Bound to the authority key fingerprint.
+            with self.assertRaisesRegex(ValueError, "different authority key"):
+                DirectoryAuthority(DirectoryAuthority.generate().private_key, state_path=state_path)
+            # Tampered/malformed state fails closed instead of resetting.
+            state = json.loads(state_path.read_text(encoding="ascii"))
+            state["issued_serials"] = []
+            state_path.write_text(
+                json.dumps(state, sort_keys=True, separators=(",", ":")), encoding="ascii"
+            )
+            if os.name == "posix":
+                state_path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "inconsistent"):
+                DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            state_path.write_text('{"schema_version":1,', encoding="ascii")
+            if os.name == "posix":
+                state_path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            # require_persistent_state refuses a process-local-only signer.
+            with self.assertRaisesRegex(ValueError, "persistent"):
+                DirectoryAuthority(self.authority.private_key, require_persistent_state=True)
+
+    def test_authority_state_write_failure_does_not_advance_registry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "authority-state.json"
+            authority = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            with patch.object(DirectoryAuthority, "_persist_candidate", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    self.issue_descriptor(sequence=1, authority=authority)
+            # Nothing was issued or recorded: the same descriptor succeeds now.
+            self.assertEqual(self.issue_descriptor(sequence=1, authority=authority)["sequence"], 1)
+            with patch.object(DirectoryAuthority, "_persist_candidate", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    authority.sign_revocations([], epoch=1, now=self.now)
+            self.assertEqual(authority.sign_revocations([], epoch=1, now=self.now)["epoch"], 1)
+
     def test_revoked_relay_is_rejected(self) -> None:
         relay_id = self.descriptor["relay_id"]
         snapshot = self.authority.sign_revocations([relay_id], epoch=2, now=self.now + 10)
