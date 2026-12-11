@@ -1,0 +1,103 @@
+{
+  "baseline": {
+    "concentration_exit": {
+      "distinct_median": 12.5,
+      "herfindahl_median": 0.1104,
+      "top1_share_median": 0.2
+    },
+    "concentration_middle": {
+      "distinct_median": 12.0,
+      "herfindahl_median": 0.112,
+      "top1_share_median": 0.2
+    },
+    "diversity_violations": 0,
+    "failures": 0,
+    "median_estimated_rtt_ms": 301.403,
+    "median_score_ms": 307.74,
+    "selections": 500
+  },
+  "churn": {
+    "churn_fraction_non_guard": 0.3,
+    "diversity_violations": 0,
+    "failures": 0,
+    "median_score_ms": 316.541,
+    "selections": 500,
+    "success_rate": 1.0
+  },
+  "config": {
+    "clients_per_topology": 25,
+    "relays_per_topology": 60,
+    "seed": 20261211,
+    "topologies": 20,
+    "unknown_link_fraction": 0.2
+  },
+  "experiment": "route-selection-stress",
+  "falsified_metrics": {
+    "baseline_attacker_share_median": 0.04,
+    "capture_either_share_median": 1.0,
+    "capture_exit_share_median": 0.94,
+    "capture_middle_share_median": 0.8,
+    "diversity_violations": 0,
+    "physically_impossible_advertised_links": 4357
+  },
+  "guard_loss": {
+    "attempts": 500,
+    "fail_closed": 500,
+    "fail_closed_rate": 1.0
+  },
+  "live_network": false,
+  "policy_tradeoff": {
+    "default_max_same_country_3": {
+      "concentration_exit": {
+        "distinct_median": 12.5,
+        "herfindahl_median": 0.1104,
+        "top1_share_median": 0.2
+      },
+      "diversity_violations": 0,
+      "failures": 0,
+      "median_score_ms": 307.74,
+      "selections": 500
+    },
+    "high_unknown_link_penalty_60ms": {
+      "concentration_exit": {
+        "distinct_median": 13.0,
+        "herfindahl_median": 0.1072,
+        "top1_share_median": 0.2
+      },
+      "diversity_violations": 0,
+      "failures": 0,
+      "median_score_ms": 317.412,
+      "selections": 500
+    },
+    "no_load_failure_penalties": {
+      "concentration_exit": {
+        "distinct_median": 13.0,
+        "herfindahl_median": 0.104,
+        "top1_share_median": 0.16
+      },
+      "diversity_violations": 0,
+      "failures": 0,
+      "median_score_ms": 300.963,
+      "selections": 500
+    },
+    "strict_max_same_country_1": {
+      "concentration_exit": {
+        "distinct_median": 12.0,
+        "herfindahl_median": 0.1104,
+        "top1_share_median": 0.2
+      },
+      "diversity_violations": 0,
+      "failures": 0,
+      "median_score_ms": 346.598,
+      "selections": 500
+    }
+  },
+  "roadmap_source": "docs/ROADMAP.md Next work item 1",
+  "stale_metrics": {
+    "compared_selections": 500,
+    "median_regret_pct": 0.749,
+    "p90_regret_pct": 106.418,
+    "share_with_any_regret": 0.524
+  },
+  "synthetic": true
+}
