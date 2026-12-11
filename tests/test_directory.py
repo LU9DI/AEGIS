@@ -164,6 +164,50 @@ class SignedDirectoryTests(unittest.TestCase):
         snapshot = self.authority.sign_revocations(["a" * 40], epoch=3, now=self.now + 2)
         self.assertEqual(snapshot["epoch"], 3)
 
+    def test_authority_refuses_to_certify_revoked_relay(self) -> None:
+        # Issue #7 consistency: once the authority revokes a relay, it must
+        # not issue fresh descriptors for it (clients without the latest
+        # revocation snapshot would otherwise accept the new descriptor),
+        # nor re-certify the pre-revocation one idempotently.
+        relay_id = self.descriptor["relay_id"]
+        self.authority.sign_revocations([relay_id], epoch=2, now=self.now + 1)
+        refused_serial = "ab" * 16
+        with self.assertRaisesRegex(ValueError, "revoked relay"):
+            self.issue_descriptor(sequence=2, serial=refused_serial)
+        with self.assertRaisesRegex(ValueError, "revoked relay"):
+            self.authority.certify(
+                {k: v for k, v in self.descriptor.items() if k != "authority_signature"},
+                now=self.now,
+            )
+        # The refusal is per-relay and records nothing: another relay can
+        # still be certified, reusing the refused attempt's serial.
+        other_unsigned = create_relay_descriptor(
+            Ed25519PrivateKey.generate(),
+            raw_x25519_public(X25519PrivateKey.generate()),
+            "127.0.0.1",
+            9002,
+            now=self.now,
+            sequence=1,
+            serial=refused_serial,
+        )
+        certified = self.authority.certify(other_unsigned, now=self.now)
+        self.assertNotEqual(certified["relay_id"], relay_id)
+
+    def test_durable_authority_refuses_revoked_relay_across_instances(self) -> None:
+        # A stale instance sharing key + state_path must see a revocation
+        # recorded by another instance before certifying (reload under lock).
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "authority-state.json"
+            first = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            stale = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            issued = self.issue_descriptor(sequence=2, authority=first)
+            first.sign_revocations([issued["relay_id"]], epoch=2, now=self.now)
+            with self.assertRaisesRegex(ValueError, "revoked relay"):
+                self.issue_descriptor(sequence=3, authority=stale)
+            restarted = DirectoryAuthority(self.authority.private_key, state_path=state_path)
+            with self.assertRaisesRegex(ValueError, "revoked relay"):
+                self.issue_descriptor(sequence=3, authority=restarted)
+
     def test_authority_registry_serializes_concurrent_conflicting_certification(self) -> None:
         authority = DirectoryAuthority.generate()
         outcomes: list[str] = []
