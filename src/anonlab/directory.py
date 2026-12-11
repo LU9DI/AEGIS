@@ -55,6 +55,14 @@ SIGNATURE_BYTES = 64
 MAX_DESCRIPTOR_LIFETIME_SECONDS = 24 * 60 * 60
 MAX_REVOCATION_LIFETIME_SECONDS = 6 * 60 * 60
 MAX_STATE_BYTES = 4 * 1024 * 1024
+# A revoked relay ID occupies 43 bytes in a canonical JSON list, and a
+# persistent verifier stores the cumulative list twice (top level and
+# inside the signed snapshot): 32,768 IDs cost ~2.8 MiB, leaving headroom
+# under MAX_STATE_BYTES for descriptor high-water marks. Without this
+# bound the authority could sign a snapshot no persistent verifier can
+# store, and an unauthenticated oversized snapshot would be sorted and
+# canonicalized before its signature is even checked.
+MAX_REVOKED_RELAY_IDS = 32_768
 STATE_SCHEMA_VERSION = 1
 _AUTHORITY_STATE_LABEL = "authority issuance state"
 CLOCK_SKEW_SECONDS = 30
@@ -622,7 +630,9 @@ class DirectoryAuthority:
             raise ValueError(f"{label} revocation epoch is invalid")
         digest_text = state["revocation_digest"]
         revoked = state["revoked_relay_ids"]
-        if not isinstance(revoked, list) or any(
+        if not isinstance(revoked, list) or len(revoked) > MAX_REVOKED_RELAY_IDS:
+            raise ValueError(f"{label} revocations exceed the maximum snapshot size")
+        if any(
             not isinstance(item, str) or not _HEX_40.fullmatch(item) for item in revoked
         ):
             raise ValueError(f"{label} revocations are invalid")
@@ -791,6 +801,10 @@ class DirectoryAuthority:
         if not isinstance(revoked_relay_ids, (list, tuple, set)):
             raise ValueError("revoked relay IDs must be a list, tuple, or set")
         values = list(revoked_relay_ids)
+        if len(values) > MAX_REVOKED_RELAY_IDS:
+            raise ValueError(
+                f"revocation snapshot exceeds the maximum of {MAX_REVOKED_RELAY_IDS} relay IDs"
+            )
         if any(not isinstance(relay_id, str) or not _HEX_40.fullmatch(relay_id) for relay_id in values):
             raise ValueError("revoked relay IDs must be 40 lowercase hexadecimal characters")
         ids = sorted(set(values))
@@ -1089,7 +1103,9 @@ class DirectoryVerifier:
                     or expires_at - issued_at > MAX_REVOCATION_LIFETIME_SECONDS):
                 raise ValueError("directory state signed revocation validity is invalid")
             snapshot_ids = body["revoked_relay_ids"]
-            if not isinstance(snapshot_ids, list) or any(
+            if not isinstance(snapshot_ids, list) or len(snapshot_ids) > MAX_REVOKED_RELAY_IDS:
+                raise ValueError("directory state signed revocation snapshot exceeds the maximum size")
+            if any(
                 not isinstance(item, str) or not _HEX_40.fullmatch(item) for item in snapshot_ids
             ):
                 raise ValueError("directory state signed revocation IDs are invalid")
@@ -1107,7 +1123,9 @@ class DirectoryVerifier:
                 raise ValueError("directory state revocation digest does not match signed snapshot")
             digest = bytes.fromhex(digest_text)
         revoked = state["revoked_relay_ids"]
-        if not isinstance(revoked, list) or any(
+        if not isinstance(revoked, list) or len(revoked) > MAX_REVOKED_RELAY_IDS:
+            raise ValueError("directory state revocations exceed the maximum snapshot size")
+        if any(
             not isinstance(item, str) or not _HEX_40.fullmatch(item) for item in revoked
         ):
             raise ValueError("directory state revocations are invalid")
@@ -1260,6 +1278,11 @@ class DirectoryVerifier:
             ids = body["revoked_relay_ids"]
             if not isinstance(ids, list):
                 raise ValueError("revoked relay IDs must be a sorted list without duplicates")
+            if len(ids) > MAX_REVOKED_RELAY_IDS:
+                # Reject before sorting/canonicalizing unauthenticated input.
+                raise ValueError(
+                    f"revocation snapshot exceeds the maximum of {MAX_REVOKED_RELAY_IDS} relay IDs"
+                )
             if any(not isinstance(relay_id, str) or not _HEX_40.fullmatch(relay_id) for relay_id in ids):
                 raise ValueError("revoked relay IDs must be 40 lowercase hexadecimal characters")
             if ids != sorted(set(ids)):
