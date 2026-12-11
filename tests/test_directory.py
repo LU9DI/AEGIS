@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
 import os
 from pathlib import Path
 import tempfile
@@ -42,7 +43,7 @@ class SignedDirectoryTests(unittest.TestCase):
         self.empty_revocations = self.authority.sign_revocations([], epoch=1, now=self.now)
         self.verifier.apply_revocations(self.empty_revocations, now=self.now)
 
-    def issue_descriptor(self, *, sequence: int = 1, now: int | None = None, valid_for: int = 3600, host: str = "127.0.0.1", port: int = 9001, onion_key: bytes | None = None) -> dict:
+    def issue_descriptor(self, *, sequence: int = 1, now: int | None = None, valid_for: int = 3600, host: str = "127.0.0.1", port: int = 9001, onion_key: bytes | None = None, serial: str | None = None, authority: DirectoryAuthority | None = None) -> dict:
         current = self.now if now is None else now
         unsigned = create_relay_descriptor(
             self.identity_private,
@@ -52,8 +53,9 @@ class SignedDirectoryTests(unittest.TestCase):
             now=current,
             valid_for_seconds=valid_for,
             sequence=sequence,
+            serial=serial,
         )
-        return self.authority.certify(unsigned, now=current)
+        return (authority or self.authority).certify(unsigned, now=current)
 
     def test_valid_descriptor_round_trips_and_verifies(self) -> None:
         encoded = descriptor_to_json(self.descriptor)
@@ -88,7 +90,7 @@ class SignedDirectoryTests(unittest.TestCase):
     def test_expired_and_not_yet_valid_descriptors_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "expired"):
             self.verifier.verify_descriptor(self.descriptor, now=self.now + 3600)
-        future = self.issue_descriptor(now=self.now + 600)
+        future = self.issue_descriptor(sequence=2, now=self.now + 600)
         with self.assertRaisesRegex(ValueError, "not valid yet"):
             self.verifier.verify_descriptor(future, now=self.now)
 
@@ -118,9 +120,67 @@ class SignedDirectoryTests(unittest.TestCase):
 
     def test_conflicting_descriptors_same_sequence_rejected(self) -> None:
         self.verifier.verify_descriptor(self.descriptor, now=self.now + 1)
-        conflict = self.issue_descriptor(sequence=1, port=9002)
+        # The issuing authority now refuses the conflict itself (issue #7);
+        # a restarted authority instance with the same key has no registry
+        # yet, so the verifier must still reject the conflicting descriptor.
+        with self.assertRaisesRegex(ValueError, "conflicting descriptor"):
+            self.issue_descriptor(sequence=1, port=9002)
+        restarted = DirectoryAuthority(self.authority.private_key)
+        conflict = self.issue_descriptor(sequence=1, port=9002, authority=restarted)
         with self.assertRaisesRegex(ValueError, "conflicting descriptors"):
             self.verifier.verify_descriptor(conflict, now=self.now + 1)
+
+    def test_authority_issuance_registry_rejects_rollback_and_serial_reuse(self) -> None:
+        # Identical re-certification is idempotent and returns the same bytes.
+        again = self.authority.certify(
+            {k: v for k, v in self.descriptor.items() if k != "authority_signature"},
+            now=self.now,
+        )
+        self.assertEqual(again, self.descriptor)
+        rotated = self.issue_descriptor(sequence=2)
+        self.assertEqual(rotated["sequence"], 2)
+        with self.assertRaisesRegex(ValueError, "sequence rollback"):
+            self.issue_descriptor(sequence=1, port=9003)
+        with self.assertRaisesRegex(ValueError, "serial"):
+            self.issue_descriptor(sequence=3, serial=self.descriptor["serial"])
+        # A rejected attempt must not advance the registry: sequence 3 with a
+        # fresh serial still succeeds afterwards.
+        self.assertEqual(self.issue_descriptor(sequence=3)["sequence"], 3)
+
+    def test_authority_revocation_registry_is_monotonic_and_cumulative(self) -> None:
+        # Identical re-signing of the current epoch is idempotent.
+        self.assertEqual(
+            self.authority.sign_revocations([], epoch=1, now=self.now),
+            self.empty_revocations,
+        )
+        with self.assertRaisesRegex(ValueError, "conflicting revocation"):
+            self.authority.sign_revocations(["a" * 40], epoch=1, now=self.now)
+        self.authority.sign_revocations(["a" * 40], epoch=2, now=self.now + 1)
+        with self.assertRaisesRegex(ValueError, "epoch rollback"):
+            self.authority.sign_revocations(["a" * 40], epoch=1, now=self.now + 2)
+        with self.assertRaisesRegex(ValueError, "cannot be un-revoked"):
+            self.authority.sign_revocations([], epoch=3, now=self.now + 2)
+        # Rejected attempts do not advance the epoch.
+        snapshot = self.authority.sign_revocations(["a" * 40], epoch=3, now=self.now + 2)
+        self.assertEqual(snapshot["epoch"], 3)
+
+    def test_authority_registry_serializes_concurrent_conflicting_certification(self) -> None:
+        authority = DirectoryAuthority.generate()
+        outcomes: list[str] = []
+
+        def attempt(port: int) -> None:
+            try:
+                self.issue_descriptor(sequence=1, port=port, authority=authority)
+                outcomes.append("issued")
+            except ValueError:
+                outcomes.append("refused")
+
+        threads = [threading.Thread(target=attempt, args=(port,)) for port in (9101, 9102)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(outcomes), ["issued", "refused"])
 
     def test_revoked_relay_is_rejected(self) -> None:
         relay_id = self.descriptor["relay_id"]
@@ -148,7 +208,12 @@ class SignedDirectoryTests(unittest.TestCase):
         revoked_id = "a" * 40
         one = self.authority.sign_revocations([revoked_id], epoch=2, now=self.now + 1)
         self.verifier.apply_revocations(one, now=self.now + 1)
-        removal = self.authority.sign_revocations([], epoch=3, now=self.now + 2)
+        # The authority refuses un-revoking itself now; a restarted instance
+        # with the same key can still sign it, so the verifier must reject.
+        with self.assertRaisesRegex(ValueError, "cannot be un-revoked"):
+            self.authority.sign_revocations([], epoch=3, now=self.now + 2)
+        restarted = DirectoryAuthority(self.authority.private_key)
+        removal = restarted.sign_revocations([], epoch=3, now=self.now + 2)
         with self.assertRaisesRegex(ValueError, "cannot be un-revoked"):
             self.verifier.apply_revocations(removal, now=self.now + 2)
 
@@ -245,7 +310,7 @@ class SignedDirectoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
             relay_id = self.descriptor["relay_id"]
-            snapshot = self.authority.sign_revocations([relay_id], epoch=1, now=self.now)
+            snapshot = DirectoryAuthority(self.authority.private_key).sign_revocations([relay_id], epoch=1, now=self.now)
             verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
             verifier.apply_revocations(snapshot, now=self.now)
             state = json.loads(state_path.read_text(encoding="ascii"))
@@ -261,7 +326,7 @@ class SignedDirectoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
             relay_id = self.descriptor["relay_id"]
-            snapshot = self.authority.sign_revocations([relay_id], epoch=1, now=self.now)
+            snapshot = DirectoryAuthority(self.authority.private_key).sign_revocations([relay_id], epoch=1, now=self.now)
             verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
             verifier.apply_revocations(snapshot, now=self.now)
             state = json.loads(state_path.read_text(encoding="ascii"))
@@ -347,7 +412,7 @@ class SignedDirectoryTests(unittest.TestCase):
             first.apply_revocations(self.empty_revocations, now=self.now)
             other_identity = Ed25519PrivateKey.generate()
             rounds = 20
-            mine = [self.issue_descriptor(sequence=seq) for seq in range(1, rounds + 1)]
+            mine = [self.issue_descriptor(sequence=seq) for seq in range(2, rounds + 2)]
             theirs = []
             for seq in range(1, rounds + 1):
                 unsigned = create_relay_descriptor(
@@ -376,7 +441,7 @@ class SignedDirectoryTests(unittest.TestCase):
             self.assertEqual(errors, [])
 
             restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
-            self.assertEqual(restarted.verify_descriptor(mine[-1], now=self.now + 2).sequence, rounds)
+            self.assertEqual(restarted.verify_descriptor(mine[-1], now=self.now + 2).sequence, rounds + 1)
             self.assertEqual(restarted.verify_descriptor(theirs[-1], now=self.now + 2).sequence, rounds)
             with self.assertRaisesRegex(ValueError, "sequence rollback"):
                 restarted.verify_descriptor(mine[-2], now=self.now + 2)
@@ -534,7 +599,7 @@ class SignedDirectoryTests(unittest.TestCase):
     def test_expired_persisted_revocation_feed_fails_closed_after_restart(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
-            short_feed = self.authority.sign_revocations([], epoch=1, now=self.now, valid_for_seconds=5)
+            short_feed = DirectoryAuthority(self.authority.private_key).sign_revocations([], epoch=1, now=self.now, valid_for_seconds=5)
             verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
             verifier.apply_revocations(short_feed, now=self.now)
             restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
@@ -545,7 +610,7 @@ class SignedDirectoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
             relay_id = self.descriptor["relay_id"]
-            snapshot = self.authority.sign_revocations([relay_id], epoch=1, now=self.now)
+            snapshot = DirectoryAuthority(self.authority.private_key).sign_revocations([relay_id], epoch=1, now=self.now)
             verifier = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
             verifier.apply_revocations(snapshot, now=self.now)
             restarted = DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import hmac
 import ipaddress
@@ -236,9 +236,34 @@ def create_relay_descriptor(
 
 @dataclass(slots=True)
 class DirectoryAuthority:
-    """In-memory signer for the local lab's relay directory and revocation feed."""
+    """Signer for the local lab's relay directory and revocation feed.
+
+    The authority keeps a process-local issuance registry (issue #7): per
+    relay it records the highest certified sequence and that descriptor's
+    digest, every serial ever certified, and the latest revocation epoch
+    with its cumulative revoked set. Within one process it therefore
+    refuses sequence rollback, a conflicting descriptor at the same
+    sequence, serial reuse, revocation-epoch rollback or conflict, and
+    un-revoking; re-certifying/re-signing identical content is idempotent.
+    Checks and recording happen under one lock, so concurrent threads
+    cannot both pass.
+
+    This is not yet the durable registry issue #7 ultimately requires:
+    the registry dies with the process, so a restarted authority (or a
+    second process sharing the key) can still emit a conflicting
+    descriptor or snapshot, and verifiers remain the line of defense
+    there. Persisting this registry with cross-process serialization,
+    bound to the authority key fingerprint, is the remaining work; do
+    not describe this signer as a production directory authority.
+    """
 
     private_key: Ed25519PrivateKey
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
+    _issued: dict[str, tuple[int, bytes]] = field(default_factory=dict, repr=False, compare=False)
+    _issued_serials: set[str] = field(default_factory=set, repr=False, compare=False)
+    _revocation_epoch: int = field(default=0, repr=False, compare=False)
+    _revocation_digest: bytes | None = field(default=None, repr=False, compare=False)
+    _revoked_relay_ids: frozenset[str] = field(default=frozenset(), repr=False, compare=False)
 
     @classmethod
     def generate(cls) -> "DirectoryAuthority":
@@ -261,10 +286,32 @@ class DirectoryAuthority:
         _verify_signature(identity_public, relay_signed_descriptor["relay_signature"],
                           _RELAY_DOMAIN + _canonical(body), "relay")
         to_sign = {**body, "relay_signature": relay_signed_descriptor["relay_signature"]}
-        authority_signature = self.private_key.sign(
-            _AUTHORITY_DOMAIN + _canonical(to_sign)
-        ).hex()
-        return {**to_sign, "authority_signature": authority_signature}
+        digest = hashlib.sha256(_canonical(to_sign)).digest()
+        relay_id, sequence, serial = body["relay_id"], body["sequence"], body["serial"]
+        with self._lock:
+            latest = self._issued.get(relay_id)
+            if latest is not None:
+                latest_sequence, latest_digest = latest
+                if sequence < latest_sequence:
+                    raise ValueError("descriptor sequence rollback refused by authority")
+                if sequence == latest_sequence and not hmac.compare_digest(digest, latest_digest):
+                    raise ValueError("conflicting descriptor at the same sequence refused by authority")
+                if sequence == latest_sequence:
+                    # Identical re-certification: idempotent, already recorded.
+                    authority_signature = self.private_key.sign(
+                        _AUTHORITY_DOMAIN + _canonical(to_sign)
+                    ).hex()
+                    return {**to_sign, "authority_signature": authority_signature}
+            if serial in self._issued_serials:
+                raise ValueError("descriptor serial reuse refused by authority")
+            authority_signature = self.private_key.sign(
+                _AUTHORITY_DOMAIN + _canonical(to_sign)
+            ).hex()
+            # Record only after signing succeeds, before returning, so a
+            # failure cannot leave the registry ahead of what was issued.
+            self._issued[relay_id] = (sequence, digest)
+            self._issued_serials.add(serial)
+            return {**to_sign, "authority_signature": authority_signature}
 
     def sign_revocations(
         self,
@@ -294,8 +341,25 @@ class DirectoryAuthority:
             "expires_at": current + valid_for_seconds,
             "revoked_relay_ids": ids,
         }
-        signature = self.private_key.sign(_REVOCATION_DOMAIN + _canonical(body)).hex()
-        return {**body, "authority_signature": signature}
+        digest = hashlib.sha256(_canonical(body)).digest()
+        with self._lock:
+            if epoch < self._revocation_epoch:
+                raise ValueError("revocation epoch rollback refused by authority")
+            if epoch == self._revocation_epoch:
+                if self._revocation_digest is None or not hmac.compare_digest(
+                    digest, self._revocation_digest
+                ):
+                    raise ValueError("conflicting revocation snapshot at the same epoch refused by authority")
+                # Identical re-signing: idempotent, already recorded.
+                signature = self.private_key.sign(_REVOCATION_DOMAIN + _canonical(body)).hex()
+                return {**body, "authority_signature": signature}
+            if not self._revoked_relay_ids.issubset(ids):
+                raise ValueError("revoked relays cannot be un-revoked by the authority")
+            signature = self.private_key.sign(_REVOCATION_DOMAIN + _canonical(body)).hex()
+            self._revocation_epoch = epoch
+            self._revocation_digest = digest
+            self._revoked_relay_ids = frozenset(ids)
+            return {**body, "authority_signature": signature}
 
 
 @dataclass(frozen=True, slots=True)
