@@ -101,6 +101,21 @@ class RoutePolicy:
     bandwidth_penalty_ms_mbps: float = 15.0
     failure_penalty_ms: float = 20.0
     max_score_ms: float | None = None
+    # Opt-in validation of measured RTTs against the geometric propagation
+    # floor (roadmap item 1 follow-up; see
+    # experiments/RTT-FLOOR-POLICIES-REPORT-v0.27.md). Default "off" keeps
+    # caller-supplied measurements trusted exactly as before: enabling a
+    # mode is a policy decision for the operator, not a silent default.
+    # "penalize": a measurement below floor - max(tolerance_ms,
+    # tolerance_ratio * floor) keeps its value plus
+    # penalty_factor * (floor - measured) of surcharge.
+    # "drop": such a measurement is discarded and the link falls back to
+    # the unknown-link geometry estimate. Plain clamping to the floor is
+    # deliberately not offered: measured capture stayed at a median 34%.
+    rtt_floor_mode: str = "off"
+    rtt_floor_penalty_factor: float = 2.0
+    rtt_floor_tolerance_ms: float = 2.0
+    rtt_floor_tolerance_ratio: float = 0.15
 
     def __post_init__(self) -> None:
         if not self.pinned_guard_id:
@@ -119,6 +134,13 @@ class RoutePolicy:
             if cap <= 0:
                 raise ValueError("max_score_ms must be > 0")
             object.__setattr__(self, "max_score_ms", cap)
+        if self.rtt_floor_mode not in ("off", "penalize", "drop"):
+            raise ValueError('rtt_floor_mode must be "off", "penalize", or "drop"')
+        for name in ("rtt_floor_penalty_factor", "rtt_floor_tolerance_ms", "rtt_floor_tolerance_ratio"):
+            val = _finite_number(getattr(self, name), name)
+            if val < 0 or (name == "rtt_floor_tolerance_ratio" and val >= 1):
+                raise ValueError(f"{name} is outside its valid range")
+            object.__setattr__(self, name, val)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +152,9 @@ class RoutePlan:
     bottleneck_mbps: float
     measured_link_count: int
     estimated_link_count: int
+    # Links whose measured RTT fell below the geometric floor minus
+    # tolerance while rtt_floor_mode was enabled (0 when mode is "off").
+    rtt_floor_flagged_link_count: int = 0
     warning: str = (
         "Offline heuristic only; geometry is a propagation lower bound, not a ping guarantee. "
         "No zero-knowledge proof or anonymity guarantee is provided."
@@ -145,6 +170,7 @@ class RoutePlan:
             "bottleneck_mbps": round(self.bottleneck_mbps, 3),
             "measured_link_count": self.measured_link_count,
             "estimated_link_count": self.estimated_link_count,
+            "rtt_floor_flagged_link_count": self.rtt_floor_flagged_link_count,
             "uses_zero_knowledge_proofs": False,
             "is_live_network_test": False,
             "warning": self.warning,
@@ -170,19 +196,29 @@ def _link_metric(
     target: Endpoint | RelayCandidate,
     measurements: Mapping[tuple[str, str], float],
     policy: RoutePolicy,
-) -> tuple[float, float, bool]:
+) -> tuple[float, float, bool, bool]:
+    """Return (effective_rtt_ms, floor_ms, is_measured, floor_flagged)."""
     direct = measurements.get((source.endpoint_id if isinstance(source, Endpoint) else source.relay_id,
                               target.endpoint_id if isinstance(target, Endpoint) else target.relay_id))
     reverse = measurements.get((target.endpoint_id if isinstance(target, Endpoint) else target.relay_id,
                                 source.endpoint_id if isinstance(source, Endpoint) else source.relay_id))
+    floor = geometric_rtt_floor_ms(source, target)
     if direct is not None or reverse is not None:
         measured = _finite_number(direct if direct is not None else reverse, "link RTT")
         if measured < 0:
             raise ValueError("link RTT must be >= 0")
-        return measured, geometric_rtt_floor_ms(source, target), True
-    floor = geometric_rtt_floor_ms(source, target)
+        if policy.rtt_floor_mode != "off":
+            threshold = floor - max(policy.rtt_floor_tolerance_ms,
+                                    policy.rtt_floor_tolerance_ratio * floor)
+            if measured < threshold:
+                if policy.rtt_floor_mode == "drop":
+                    estimate = floor * policy.geometry_multiplier + policy.unknown_link_penalty_ms
+                    return estimate, floor, False, True
+                surcharge = policy.rtt_floor_penalty_factor * (floor - measured)
+                return measured + surcharge, floor, True, True
+        return measured, floor, True, False
     estimate = floor * policy.geometry_multiplier + policy.unknown_link_penalty_ms
-    return estimate, floor, False
+    return estimate, floor, False, False
 
 
 def _counts_within(items: Sequence[RelayCandidate], field: str, limit: int) -> bool:
@@ -243,15 +279,17 @@ def select_route(
             continue
         sequence: tuple[Endpoint | RelayCandidate, ...] = (client, guard, middle, exit_node, destination)
         estimated = floor = 0.0
-        measured_n = estimated_n = 0
+        measured_n = estimated_n = flagged_n = 0
         for a, b in zip(sequence, sequence[1:]):
-            link_estimate, geo_floor, is_measured = _link_metric(a, b, links, policy)
+            link_estimate, geo_floor, is_measured, floor_flagged = _link_metric(a, b, links, policy)
             estimated += link_estimate
             floor += geo_floor
             if is_measured:
                 measured_n += 1
             else:
                 estimated_n += 1
+            if floor_flagged:
+                flagged_n += 1
         bottleneck = min(n.bandwidth_mbps for n in path)
         load = sum(n.utilization * n.utilization * policy.load_penalty_ms for n in path)
         reliability = sum(n.failure_rate * policy.failure_penalty_ms for n in path)
@@ -267,6 +305,7 @@ def select_route(
             bottleneck_mbps=bottleneck,
             measured_link_count=measured_n,
             estimated_link_count=estimated_n,
+            rtt_floor_flagged_link_count=flagged_n,
         ))
     if not plans:
         raise ValueError("no route satisfies the pinned-guard, capacity, and diversity constraints")

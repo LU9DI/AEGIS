@@ -210,5 +210,90 @@ class RttFloorPolicyTests(unittest.TestCase):
                 policy["honest_coordinate_error_flagged_link_share_median"], 0.01)
 
 
+class RttFloorValidationOptInTests(unittest.TestCase):
+    """Opt-in geometric-floor validation in select_route (default off)."""
+
+    def setUp(self):
+        self.client = Endpoint("client", -23.55, -46.63)
+        self.destination = Endpoint("target", -23.56, -46.64)
+        self.guard = relay("g", {"guard"}, confirmed=True)
+        self.mid_honest = relay("m-honest", {"middle"}, lat=-23.56, lon=-46.64)
+        self.exit_honest = relay("e-honest", {"exit"}, lat=-23.55, lon=-46.64)
+        # Attacker pair far away, advertising physically impossible RTTs.
+        self.mid_atk = relay("m-atk", {"middle"}, country="DE", lat=50.0, lon=8.0)
+        self.exit_atk = relay("e-atk", {"exit"}, country="US", lat=40.7, lon=-74.0)
+        self.candidates = [self.guard, self.mid_honest, self.exit_honest,
+                           self.mid_atk, self.exit_atk]
+        self.links = {
+            ("client", "g"): 2.0,
+            ("g", "m-honest"): 2.0, ("m-honest", "e-honest"): 2.0,
+            ("e-honest", "target"): 2.0,
+            ("g", "m-atk"): 0.1, ("m-atk", "e-atk"): 0.1,
+            ("e-atk", "target"): 0.1,
+            ("g", "e-atk"): 0.1, ("m-honest", "e-atk"): 0.1,
+            ("m-atk", "e-honest"): 0.1,
+        }
+
+    def _select(self, mode, candidates=None, links=None):
+        return select_route(
+            candidates=candidates or self.candidates, client=self.client,
+            destination=self.destination, link_rtts_ms=links or self.links,
+            policy=RoutePolicy(pinned_guard_id="g", rtt_floor_mode=mode))
+
+    def test_default_off_trusts_measurements_and_attacker_captures(self):
+        plan = self._select("off")
+        self.assertIn("m-atk", plan.relay_ids)
+        self.assertEqual(plan.rtt_floor_flagged_link_count, 0)
+        # Default policy is off: no silent behavior change for callers.
+        self.assertEqual(RoutePolicy(pinned_guard_id="g").rtt_floor_mode, "off")
+
+    def test_penalize_and_drop_defeat_falsified_capture(self):
+        for mode in ("penalize", "drop"):
+            with self.subTest(mode=mode):
+                plan = self._select(mode)
+                self.assertEqual(plan.relay_ids, ("g", "m-honest", "e-honest"))
+                self.assertEqual(plan.rtt_floor_flagged_link_count, 0)
+
+    def test_flagged_links_counted_and_drop_falls_back_to_estimate(self):
+        only_atk = [self.guard, self.mid_atk, self.exit_atk]
+        penalized = self._select("penalize", only_atk)
+        self.assertEqual(penalized.rtt_floor_flagged_link_count, 3)
+        self.assertEqual(penalized.measured_link_count, 4)
+        self.assertGreater(penalized.estimated_rtt_ms,
+                           penalized.geometric_rtt_floor_ms)
+        dropped = self._select("drop", only_atk)
+        self.assertEqual(dropped.rtt_floor_flagged_link_count, 3)
+        self.assertEqual(dropped.measured_link_count, 1)  # client->guard only
+        self.assertEqual(dropped.estimated_link_count, 3)
+        self.assertEqual(dropped.to_dict()["rtt_floor_flagged_link_count"], 3)
+
+    def test_honest_measurements_not_penalized(self):
+        honest = [self.guard, self.mid_honest, self.exit_honest]
+        base = self._select("off", honest)
+        for mode in ("penalize", "drop"):
+            plan = self._select(mode, honest)
+            self.assertEqual(plan.score_ms, base.score_ms)
+            self.assertEqual(plan.rtt_floor_flagged_link_count, 0)
+
+    def test_within_tolerance_below_floor_not_flagged(self):
+        # Coordinate error can put an honest RTT slightly below the floor
+        # computed from advertised coordinates; tolerance absorbs that.
+        floor = geometric_rtt_floor_ms(self.guard, self.mid_atk)
+        links = dict(self.links)
+        links[("g", "m-atk")] = floor * 0.9  # within max(2 ms, 15% of floor)
+        only = [self.guard, self.mid_atk, self.exit_honest]
+        links[("m-atk", "e-honest")] = 200.0
+        plan = self._select("penalize", only, links)
+        self.assertEqual(plan.rtt_floor_flagged_link_count, 0)
+
+    def test_invalid_floor_policy_rejected(self):
+        with self.assertRaises(ValueError):
+            RoutePolicy(pinned_guard_id="g", rtt_floor_mode="clamp")
+        with self.assertRaises(ValueError):
+            RoutePolicy(pinned_guard_id="g", rtt_floor_penalty_factor=-1)
+        with self.assertRaises(ValueError):
+            RoutePolicy(pinned_guard_id="g", rtt_floor_tolerance_ratio=1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
