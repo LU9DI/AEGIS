@@ -108,6 +108,54 @@ def relay_identity_digest(identity_public_key: bytes) -> bytes:
         raise ValueError("relay identity public key must be exactly 32 bytes")
     return hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + identity_public_key).digest()[:IDENTITY_DIGEST_BYTES]
 
+_ED25519_PRIME = 2**255 - 19
+_ED25519_D = -121665 * pow(121666, _ED25519_PRIME - 2, _ED25519_PRIME) % _ED25519_PRIME
+
+
+def _validate_ed25519_public_key(public_key: bytes, label: str) -> None:
+    """Reject small-order and non-canonical Ed25519 public keys.
+
+    OpenSSL's cofactored verification accepts a forged signature under a
+    small-order key (e.g. the identity point): with ``[k]A`` vanishing,
+    ``R = [S]B`` for arbitrary ``S`` satisfies the verification equation
+    without any private key. A relay could therefore be certified under an
+    identity nobody holds -- and anyone could later re-forge a descriptor
+    with a higher sequence and hijack that relay_id -- and a small-order
+    authority key would let anyone forge authority signatures. Canonical
+    encoding (``y < p``, on-curve, ``x = 0`` only with a clear sign bit)
+    and a non-identity cofactor multiple are required; honestly generated
+    keys are prime-order and always pass.
+    """
+    if not isinstance(public_key, bytes) or len(public_key) != IDENTITY_PUBLIC_KEY_BYTES:
+        raise ValueError(f"{label} must be exactly 32 bytes")
+    prime = _ED25519_PRIME
+    sign = public_key[31] >> 7
+    y = int.from_bytes(public_key, "little") & ((1 << 255) - 1)
+    if y >= prime:
+        raise ValueError(f"{label} is a non-canonical Ed25519 public key")
+    denominator = (_ED25519_D * y * y + 1) % prime
+    if denominator == 0:
+        raise ValueError(f"{label} is a non-canonical Ed25519 public key")
+    xx = (y * y - 1) * pow(denominator, prime - 2, prime) % prime
+    x = pow(xx, (prime + 3) // 8, prime)
+    if (x * x - xx) % prime:
+        x = x * pow(2, (prime - 1) // 4, prime) % prime
+    if (x * x - xx) % prime:
+        raise ValueError(f"{label} is a non-canonical Ed25519 public key")
+    if x == 0 and sign:
+        raise ValueError(f"{label} is a non-canonical Ed25519 public key")
+    # Cofactor multiplication: [8]A is the identity iff A is small-order.
+    point = (x, y)
+    for _ in range(3):
+        px, py = point
+        t = _ED25519_D * px * px * py * py % prime
+        point = (
+            (2 * px * py) * pow(1 + t, prime - 2, prime) % prime,
+            (py * py + px * px) * pow(1 - t, prime - 2, prime) % prime,
+        )
+    if point == (0, 1):
+        raise ValueError(f"{label} is a small-order Ed25519 public key")
+
 
 def _hex_field(value: Any, label: str, pattern: re.Pattern[str]) -> bytes:
     if not isinstance(value, str) or not pattern.fullmatch(value):
@@ -161,6 +209,7 @@ def _descriptor_body(descriptor: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(relay_id, str) or not _HEX_40.fullmatch(relay_id):
         raise ValueError("relay_id must be 40 lowercase hexadecimal characters")
     identity_public = _hex_field(body["identity_public_key"], "identity_public_key", _HEX_32)
+    _validate_ed25519_public_key(identity_public, "identity_public_key")
     if not hmac.compare_digest(relay_identity_digest(identity_public).hex(), relay_id):
         raise ValueError("relay_id does not match identity_public_key")
     _hex_field(body["onion_public_key"], "onion_public_key", _HEX_32)
@@ -962,6 +1011,9 @@ class DirectoryVerifier:
             raise ValueError("trusted authority public key must be exactly 32 bytes")
         if require_persistent_state and state_path is None:
             raise ValueError("persistent directory state is required but state_path is not configured")
+        _validate_ed25519_public_key(
+            trusted_authority_public_key, "trusted authority public key"
+        )
         self._authority_public_key = trusted_authority_public_key
         Ed25519PublicKey.from_public_bytes(trusted_authority_public_key)
         self._authority_fingerprint = hashlib.sha256(trusted_authority_public_key).hexdigest()
