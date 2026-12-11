@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from typing import Callable, Sequence
 
@@ -105,6 +106,26 @@ def split_payload(
 
 
 def reconstruct_payload(share_a: SecretShare, share_b: SecretShare, manifest: ShareManifest) -> bytes:
+    for name, value in (("original_length", manifest.original_length),
+                        ("chunk_count", manifest.chunk_count),
+                        ("chunk_size", manifest.chunk_size)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"manifest {name} must be an integer")
+    if not 0 <= manifest.original_length <= _MAX_PAYLOAD_BYTES:
+        raise ValueError("manifest original_length is outside the configured research limit")
+    if not 1 <= manifest.chunk_size <= _MAX_CHUNK_SIZE:
+        raise ValueError(f"manifest chunk_size must be within 1..{_MAX_CHUNK_SIZE}")
+    if manifest.chunk_count < 0:
+        raise ValueError("manifest chunk_count must be non-negative")
+    if (not isinstance(manifest.payload_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", manifest.payload_sha256)):
+        raise ValueError("manifest payload_sha256 must be a lowercase SHA-256 hex digest")
+    for share in (share_a, share_b):
+        if not isinstance(share.chunk_size, int) or isinstance(share.chunk_size, bool):
+            raise ValueError("share chunk_size must be an integer")
+        if not isinstance(share.chunks, tuple) or not all(
+                isinstance(chunk, bytes) for chunk in share.chunks):
+            raise ValueError("share chunks must be a tuple of bytes")
     if share_a.chunk_size != share_b.chunk_size or share_a.chunk_size != manifest.chunk_size:
         raise ValueError("share chunk sizes do not match manifest")
     expected_count = (manifest.original_length + manifest.chunk_size - 1) // manifest.chunk_size

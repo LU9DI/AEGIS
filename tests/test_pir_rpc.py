@@ -307,3 +307,86 @@ class AuthenticatedPirRpcTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
+    async def _submit(self, port, frame):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            writer.write(frame)
+            await writer.drain()
+            return await asyncio.wait_for(reader.read(4096), timeout=2)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    def _frame(self, key, nonce_text, issued_at=None):
+        payload = {
+            "protocol": "AEGIS-PIR-RPC-v1", "server_id": "replica-a",
+            "nonce": nonce_text,
+            "issued_at": int(time.time()) if issued_at is None else issued_at,
+            "query": base64.b64encode(b"\x00" * 4).decode("ascii"),
+        }
+        return _signed_envelope(payload, key, _REQUEST_DOMAIN)
+
+    async def test_pad_bit_nonce_variant_is_not_a_replay_bypass(self):
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        key = secrets.token_bytes(32)
+        server = await AuthenticatedPirRpcServer(records, server_id="replica-a", shared_key=key).start()
+        try:
+            nonce = bytes(range(32))
+            canonical = base64.b64encode(nonce).decode("ascii")
+            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            variant = next(
+                canonical[:-2] + ch + "=" for ch in alphabet
+                if canonical[:-2] + ch + "=" != canonical
+                and base64.b64decode(canonical[:-2] + ch + "=") == nonce
+            )
+            self.assertTrue(await self._submit(server.port, self._frame(key, canonical)))
+            # Same decoded nonce, non-canonical base64 text: must not replay.
+            self.assertEqual(await self._submit(server.port, self._frame(key, variant)), b"")
+        finally:
+            await server.close()
+
+    async def test_replay_cache_flood_cannot_evict_unexpired_nonce(self):
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        key = secrets.token_bytes(32)
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="replica-a", shared_key=key, replay_cache_capacity=2,
+            max_requests_per_second=1000.0, request_burst=1000,
+        ).start()
+        try:
+            victim = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+            self.assertTrue(await self._submit(server.port, self._frame(key, victim)))
+            for _ in range(3):
+                flood = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+                await self._submit(server.port, self._frame(key, flood))
+            self.assertEqual(await self._submit(server.port, self._frame(key, victim)), b"")
+        finally:
+            await server.close()
+
+    def test_duplicate_json_keys_in_envelope_are_rejected(self):
+        key = secrets.token_bytes(32)
+        payload = {"protocol": "AEGIS-PIR-RPC-v1", "server_id": "replica-a",
+                   "nonce": "n", "issued_at": int(time.time()), "query": "AA=="}
+        from anonlab.pir_rpc import _mac
+        mac = _mac(payload, key, _REQUEST_DOMAIN)
+        raw = ('{"payload":{"protocol":"EVIL","protocol":"AEGIS-PIR-RPC-v1",'
+               '"server_id":"replica-a","nonce":"n","issued_at":%d,"query":"AA=="},'
+               '"mac":"%s"}' % (payload["issued_at"], mac)).encode("ascii")
+        with self.assertRaises(PirRpcProtocolError):
+            _verify_envelope(raw, key, _REQUEST_DOMAIN)
+
+    def test_future_dated_nonce_stays_replay_protected_until_issued_window_ends(self):
+        from unittest import mock
+        import anonlab.pir_rpc as rpc
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        server = AuthenticatedPirRpcServer(records, server_id="replica-a", shared_key=secrets.token_bytes(32))
+        nonce = secrets.token_bytes(32)
+        with mock.patch.object(rpc.time, "time", return_value=1_000_000.0):
+            server._accept_nonce(nonce, 1_000_060)  # issued 60s in the future
+        # 119s later the issued_at is still inside the acceptance window, so
+        # the nonce must still be remembered.
+        with mock.patch.object(rpc.time, "time", return_value=1_000_119.0):
+            with self.assertRaises(PirRpcProtocolError):
+                server._accept_nonce(nonce, 1_000_060)

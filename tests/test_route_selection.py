@@ -297,3 +297,26 @@ class RttFloorValidationOptInTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteInputValidationHardeningTests(unittest.TestCase):
+    def test_string_false_booleans_do_not_confirm_guard_or_running(self):
+        for field in ("confirmed_guard", "running"):
+            topo = demo_topology()
+            topo["relays"][0][field] = "false"
+            with self.assertRaises(ValueError, msg=field):
+                plan_from_json(topo)
+
+    def test_duplicate_link_measurement_is_rejected_not_overwritten(self):
+        topo = demo_topology()
+        topo["link_rtts_ms"].append(
+            {"source": "client-local", "target": "guard-pinned-sp", "rtt_ms": 0.001})
+        with self.assertRaises(ValueError):
+            plan_from_json(topo)
+
+    def test_non_string_ids_are_not_coerced(self):
+        topo = demo_topology()
+        topo["relays"][0]["relay_id"] = 123
+        topo["pinned_guard_id"] = "123"
+        with self.assertRaises(ValueError):
+            plan_from_json(topo)

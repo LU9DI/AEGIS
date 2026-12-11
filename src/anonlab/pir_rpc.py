@@ -69,11 +69,26 @@ def _signed_envelope(payload: dict[str, object], key: bytes, domain: bytes) -> b
     return len(encoded).to_bytes(4, "big") + encoded
 
 
-def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]:
+def _strict_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise PirRpcProtocolError("message contains duplicate JSON fields")
+        result[key] = value
+    return result
+
+
+def _parse_envelope_json(raw: bytes) -> object:
     try:
-        envelope = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        return json.loads(raw, object_pairs_hook=_strict_json_object)
+    except PirRpcProtocolError:
+        raise
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise PirRpcProtocolError("message is not valid JSON") from exc
+
+
+def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]:
+    envelope = _parse_envelope_json(raw)
     if not isinstance(envelope, dict) or set(envelope) != {"payload", "mac"}:
         raise PirRpcProtocolError("invalid message envelope")
     payload, supplied_mac = envelope["payload"], envelope["mac"]
@@ -98,10 +113,7 @@ def _pack_transport_envelope(payload: dict[str, object], key: bytes | None, doma
 def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> dict[str, object]:
     if key is not None:
         return _verify_envelope(raw, key, domain)
-    try:
-        envelope = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise PirRpcProtocolError("message is not valid JSON") from exc
+    envelope = _parse_envelope_json(raw)
     # This unsigned form is accepted only on a stream already protected by TLS.
     if not isinstance(envelope, dict) or set(envelope) != {"payload"}:
         raise PirRpcProtocolError("invalid TLS message envelope")
@@ -152,6 +164,8 @@ def _decode_b64(value: object, field_name: str) -> bytes:
         decoded = base64.b64decode(value.encode("ascii"), validate=True)
     except (ValueError, UnicodeEncodeError) as exc:
         raise PirRpcProtocolError(f"{field_name} is not valid base64") from exc
+    if base64.b64encode(decoded).decode("ascii") != value:
+        raise PirRpcProtocolError(f"{field_name} is not canonical base64")
     return decoded
 
 
@@ -263,7 +277,7 @@ class AuthenticatedPirRpcServer:
         self._request_timeout_seconds = float(request_timeout_seconds)
         self.host = host
         self._replay_capacity = replay_cache_capacity
-        self._seen_nonces: OrderedDict[str, float] = OrderedDict()
+        self._seen_nonces: OrderedDict[bytes, float] = OrderedDict()
         self._active_connections = 0
         self._rate_limiter = _GlobalTokenBucket(float(max_requests_per_second), request_burst)
         self._requests_accepted = 0
@@ -368,22 +382,31 @@ class AuthenticatedPirRpcServer:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         await self.close()
 
-    def _accept_nonce(self, nonce_text: str, issued_at: int) -> None:
+    def _accept_nonce(self, nonce: bytes, issued_at: int) -> None:
         now = time.time()
         if abs(now - issued_at) > MAX_CLOCK_SKEW_SECONDS:
             raise PirRpcProtocolError("request timestamp is outside accepted window")
-        # Expire old entries before inserting. Cache is bounded to avoid unbounded memory use.
-        cutoff = now - MAX_CLOCK_SKEW_SECONDS
+        # A nonce must be remembered until its issued_at leaves the acceptance
+        # window (issued_at + skew), which can be up to 2*skew after insertion
+        # for future-dated requests. Expire only entries past that point, and
+        # never evict an unexpired nonce to make room: a flood of fresh nonces
+        # must not erase replay history. When the cache is full of unexpired
+        # nonces, fail closed (same policy as the ntor/onion replay guards).
         while self._seen_nonces:
-            oldest_nonce, oldest_seen = next(iter(self._seen_nonces.items()))
-            if oldest_seen >= cutoff:
+            oldest_nonce, oldest_expiry = next(iter(self._seen_nonces.items()))
+            if oldest_expiry >= now:
                 break
             self._seen_nonces.pop(oldest_nonce, None)
-        if nonce_text in self._seen_nonces:
+        if nonce in self._seen_nonces:
             raise PirRpcProtocolError("request replay detected")
-        self._seen_nonces[nonce_text] = now
-        while len(self._seen_nonces) > self._replay_capacity:
-            self._seen_nonces.popitem(last=False)
+        if len(self._seen_nonces) >= self._replay_capacity:
+            # Insertion order is not expiry order (issued_at may be skewed);
+            # drop every expired entry before deciding the cache is full.
+            for stale in [n for n, expiry in self._seen_nonces.items() if expiry < now]:
+                del self._seen_nonces[stale]
+        if len(self._seen_nonces) >= self._replay_capacity:
+            raise PirRpcProtocolError("replay cache is full; failing closed")
+        self._seen_nonces[nonce] = issued_at + MAX_CLOCK_SKEW_SECONDS
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Bound concurrent handlers and slow clients. asyncio creates a task per
@@ -410,13 +433,17 @@ class AuthenticatedPirRpcServer:
             if not isinstance(issued_at, int) or isinstance(issued_at, bool):
                 raise PirRpcProtocolError("issued_at must be an integer Unix timestamp")
             nonce_text = payload["nonce"]
-            self._accept_nonce(nonce_text, issued_at)
             query = _decode_b64(payload["query"], "query")
+            if len(query) != self._reference.query_bytes:
+                raise PirRpcProtocolError("query has an invalid size")
             # An aggregate token bucket limits total endpoint work without storing
             # per-client identifiers, which could become an anonymity side channel.
+            # Rate-limit before recording the nonce so rejected/over-limit or
+            # malformed requests cannot burn or flood the replay cache.
             if not self._rate_limiter.acquire():
                 self._requests_rate_limited += 1
                 return
+            self._accept_nonce(nonce, issued_at)
             answer = self._reference.answer(query)
             self._requests_accepted += 1
             response = {

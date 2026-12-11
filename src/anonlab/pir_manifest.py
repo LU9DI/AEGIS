@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import hmac
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -137,7 +139,7 @@ class SnapshotCheckpoint:
         if manifest.sequence < self.sequence:
             raise ManifestError("snapshot rollback rejected")
         if manifest.sequence == self.sequence:
-            if self.manifest_digest is None or digest != self.manifest_digest:
+            if self.manifest_digest is None or not hmac.compare_digest(digest, self.manifest_digest):
                 raise ManifestError("manifest equivocation at an already-seen sequence")
             return
         self.sequence = manifest.sequence
@@ -152,6 +154,8 @@ def save_checkpoint(path: str | os.PathLike[str], checkpoint: SnapshotCheckpoint
     attacker who can replace both the checkpoint and its parent directory.
     """
     target = Path(path)
+    if not isinstance(checkpoint.sequence, int) or isinstance(checkpoint.sequence, bool):
+        raise ManifestError("checkpoint sequence is invalid")
     if checkpoint.sequence < -1:
         raise ManifestError("checkpoint sequence is invalid")
     if checkpoint.sequence == -1:
@@ -209,7 +213,14 @@ def load_checkpoint(path: str | os.PathLike[str]) -> SnapshotCheckpoint:
         raw = target.read_bytes()
         if len(raw) > 4096:
             raise ManifestError("checkpoint file is unexpectedly large")
-        payload = json.loads(raw.decode("ascii"))
+        def strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ManifestError("checkpoint contains duplicate fields")
+                result[key] = value
+            return result
+        payload = json.loads(raw.decode("ascii"), object_pairs_hook=strict_object)
         if not isinstance(payload, dict) or set(payload) != {"schema_version", "sequence", "manifest_digest"}:
             raise ManifestError("checkpoint fields are invalid")
         if type(payload["schema_version"]) is not int or payload["schema_version"] != 1:
@@ -223,7 +234,7 @@ def load_checkpoint(path: str | os.PathLike[str]) -> SnapshotCheckpoint:
                 raise ManifestError("empty checkpoint must not contain a digest")
             digest = None
         else:
-            if not isinstance(digest_hex, str) or len(digest_hex) != 64:
+            if not isinstance(digest_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", digest_hex):
                 raise ManifestError("checkpoint digest is invalid")
             try:
                 digest = bytes.fromhex(digest_hex)

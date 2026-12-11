@@ -12,7 +12,7 @@ authors = [{ name = "REA Research" }]
 dependencies = []
 
 [project.optional-dependencies]
-onion-lab = ["cryptography>=42.0"]
+onion-lab = ["cryptography>=50.0.0"]
 
 [project.scripts]
 rea-anon-lab = "anonlab.cli:main"

@@ -13,6 +13,18 @@ from .onion_protocol import CircuitReplayGuard, MAX_FRAME_BYTES, frame, parse_re
 
 LOG = logging.getLogger("anonlab.onion_relay")
 _REPLAY_GUARD = CircuitReplayGuard()
+MAX_ACTIVE_CONNECTIONS = 128
+_active_connections = 0
+
+def _require_loopback(host: str, label: str) -> None:
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise ValueError(f"{label} is loopback-only in this research testbed")
+
+
+def _require_port(port: int, label: str) -> None:
+    if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
+        raise ValueError(f"{label} must be within 0..65535")
+
 
 
 async def _read_frame(reader: asyncio.StreamReader) -> bytes:
@@ -101,8 +113,26 @@ async def _handle(
 async def run_server(
     host: str, port: int, relay_id: str, key: bytes, allowed_next_port: int, terminal_relay: bool
 ) -> None:
+    _require_loopback(host, "onion relay bind host")
+    _require_port(port, "onion relay port")
+    if not isinstance(allowed_next_port, int) or isinstance(allowed_next_port, bool) \
+            or not 1 <= allowed_next_port <= 65535:
+        raise ValueError("allowed next-hop port must be within 1..65535")
+    if not isinstance(key, bytes) or len(key) != 32:
+        raise ValueError("relay key must contain exactly 32 bytes")
+    if not isinstance(terminal_relay, bool):
+        raise ValueError("terminal_relay must be a bool")
+
     async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await _handle(reader, writer, relay_id, key, allowed_next_port, terminal_relay)
+        global _active_connections
+        if _active_connections >= MAX_ACTIVE_CONNECTIONS:
+            writer.close()
+            return
+        _active_connections += 1
+        try:
+            await _handle(reader, writer, relay_id, key, allowed_next_port, terminal_relay)
+        finally:
+            _active_connections -= 1
 
     server = await asyncio.start_server(handler, host, port, limit=64 * 1024)
     async with server:

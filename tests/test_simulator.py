@@ -60,3 +60,17 @@ class SimulatorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoopbackOnlyServerHardeningTests(unittest.TestCase):
+    def test_lab_servers_refuse_non_loopback_bind_via_run_server(self):
+        import asyncio
+        from anonlab import echo_server, onion_relay, relay
+        with self.assertRaises(ValueError):
+            asyncio.run(asyncio.wait_for(echo_server.run_server("0.0.0.0", 0), 0.5))
+        with self.assertRaises(ValueError):
+            asyncio.run(asyncio.wait_for(relay.run_server("0.0.0.0", 0, "127.0.0.1", 9), 0.5))
+        with self.assertRaises(ValueError):
+            asyncio.run(asyncio.wait_for(relay.run_server("127.0.0.1", 0, "192.0.2.1", 9), 0.5))
+        with self.assertRaises(ValueError):
+            asyncio.run(asyncio.wait_for(onion_relay.run_server("0.0.0.0", 0, "relay-1", b"k" * 32, 9, True), 0.5))
