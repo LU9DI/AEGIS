@@ -13,6 +13,18 @@ import logging
 
 LOG = logging.getLogger("anonlab.relay")
 CHUNK_BYTES = 64 * 1024
+MAX_ACTIVE_CONNECTIONS = 128
+_active_connections = 0
+
+def _require_loopback(host: str, label: str) -> None:
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise ValueError(f"{label} is loopback-only in this research testbed")
+
+
+def _require_port(port: int, label: str) -> None:
+    if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
+        raise ValueError(f"{label} must be within 0..65535")
+
 
 
 async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -31,6 +43,23 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 
 async def _handle(
+    client_reader: asyncio.StreamReader,
+    client_writer: asyncio.StreamWriter,
+    upstream_host: str,
+    upstream_port: int,
+) -> None:
+    global _active_connections
+    if _active_connections >= MAX_ACTIVE_CONNECTIONS:
+        client_writer.close()
+        return
+    _active_connections += 1
+    try:
+        await _handle_capped(client_reader, client_writer, upstream_host, upstream_port)
+    finally:
+        _active_connections -= 1
+
+
+async def _handle_capped(
     client_reader: asyncio.StreamReader,
     client_writer: asyncio.StreamWriter,
     upstream_host: str,
@@ -72,6 +101,12 @@ async def _handle(
 
 
 async def run_server(host: str, listen_port: int, upstream_host: str, upstream_port: int) -> None:
+    # Enforce the loopback boundary here, not only in the CLI wrapper, so
+    # library callers cannot expose this unauthenticated relay by accident.
+    _require_loopback(host, "relay bind host")
+    _require_loopback(upstream_host, "relay upstream host")
+    _require_port(listen_port, "listen port")
+    _require_port(upstream_port, "upstream port")
     server = await asyncio.start_server(
         lambda r, w: _handle(r, w, upstream_host, upstream_port),
         host,

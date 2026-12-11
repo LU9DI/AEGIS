@@ -101,3 +101,20 @@ def test_checkpoint_save_rejects_inconsistent_state(tmp_path):
     path = tmp_path / "checkpoint.json"
     with pytest.raises(ManifestError, match="digest"):
         save_checkpoint(path, SnapshotCheckpoint(sequence=3, manifest_digest=b"short"))
+
+
+def test_checkpoint_loader_rejects_duplicate_keys_and_noncanonical_digest(tmp_path):
+    from anonlab.pir_manifest import load_checkpoint
+    path = tmp_path / "checkpoint.json"
+    path.write_text('{"schema_version":1,"sequence":5,"sequence":9,"manifest_digest":"' + "ab" * 32 + '"}')
+    with pytest.raises(ManifestError):
+        load_checkpoint(path)
+    path.write_text('{"schema_version":1,"sequence":5,"manifest_digest":"' + "AB" * 32 + '"}')
+    with pytest.raises(ManifestError):
+        load_checkpoint(path)
+
+
+def test_checkpoint_save_rejects_bool_sequence(tmp_path):
+    from anonlab.pir_manifest import save_checkpoint
+    with pytest.raises(ManifestError):
+        save_checkpoint(tmp_path / "c.json", SnapshotCheckpoint(sequence=True, manifest_digest=b"\x00" * 32))

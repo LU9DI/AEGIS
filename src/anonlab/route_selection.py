@@ -77,6 +77,9 @@ class RelayCandidate:
             raise ValueError("bandwidth_mbps must be > 0")
         if not 0 <= util <= 1 or not 0 <= fail <= 1:
             raise ValueError("utilization and failure_rate must be within [0, 1]")
+        for name in ("running", "confirmed_guard"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"{name} must be a bool")
         for name in ("asn_group", "family_id", "subnet_group", "country_code"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
                 raise ValueError(f"{name} must be a non-empty string")
@@ -313,13 +316,30 @@ def select_route(
     return plans[0]
 
 
+_MAX_JSON_RELAYS = 1000
+_MAX_JSON_LINKS = 100_000
+
+
+def _json_string(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    return value
+
+
 def _node_from_json(raw: Mapping[str, Any]) -> RelayCandidate:
+    if not isinstance(raw, Mapping):
+        raise ValueError("relay entries must be objects")
+    roles = raw["roles"]
+    if not isinstance(roles, list) or not all(isinstance(role, str) for role in roles):
+        raise ValueError("roles must be a list of strings")
     return RelayCandidate(
-        relay_id=str(raw["relay_id"]), roles=frozenset(raw["roles"]),
+        relay_id=_json_string(raw["relay_id"], "relay_id"), roles=frozenset(roles),
         latitude=raw["latitude"], longitude=raw["longitude"],
-        bandwidth_mbps=raw["bandwidth_mbps"], asn_group=str(raw["asn_group"]),
-        family_id=str(raw["family_id"]), subnet_group=str(raw["subnet_group"]),
-        country_code=str(raw["country_code"]), utilization=raw.get("utilization", 0.0),
+        bandwidth_mbps=raw["bandwidth_mbps"], asn_group=_json_string(raw["asn_group"], "asn_group"),
+        family_id=_json_string(raw["family_id"], "family_id"),
+        subnet_group=_json_string(raw["subnet_group"], "subnet_group"),
+        country_code=_json_string(raw["country_code"], "country_code"),
+        utilization=raw.get("utilization", 0.0),
         failure_rate=raw.get("failure_rate", 0.0), running=raw.get("running", True),
         confirmed_guard=raw.get("confirmed_guard", False),
     )
@@ -328,15 +348,32 @@ def _node_from_json(raw: Mapping[str, Any]) -> RelayCandidate:
 def plan_from_json(raw: Mapping[str, Any]) -> RoutePlan:
     try:
         client_raw, dest_raw = raw["client"], raw["destination"]
-        client = Endpoint(str(client_raw["id"]), client_raw["latitude"], client_raw["longitude"])
-        destination = Endpoint(str(dest_raw["id"]), dest_raw["latitude"], dest_raw["longitude"])
-        candidates = [_node_from_json(item) for item in raw["relays"]]
-        links = {
-            (str(item["source"]), str(item["target"])): item["rtt_ms"]
-            for item in raw.get("link_rtts_ms", [])
-        }
+        client = Endpoint(_json_string(client_raw["id"], "client.id"),
+                          client_raw["latitude"], client_raw["longitude"])
+        destination = Endpoint(_json_string(dest_raw["id"], "destination.id"),
+                               dest_raw["latitude"], dest_raw["longitude"])
+        relays_raw = raw["relays"]
+        if not isinstance(relays_raw, list) or len(relays_raw) > _MAX_JSON_RELAYS:
+            raise ValueError(f"relays must be a list of at most {_MAX_JSON_RELAYS} entries")
+        candidates = [_node_from_json(item) for item in relays_raw]
+        links_raw = raw.get("link_rtts_ms", [])
+        if not isinstance(links_raw, list) or len(links_raw) > _MAX_JSON_LINKS:
+            raise ValueError(f"link_rtts_ms must be a list of at most {_MAX_JSON_LINKS} entries")
+        links: dict[tuple[str, str], Any] = {}
+        for item in links_raw:
+            if not isinstance(item, Mapping):
+                raise ValueError("link measurement entries must be objects")
+            key = (_json_string(item["source"], "link source"),
+                   _json_string(item["target"], "link target"))
+            if key in links or (key[1], key[0]) in links:
+                raise ValueError("duplicate link measurement for the same pair")
+            links[key] = item["rtt_ms"]
         policy_fields = raw.get("policy", {})
-        policy = RoutePolicy(pinned_guard_id=str(raw["pinned_guard_id"]), **policy_fields)
+        if not isinstance(policy_fields, Mapping):
+            raise ValueError("policy must be an object")
+        policy = RoutePolicy(
+            pinned_guard_id=_json_string(raw["pinned_guard_id"], "pinned_guard_id"),
+            **policy_fields)
     except (KeyError, TypeError) as exc:
         raise ValueError(f"invalid route topology schema: missing or invalid {exc}") from exc
     return select_route(candidates=candidates, client=client, destination=destination, link_rtts_ms=links, policy=policy)
@@ -374,7 +411,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="write plan JSON to this path instead of stdout")
     args = parser.parse_args(argv)
     try:
-        raw = json.loads(args.input.read_text(encoding="utf-8")) if args.input else demo_topology()
+        if args.input:
+            def _strict_object(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("topology JSON contains duplicate fields")
+                    result[key] = value
+                return result
+            raw = json.loads(args.input.read_text(encoding="utf-8"),
+                             object_pairs_hook=_strict_object)
+        else:
+            raw = demo_topology()
         result = plan_from_json(raw).to_dict()
         result["metadata"] = {"component": "AEGIS route scoring prototype", "version": __version__, "input_source": "json" if args.input else "synthetic_demo"}
         encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"

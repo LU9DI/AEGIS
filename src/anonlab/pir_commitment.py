@@ -81,7 +81,15 @@ class AuthenticatedSnapshot:
 def verify_inclusion(root: bytes, proof: InclusionProof) -> bool:
     """Verify inclusion using only the public root and proof; no exceptions escape."""
     try:
-        if len(root) != 32 or proof.record_count <= 0 or not 0 <= proof.index < proof.record_count:
+        if not isinstance(root, bytes) or len(root) != 32:
+            return False
+        if (not isinstance(proof.index, int) or isinstance(proof.index, bool)
+                or not isinstance(proof.record_count, int)
+                or isinstance(proof.record_count, bool)
+                or not isinstance(proof.record, bytes)
+                or not isinstance(proof.siblings, tuple)):
+            return False
+        if proof.record_count <= 0 or not 0 <= proof.index < proof.record_count:
             return False
         expected_depth = 0
         width = proof.record_count
@@ -90,11 +98,16 @@ def verify_inclusion(root: bytes, proof: InclusionProof) -> bool:
             width = (width + 1) // 2
         if len(proof.siblings) != expected_depth:
             return False
-        digest = _leaf(proof.index, bytes(proof.record))
+        digest = _leaf(proof.index, proof.record)
         cursor = proof.index
         width = proof.record_count
         for side, sibling in proof.siblings:
-            if side not in ("left", "right") or len(sibling) != 32:
+            if side not in ("left", "right") or not isinstance(sibling, bytes) or len(sibling) != 32:
+                return False
+            # The sibling side is determined by the index bit at this level;
+            # accepting the opposite side would let a proof claim a position
+            # in the tree that its path does not actually occupy.
+            if side != ("left" if cursor % 2 else "right"):
                 return False
             # An odd final node is duplicated; its supplied sibling must be itself.
             if cursor == width - 1 and width % 2 == 1 and side == "right" and sibling != digest:

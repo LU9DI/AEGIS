@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import unittest
 
-from anonlab.secret_sharing import SecretShare, reconstruct_payload, run_demo, split_payload
+from anonlab.secret_sharing import SecretShare, ShareManifest, reconstruct_payload, run_demo, split_payload
 
 
 class SecretSharingTests(unittest.TestCase):
@@ -156,3 +156,26 @@ class SecretSharingFaultTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MalformedManifestHardeningTests(unittest.TestCase):
+    def test_malformed_manifest_fields_raise_value_error(self):
+        a, b, manifest = split_payload(b"payload", chunk_size=4)
+        bad_manifests = [
+            ShareManifest(0, 0, 0, "0" * 64),
+            ShareManifest(-1, 0, 4, "0" * 64),
+            ShareManifest(7, 2, 4, 123),
+            ShareManifest(7, 2, 4, "not-hex"),
+            ShareManifest(True, 1, 4, "0" * 64),
+            ShareManifest(7.0, 2, 4, "0" * 64),
+        ]
+        for bad in bad_manifests:
+            with self.subTest(manifest=bad):
+                with self.assertRaises(ValueError):
+                    reconstruct_payload(a, b, bad)
+
+    def test_non_bytes_chunks_raise_value_error(self):
+        a, b, manifest = split_payload(b"payload", chunk_size=4)
+        bad_share = SecretShare(tuple("x" * 4 for _ in a.chunks), 4)
+        with self.assertRaises(ValueError):
+            reconstruct_payload(bad_share, b, manifest)

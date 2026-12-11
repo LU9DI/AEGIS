@@ -43,3 +43,13 @@ def test_snapshot_is_bound_to_record_order_and_position():
     reordered = AuthenticatedSnapshot.build([b"b", b"a"])
     assert first.root != reordered.root
     assert not verify_inclusion(reordered.root, first.proof(0))
+
+
+def test_wrong_side_sibling_does_not_verify():
+    from anonlab.pir_commitment import _leaf, _node
+    snapshot = AuthenticatedSnapshot.build([b"A", b"B"])
+    proof = snapshot.proof(0)
+    crafted_root = _node(proof.siblings[0][1], _leaf(0, b"A"))
+    wrong_side = InclusionProof(0, 2, b"A", (("left", proof.siblings[0][1]),))
+    assert not verify_inclusion(crafted_root, wrong_side)
+    assert not verify_inclusion(snapshot.root, InclusionProof(True, 2, b"A", proof.siblings))
