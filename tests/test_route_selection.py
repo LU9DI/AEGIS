@@ -172,5 +172,43 @@ class RouteSelectionStressTests(unittest.TestCase):
         self.assertIsNotNone(churn["success_rate"])
 
 
+# --- RTT floor-policy comparison (roadmap item 1 follow-up) ----------------
+_FLOOR_HARNESS = Path(__file__).resolve().parent.parent / "experiments" / "rtt_floor_policies.py"
+_floor_spec = importlib.util.spec_from_file_location("rtt_floor_policies", _FLOOR_HARNESS)
+assert _floor_spec is not None and _floor_spec.loader is not None
+floor_policies = importlib.util.module_from_spec(_floor_spec)
+sys.modules[_floor_spec.name] = floor_policies
+_floor_spec.loader.exec_module(floor_policies)
+
+
+class RttFloorPolicyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.result = floor_policies.run_policies(
+            stress.StressConfig(topologies=3, clients_per_topology=8))
+
+    def test_clamping_to_floor_is_not_enough(self):
+        policies = self.result["policies"]
+        self.assertGreaterEqual(
+            policies["none"]["falsified_capture_either_share_median"], 0.9)
+        # A forged link clamped to the exact floor still beats honest
+        # measurements (floor x 1.3-2.2), so capture stays material.
+        self.assertGreater(
+            policies["clamp_floor"]["falsified_capture_either_share_median"], 0.1)
+        self.assertLess(
+            policies["drop_impossible"]["falsified_capture_either_share_median"],
+            policies["clamp_floor"]["falsified_capture_either_share_median"])
+        self.assertLess(
+            policies["penalize_deficit"]["falsified_capture_either_share_median"],
+            policies["clamp_floor"]["falsified_capture_either_share_median"])
+
+    def test_honest_measurements_unaffected_and_no_failures(self):
+        for policy in self.result["policies"].values():
+            self.assertTrue(policy["honest_exact_coords_identical_selections"])
+            self.assertEqual(policy["selection_failures_all_scenarios"], 0)
+            self.assertLess(
+                policy["honest_coordinate_error_flagged_link_share_median"], 0.01)
+
+
 if __name__ == "__main__":
     unittest.main()
