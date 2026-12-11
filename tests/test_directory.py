@@ -914,6 +914,26 @@ class SignedDirectoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum hop count"):
             self.verifier.verify_circuit_descriptors(descriptors * 2, now=self.now + 1, max_hops=1)
 
+    def test_circuit_rejects_distinct_relays_sharing_onion_key(self) -> None:
+        # Two distinct relay identities advertising the same onion key means
+        # one private-key holder can decrypt two hops and correlate them,
+        # defeating hop independence even though relay IDs/endpoints differ.
+        other_identity = Ed25519PrivateKey.generate()
+        unsigned = create_relay_descriptor(
+            other_identity,
+            raw_x25519_public(self.onion_private),
+            "127.0.0.1",
+            9002,
+            now=self.now,
+            valid_for_seconds=3600,
+            sequence=1,
+        )
+        other = self.authority.certify(unsigned, now=self.now)
+        with self.assertRaisesRegex(ValueError, "duplicate relay onion keys"):
+            self.verifier.verify_circuit_descriptors(
+                [self.descriptor, other], now=self.now + 1
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

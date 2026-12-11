@@ -1343,6 +1343,12 @@ class DirectoryVerifier:
                 raise ValueError("circuit contains duplicate relay identities")
             if len(set(endpoints)) != len(endpoints):
                 raise ValueError("circuit contains duplicate relay endpoints")
+            # Distinct identities sharing one onion key would let a single
+            # private-key holder decrypt (and correlate) two hops, defeating
+            # hop independence despite distinct relay IDs and endpoints.
+            onion_keys = [item.onion_public_key for item in verified]
+            if len(set(onion_keys)) != len(onion_keys):
+                raise ValueError("circuit contains duplicate relay onion keys")
             return [item.to_telescoping_descriptor() for item in verified]
 
     def verify_circuit_route(

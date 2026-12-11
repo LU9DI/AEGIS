@@ -1132,6 +1132,29 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "connect to a guard"):
             await self.client.extend(self.descriptors[0])
 
+    async def test_extend_rejects_shared_onion_key_and_duplicate_endpoint(self) -> None:
+        await self.client.connect_guard(self.descriptors[0])
+        guard = self.descriptors[0]
+        # Distinct identity/endpoint, same onion key: one key holder would
+        # decrypt two hops. Must be refused before any extension traffic.
+        shared_onion = RelayDescriptor(
+            host="127.0.0.1",
+            port=guard.port + 1000 if guard.port < 64000 else guard.port - 1000,
+            identity_digest=os.urandom(20),
+            onion_public_key=guard.onion_public_key,
+        )
+        with self.assertRaisesRegex(ValueError, "onion key already exists"):
+            await self.client.extend(shared_onion)
+        duplicate_endpoint = RelayDescriptor(
+            host=guard.host,
+            port=guard.port,
+            identity_digest=os.urandom(20),
+            onion_public_key=raw_public(X25519PrivateKey.generate()),
+        )
+        with self.assertRaisesRegex(ValueError, "endpoint already exists"):
+            await self.client.extend(duplicate_endpoint)
+        self.assertEqual(len(self.client.hops), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
