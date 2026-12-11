@@ -56,6 +56,7 @@ MAX_DESCRIPTOR_LIFETIME_SECONDS = 24 * 60 * 60
 MAX_REVOCATION_LIFETIME_SECONDS = 6 * 60 * 60
 MAX_STATE_BYTES = 4 * 1024 * 1024
 STATE_SCHEMA_VERSION = 1
+_AUTHORITY_STATE_LABEL = "authority issuance state"
 CLOCK_SKEW_SECONDS = 30
 PROTOCOL = "malebolge-lab-ntor-v1"
 
@@ -234,44 +235,469 @@ def create_relay_descriptor(
     return {**validated, "relay_signature": relay_signature}
 
 
+def _validate_state_parent(parent: Path, label: str) -> None:
+    """Reject an unsafe immediate parent directory for durable state.
+
+    A symlinked parent redirects state to a location the operator did not
+    name, and a group/world-writable parent without the sticky bit lets
+    other local users replace the state or lock file between checks. A
+    parent that does not exist yet is created (and then revalidated) by
+    the persist/lock paths. Only the immediate parent is checked; higher
+    ancestors are a documented residual (issue #10).
+    """
+    try:
+        metadata = parent.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise ValueError(f"{label} parent cannot be inspected") from exc
+    if stat.S_ISLNK(metadata.st_mode):
+        raise ValueError(f"{label} parent must not be a symbolic link")
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise ValueError(f"{label} parent must be a directory")
+    if os.name == "posix":
+        writable_by_others = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        if writable_by_others and not metadata.st_mode & stat.S_ISVTX:
+            raise ValueError(
+                f"{label} parent is group/world-writable without the "
+                "sticky bit; other local users could replace the state"
+            )
+
+
+def _ensure_state_parent(parent: Path, label: str) -> None:
+    """Validate the state parent, creating it private if missing.
+
+    A parent created here gets mode 0700 regardless of umask, so a
+    permissive umask cannot make the caller reject a directory it just
+    created; a pre-existing unsafe parent is still rejected rather than
+    silently chmodded.
+    """
+    _validate_state_parent(parent, label)
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _validate_state_parent(parent, label)
+
+
+def _persist_state_file(path: Path, state: Mapping[str, Any], label: str) -> None:
+    """Atomically replace ``path`` with canonical ``state`` (mode 0600)."""
+    _ensure_state_parent(path.parent, label)
+    if path.is_symlink():
+        raise ValueError(f"{label} path must not be a symbolic link")
+    encoded = _canonical(state)
+    if len(encoded) > MAX_STATE_BYTES:
+        raise ValueError(f"{label} exceeds the configured size limit")
+    fd = -1
+    temporary: str | None = None
+    try:
+        fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+        with os.fdopen(fd, "wb", closefd=True) as stream:
+            fd = -1
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        temporary = None
+        if os.name == "posix":
+            dir_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+
+def _read_state_file(path: Path, label: str) -> dict[str, Any]:
+    """Read and strictly parse a durable state file, failing closed.
+
+    Metadata is checked on the opened descriptor so the file validated is
+    the file read, even if the pathname is swapped concurrently. Schema
+    validation of the returned object is the caller's job.
+    """
+    _validate_state_parent(path.parent, label)
+    if path.is_symlink():
+        raise ValueError(f"{label} must be a regular non-symlink file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError(f"{label} must be a regular non-symlink file") from exc
+    try:
+        metadata = os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"{label} must be a regular non-symlink file")
+        if metadata.st_size > MAX_STATE_BYTES:
+            raise ValueError(f"{label} exceeds the configured size limit")
+        if os.name == "posix":
+            if metadata.st_nlink != 1:
+                raise ValueError(f"{label} must not have additional hard links")
+            if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                raise ValueError(f"{label} must be owned by the effective user")
+            if metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                raise ValueError(
+                    f"{label} permissions are too broad; require mode 0600"
+                )
+        with os.fdopen(fd, "rb", closefd=True) as stream:
+            fd = -1
+            raw = stream.read(MAX_STATE_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(raw) > MAX_STATE_BYTES:
+        raise ValueError(f"{label} exceeds the configured size limit")
+
+    def strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"{label} contains duplicate fields")
+            result[key] = value
+        return result
+
+    try:
+        state = json.loads(raw.decode("ascii"), object_pairs_hook=strict_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{label} is malformed") from exc
+    if not isinstance(state, dict):
+        raise ValueError(f"{label} is malformed")
+    return state
+
+
+def _acquire_state_file_lock(path: Path, label: str) -> int:
+    """Take the exclusive advisory lock on ``<state>.lock``; fail closed."""
+    _ensure_state_parent(path.parent, label)
+    lock_path = path.parent / f"{path.name}.lock"
+    if lock_path.is_symlink():
+        raise ValueError(f"{label} lock path must not be a symbolic link")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
+    except OSError as exc:
+        raise ValueError(f"{label} lock cannot be opened safely") from exc
+    try:
+        metadata = os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"{label} lock must be a regular file")
+        if os.name == "posix" and metadata.st_nlink != 1:
+            raise ValueError(f"{label} lock must not have additional hard links")
+        if (
+            os.name == "posix"
+            and hasattr(os, "geteuid")
+            and metadata.st_uid != os.geteuid()
+        ):
+            raise ValueError(f"{label} lock must be owned by the effective user")
+        if hasattr(os, "fchmod"):
+            try:
+                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+            except OSError as exc:
+                raise ValueError(
+                    f"{label} lock permissions cannot be restricted"
+                ) from exc
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        elif msvcrt is not None:  # pragma: no cover - Windows only
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:  # pragma: no cover - no locking primitive on this platform
+            raise ValueError(
+                "no cross-process locking primitive is available; "
+                f"refusing persistent {label}"
+            )
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _release_state_file_lock(fd: int) -> None:
+    try:
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        elif msvcrt is not None:  # pragma: no cover - Windows only
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)
+
+
 @dataclass(slots=True)
 class DirectoryAuthority:
     """Signer for the local lab's relay directory and revocation feed.
 
-    The authority keeps a process-local issuance registry (issue #7): per
-    relay it records the highest certified sequence and that descriptor's
-    digest, every serial ever certified, and the latest revocation epoch
-    with its cumulative revoked set. Within one process it therefore
-    refuses sequence rollback, a conflicting descriptor at the same
-    sequence, serial reuse, revocation-epoch rollback or conflict, and
-    un-revoking; re-certifying/re-signing identical content is idempotent.
-    Checks and recording happen under one lock, so concurrent threads
-    cannot both pass.
+    The authority keeps an issuance registry (issue #7): per relay it
+    records the highest certified sequence and that descriptor's digest,
+    every serial ever certified, and the latest revocation epoch with its
+    cumulative revoked set. It therefore refuses sequence rollback, a
+    conflicting descriptor at the same sequence, serial reuse,
+    revocation-epoch rollback or conflict, and un-revoking;
+    re-certifying/re-signing identical content is idempotent. Checks and
+    recording happen under one lock, so concurrent threads cannot both
+    pass.
 
-    This is not yet the durable registry issue #7 ultimately requires:
-    the registry dies with the process, so a restarted authority (or a
-    second process sharing the key) can still emit a conflicting
-    descriptor or snapshot, and verifiers remain the line of defense
-    there. Persisting this registry with cross-process serialization,
-    bound to the authority key fingerprint, is the remaining work; do
-    not describe this signer as a production directory authority.
+    With ``state_path`` the registry is durable: bound to the authority
+    key fingerprint, persisted atomically (mode 0600) before the signed
+    descriptor/snapshot is returned, and serialized across processes by
+    an advisory lock on a sibling ``<state>.lock`` file, with the
+    persisted registry reloaded and revalidated under that lock before
+    each issuance. A disk failure therefore issues nothing and leaves the
+    in-memory registry unadvanced, and a restarted authority or a second
+    process sharing key and state file cannot emit a conflict.
+    ``require_persistent_state`` refuses a process-local-only signer.
+
+    Residual limits, as for the verifier state: restoring an older copy
+    of the state file rolls the registry back (a live instance refuses a
+    downgrade below its in-memory high-water marks, and a disappeared
+    file is refused, but a fresh process cannot tell a restored backup
+    from the original), advisory locks do not stop a hostile same-UID
+    process, ancestors above the immediate parent are not proven
+    (issue #10), and a second process sharing the key but *not* the
+    state file is outside this registry. Strong rollback resistance
+    still needs an OS monotonic store, transparency log, or quorum;
+    do not describe this signer as a production directory authority.
     """
 
     private_key: Ed25519PrivateKey
+    state_path: str | os.PathLike[str] | None = field(default=None, repr=False, compare=False)
+    require_persistent_state: bool = field(default=False, repr=False, compare=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
     _issued: dict[str, tuple[int, bytes]] = field(default_factory=dict, repr=False, compare=False)
     _issued_serials: set[str] = field(default_factory=set, repr=False, compare=False)
     _revocation_epoch: int = field(default=0, repr=False, compare=False)
     _revocation_digest: bytes | None = field(default=None, repr=False, compare=False)
     _revoked_relay_ids: frozenset[str] = field(default=frozenset(), repr=False, compare=False)
+    _state_lock_depth: int = field(default=0, repr=False, compare=False)
+    _authority_fingerprint: str = field(default="", repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.require_persistent_state and self.state_path is None:
+            raise ValueError(
+                "persistent authority issuance state is required but "
+                "state_path is not configured"
+            )
+        self._authority_fingerprint = hashlib.sha256(self.public_key_bytes).hexdigest()
+        if self.state_path is not None:
+            self.state_path = Path(self.state_path)
+            _validate_state_parent(self.state_path.parent, _AUTHORITY_STATE_LABEL)
+            # A dangling symlink reports exists() == False; it must still
+            # fail closed here instead of being treated as no state.
+            if self.state_path.is_symlink() or self.state_path.exists():
+                self._load_registry()
 
     @classmethod
-    def generate(cls) -> "DirectoryAuthority":
-        return cls(Ed25519PrivateKey.generate())
+    def generate(
+        cls,
+        *,
+        state_path: str | os.PathLike[str] | None = None,
+        require_persistent_state: bool = False,
+    ) -> "DirectoryAuthority":
+        return cls(
+            Ed25519PrivateKey.generate(),
+            state_path=state_path,
+            require_persistent_state=require_persistent_state,
+        )
 
     @property
     def public_key_bytes(self) -> bytes:
         return _public_bytes(self.private_key.public_key())
+
+    @property
+    def has_persistent_state(self) -> bool:
+        return self.state_path is not None
+
+    def _registry_object(
+        self,
+        *,
+        issued: dict[str, tuple[int, bytes]] | None = None,
+        issued_serials: set[str] | None = None,
+        revocation_epoch: int | None = None,
+        revocation_digest: bytes | None | object = ...,
+        revoked_relay_ids: frozenset[str] | None = None,
+    ) -> dict[str, Any]:
+        issued = self._issued if issued is None else issued
+        serials = self._issued_serials if issued_serials is None else issued_serials
+        epoch = self._revocation_epoch if revocation_epoch is None else revocation_epoch
+        digest = self._revocation_digest if revocation_digest is ... else revocation_digest
+        revoked = self._revoked_relay_ids if revoked_relay_ids is None else revoked_relay_ids
+        return {
+            "schema_version": STATE_SCHEMA_VERSION,
+            "authority_key_fingerprint": self._authority_fingerprint,
+            "issued": [
+                {"relay_id": relay_id, "sequence": sequence, "digest": item_digest.hex()}
+                for relay_id, (sequence, item_digest) in sorted(issued.items())
+            ],
+            "issued_serials": sorted(serials),
+            "revocation_epoch": epoch,
+            "revocation_digest": digest.hex() if isinstance(digest, bytes) else None,
+            "revoked_relay_ids": sorted(revoked),
+        }
+
+    def _persist_candidate(self, state: Mapping[str, Any]) -> None:
+        if self.state_path is None:
+            if self.require_persistent_state:
+                raise ValueError("persistent authority issuance state is required")
+            return
+        _persist_state_file(Path(self.state_path), state, _AUTHORITY_STATE_LABEL)
+
+    def _load_registry(self) -> None:
+        assert self.state_path is not None
+        label = _AUTHORITY_STATE_LABEL
+        state = _read_state_file(Path(self.state_path), label)
+        keys = {
+            "schema_version", "authority_key_fingerprint", "issued",
+            "issued_serials", "revocation_epoch", "revocation_digest",
+            "revoked_relay_ids",
+        }
+        if set(state) != keys:
+            raise ValueError(f"{label} has missing or unknown fields")
+        if (
+            not isinstance(state["schema_version"], int)
+            or isinstance(state["schema_version"], bool)
+            or state["schema_version"] != STATE_SCHEMA_VERSION
+        ):
+            raise ValueError(f"unsupported {label} schema version")
+        fingerprint = state["authority_key_fingerprint"]
+        if not isinstance(fingerprint, str) or not hmac.compare_digest(
+            fingerprint, self._authority_fingerprint
+        ):
+            raise ValueError(f"{label} belongs to a different authority key")
+        entries = state["issued"]
+        if not isinstance(entries, list):
+            raise ValueError(f"{label} issued must be a list")
+        issued: dict[str, tuple[int, bytes]] = {}
+        previous_id = ""
+        for item in entries:
+            if not isinstance(item, dict) or set(item) != {"relay_id", "sequence", "digest"}:
+                raise ValueError(f"{label} issued entry has invalid fields")
+            relay_id, sequence, digest_value = item["relay_id"], item["sequence"], item["digest"]
+            if not isinstance(relay_id, str) or not _HEX_40.fullmatch(relay_id) or relay_id <= previous_id:
+                raise ValueError(f"{label} relay IDs must be unique and sorted")
+            if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1:
+                raise ValueError(f"{label} descriptor sequence is invalid")
+            if not isinstance(digest_value, str) or not re.fullmatch(r"^[0-9a-f]{64}$", digest_value):
+                raise ValueError(f"{label} descriptor digest is invalid")
+            issued[relay_id] = (sequence, bytes.fromhex(digest_value))
+            previous_id = relay_id
+        serials = state["issued_serials"]
+        if not isinstance(serials, list) or any(
+            not isinstance(item, str) or not re.fullmatch(r"^[0-9a-f]{32}$", item)
+            for item in serials
+        ):
+            raise ValueError(f"{label} issued serials are invalid")
+        if serials != sorted(set(serials)):
+            raise ValueError(f"{label} issued serials are invalid")
+        if len(serials) < len(issued):
+            # Every issued relay consumed at least one distinct serial; a
+            # registry claiming otherwise was truncated or tampered with.
+            raise ValueError(f"{label} is inconsistent: fewer serials than issued relays")
+        epoch = state["revocation_epoch"]
+        if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+            raise ValueError(f"{label} revocation epoch is invalid")
+        digest_text = state["revocation_digest"]
+        revoked = state["revoked_relay_ids"]
+        if not isinstance(revoked, list) or any(
+            not isinstance(item, str) or not _HEX_40.fullmatch(item) for item in revoked
+        ):
+            raise ValueError(f"{label} revocations are invalid")
+        if revoked != sorted(set(revoked)):
+            raise ValueError(f"{label} revocations are invalid")
+        if epoch == 0:
+            if digest_text is not None or revoked:
+                raise ValueError(f"{label} has inconsistent empty revocation state")
+            digest = None
+        else:
+            if not isinstance(digest_text, str) or not re.fullmatch(r"^[0-9a-f]{64}$", digest_text):
+                raise ValueError(f"{label} revocation digest is invalid")
+            digest = bytes.fromhex(digest_text)
+        self._issued = issued
+        self._issued_serials = set(serials)
+        self._revocation_epoch = epoch
+        self._revocation_digest = digest
+        self._revoked_relay_ids = frozenset(revoked)
+
+    @contextmanager
+    def _serialized_registry(self) -> Iterator[None]:
+        """Serialize issuance across instances/processes sharing state.
+
+        Caller must hold ``self._lock``. The persisted registry is
+        reloaded under the advisory file lock before issuance, so a stale
+        instance cannot pass checks against an old high-water mark.
+        """
+        if self.state_path is None:
+            yield
+            return
+        if self._state_lock_depth > 0:
+            self._state_lock_depth += 1
+            try:
+                yield
+            finally:
+                self._state_lock_depth -= 1
+            return
+        fd = _acquire_state_file_lock(Path(self.state_path), _AUTHORITY_STATE_LABEL)
+        self._state_lock_depth = 1
+        try:
+            self._refresh_registry_locked()
+            yield
+        finally:
+            self._state_lock_depth = 0
+            _release_state_file_lock(fd)
+
+    def _refresh_registry_locked(self) -> None:
+        """Reload the persisted registry under lock, refusing downgrades."""
+        assert self.state_path is not None
+        path = Path(self.state_path)
+        if not path.exists() and not path.is_symlink():
+            if self._issued or self._issued_serials or self._revocation_epoch > 0:
+                raise ValueError(
+                    "authority issuance state file disappeared; refusing "
+                    "to reset the issuance registry"
+                )
+            return
+        prior = (
+            dict(self._issued),
+            set(self._issued_serials),
+            self._revocation_epoch,
+            self._revocation_digest,
+            self._revoked_relay_ids,
+        )
+        self._load_registry()
+        downgrade = (
+            self._revocation_epoch < prior[2]
+            or (
+                self._revocation_epoch == prior[2]
+                and prior[3] is not None
+                and self._revocation_digest != prior[3]
+            )
+            or not prior[1].issubset(self._issued_serials)
+            or not prior[4].issubset(self._revoked_relay_ids)
+        )
+        if not downgrade:
+            for relay_id, (sequence, item_digest) in prior[0].items():
+                current = self._issued.get(relay_id)
+                if current is None or current[0] < sequence or (
+                    current[0] == sequence
+                    and not hmac.compare_digest(current[1], item_digest)
+                ):
+                    downgrade = True
+                    break
+        if downgrade:
+            (
+                self._issued,
+                self._issued_serials,
+                self._revocation_epoch,
+                self._revocation_digest,
+                self._revoked_relay_ids,
+            ) = prior
+            raise ValueError(
+                "authority issuance state file was rolled back below the "
+                "observed issuance high-water marks"
+            )
 
     def certify(self, relay_signed_descriptor: Mapping[str, Any], *, now: int | None = None) -> dict[str, Any]:
         if set(relay_signed_descriptor) != _UNSIGNED_DESCRIPTOR_KEYS:
@@ -288,7 +714,7 @@ class DirectoryAuthority:
         to_sign = {**body, "relay_signature": relay_signed_descriptor["relay_signature"]}
         digest = hashlib.sha256(_canonical(to_sign)).digest()
         relay_id, sequence, serial = body["relay_id"], body["sequence"], body["serial"]
-        with self._lock:
+        with self._lock, self._serialized_registry():
             latest = self._issued.get(relay_id)
             if latest is not None:
                 latest_sequence, latest_digest = latest
@@ -307,10 +733,18 @@ class DirectoryAuthority:
             authority_signature = self.private_key.sign(
                 _AUTHORITY_DOMAIN + _canonical(to_sign)
             ).hex()
-            # Record only after signing succeeds, before returning, so a
-            # failure cannot leave the registry ahead of what was issued.
-            self._issued[relay_id] = (sequence, digest)
-            self._issued_serials.add(serial)
+            # Persist the candidate registry before recording in memory or
+            # returning, so a disk failure issues nothing and cannot leave
+            # either registry ahead of what was issued.
+            candidate_issued = {**self._issued, relay_id: (sequence, digest)}
+            candidate_serials = self._issued_serials | {serial}
+            self._persist_candidate(
+                self._registry_object(
+                    issued=candidate_issued, issued_serials=candidate_serials
+                )
+            )
+            self._issued = candidate_issued
+            self._issued_serials = candidate_serials
             return {**to_sign, "authority_signature": authority_signature}
 
     def sign_revocations(
@@ -342,7 +776,7 @@ class DirectoryAuthority:
             "revoked_relay_ids": ids,
         }
         digest = hashlib.sha256(_canonical(body)).digest()
-        with self._lock:
+        with self._lock, self._serialized_registry():
             if epoch < self._revocation_epoch:
                 raise ValueError("revocation epoch rollback refused by authority")
             if epoch == self._revocation_epoch:
@@ -356,6 +790,14 @@ class DirectoryAuthority:
             if not self._revoked_relay_ids.issubset(ids):
                 raise ValueError("revoked relays cannot be un-revoked by the authority")
             signature = self.private_key.sign(_REVOCATION_DOMAIN + _canonical(body)).hex()
+            # Persist before recording in memory or returning (see certify).
+            self._persist_candidate(
+                self._registry_object(
+                    revocation_epoch=epoch,
+                    revocation_digest=digest,
+                    revoked_relay_ids=frozenset(ids),
+                )
+            )
             self._revocation_epoch = epoch
             self._revocation_digest = digest
             self._revoked_relay_ids = frozenset(ids)
@@ -558,45 +1000,11 @@ class DirectoryVerifier:
 
     @staticmethod
     def _validate_state_parent(parent: Path) -> None:
-        """Reject an unsafe immediate parent directory for durable state.
-
-        A symlinked parent redirects state to a location the operator did
-        not name, and a group/world-writable parent without the sticky bit
-        lets other local users replace the state or lock file between
-        checks. A parent that does not exist yet is created (and then
-        revalidated) by the persist/lock paths. Only the immediate parent
-        is checked; higher ancestors are a documented residual (issue #10).
-        """
-        try:
-            metadata = parent.lstat()
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            raise ValueError("directory state parent cannot be inspected") from exc
-        if stat.S_ISLNK(metadata.st_mode):
-            raise ValueError("directory state parent must not be a symbolic link")
-        if not stat.S_ISDIR(metadata.st_mode):
-            raise ValueError("directory state parent must be a directory")
-        if os.name == "posix":
-            writable_by_others = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-            if writable_by_others and not metadata.st_mode & stat.S_ISVTX:
-                raise ValueError(
-                    "directory state parent is group/world-writable without "
-                    "the sticky bit; other local users could replace the state"
-                )
+        _validate_state_parent(parent, "directory state")
 
     @classmethod
     def _ensure_state_parent(cls, parent: Path) -> None:
-        """Validate the state parent, creating it private if missing.
-
-        A parent created here gets mode 0700 regardless of umask, so a
-        permissive umask (for example 0002/0007) cannot make the verifier
-        reject a directory it just created; a pre-existing unsafe parent is
-        still rejected rather than silently chmodded.
-        """
-        cls._validate_state_parent(parent)
-        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        cls._validate_state_parent(parent)
+        _ensure_state_parent(parent, "directory state")
 
     def _persist_candidate(self, state: Mapping[str, Any]) -> None:
         path = self._state_path
@@ -604,91 +1012,13 @@ class DirectoryVerifier:
             if self._require_persistent_state:
                 raise ValueError("persistent directory state is required")
             return
-        self._ensure_state_parent(path.parent)
-        if path.is_symlink():
-            raise ValueError("directory state path must not be a symbolic link")
-        encoded = _canonical(state)
-        if len(encoded) > MAX_STATE_BYTES:
-            raise ValueError("directory state exceeds the configured size limit")
-        fd = -1
-        temporary: str | None = None
-        try:
-            fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
-            with os.fdopen(fd, "wb", closefd=True) as stream:
-                fd = -1
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, path)
-            temporary = None
-            if os.name == "posix":
-                dir_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(dir_fd)
-                finally:
-                    os.close(dir_fd)
-        finally:
-            if fd >= 0:
-                os.close(fd)
-            if temporary is not None:
-                try:
-                    os.unlink(temporary)
-                except FileNotFoundError:
-                    pass
+        _persist_state_file(path, state, "directory state")
 
     def _load_state(self) -> None:
         assert self._state_path is not None
-        path = self._state_path
-        self._validate_state_parent(path.parent)
-        if path.is_symlink():
-            raise ValueError("directory state must be a regular non-symlink file")
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(path, flags)
-        except OSError as exc:
-            raise ValueError("directory state must be a regular non-symlink file") from exc
-        try:
-            # Check metadata on the opened descriptor so the file validated
-            # is the file read, even if the pathname is swapped concurrently.
-            metadata = os.fstat(fd)
-            if not stat.S_ISREG(metadata.st_mode):
-                raise ValueError("directory state must be a regular non-symlink file")
-            if metadata.st_size > MAX_STATE_BYTES:
-                raise ValueError("directory state exceeds the configured size limit")
-            if os.name == "posix":
-                if metadata.st_nlink != 1:
-                    raise ValueError(
-                        "directory state must not have additional hard links"
-                    )
-                if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
-                    raise ValueError("directory state must be owned by the effective user")
-                if metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-                    raise ValueError(
-                        "directory state permissions are too broad; require mode 0600"
-                    )
-            with os.fdopen(fd, "rb", closefd=True) as stream:
-                fd = -1
-                raw = stream.read(MAX_STATE_BYTES + 1)
-        finally:
-            if fd >= 0:
-                os.close(fd)
-        if len(raw) > MAX_STATE_BYTES:
-            raise ValueError("directory state exceeds the configured size limit")
-        def strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result: dict[str, Any] = {}
-            for key, value in pairs:
-                if key in result:
-                    raise ValueError("directory state contains duplicate fields")
-                result[key] = value
-            return result
-        try:
-            state = json.loads(raw.decode("ascii"), object_pairs_hook=strict_object)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("directory state is malformed") from exc
+        state = _read_state_file(self._state_path, "directory state")
         keys = {"schema_version", "authority_key_fingerprint", "revocation_epoch", "revocation_digest", "revocation_expires_at", "revocation_snapshot", "revoked_relay_ids", "latest_descriptors"}
-        if not isinstance(state, dict) or set(state) != keys:
+        if set(state) != keys:
             raise ValueError("directory state has missing or unknown fields")
         if (not isinstance(state["schema_version"], int)
                 or isinstance(state["schema_version"], bool)
@@ -818,60 +1148,11 @@ class DirectoryVerifier:
 
     def _acquire_state_file_lock(self) -> int:
         assert self._state_path is not None
-        path = self._state_path
-        self._ensure_state_parent(path.parent)
-        lock_path = path.parent / f"{path.name}.lock"
-        if lock_path.is_symlink():
-            raise ValueError("directory state lock path must not be a symbolic link")
-        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
-        except OSError as exc:
-            raise ValueError("directory state lock cannot be opened safely") from exc
-        try:
-            metadata = os.fstat(fd)
-            if not stat.S_ISREG(metadata.st_mode):
-                raise ValueError("directory state lock must be a regular file")
-            if os.name == "posix" and metadata.st_nlink != 1:
-                raise ValueError("directory state lock must not have additional hard links")
-            if (
-                os.name == "posix"
-                and hasattr(os, "geteuid")
-                and metadata.st_uid != os.geteuid()
-            ):
-                raise ValueError("directory state lock must be owned by the effective user")
-            if hasattr(os, "fchmod"):
-                try:
-                    os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
-                except OSError as exc:
-                    raise ValueError(
-                        "directory state lock permissions cannot be restricted"
-                    ) from exc
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-            elif msvcrt is not None:  # pragma: no cover - Windows only
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-            else:  # pragma: no cover - no locking primitive on this platform
-                raise ValueError(
-                    "no cross-process locking primitive is available; "
-                    "refusing persistent directory state"
-                )
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
+        return _acquire_state_file_lock(self._state_path, "directory state")
 
     @staticmethod
     def _release_state_file_lock(fd: int) -> None:
-        try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            elif msvcrt is not None:  # pragma: no cover - Windows only
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        finally:
-            os.close(fd)
+        _release_state_file_lock(fd)
 
     def _refresh_state_locked(self) -> None:
         """Reload persisted state under the file lock, refusing downgrades."""
