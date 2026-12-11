@@ -393,6 +393,15 @@ class DirectoryVerifier:
     components (issue #10), and network filesystems with weak locking are out
     of scope. If no locking primitive is available, persistent operation
     fails closed instead of silently racing.
+
+    On POSIX the immediate parent directory must not be a symlink or
+    group/world-writable without the sticky bit (a sticky shared directory
+    such as ``/tmp`` still prevents other users from replacing our files),
+    and the state and lock files must be regular, singly-linked, owned by
+    the effective UID, and mode 0600; metadata is checked on the opened
+    descriptor, not by pathname. Ancestors above the immediate parent and
+    hostile same-UID processes remain residual risks (issue #10): this is
+    pathname-based hardening, not an ``openat`` directory-chain proof.
     """
 
     def __init__(
@@ -421,8 +430,12 @@ class DirectoryVerifier:
         self._revoked_relay_ids: set[str] = set()
         self._latest_descriptor_sequence: dict[str, int] = {}
         self._descriptor_sequence_digest: dict[tuple[str, int], bytes] = {}
-        if self._state_path is not None and self._state_path.exists():
-            self._load_state()
+        if self._state_path is not None:
+            self._validate_state_parent(self._state_path.parent)
+            # A dangling symlink reports exists() == False; it must still
+            # fail closed here instead of being silently treated as no state.
+            if self._state_path.is_symlink() or self._state_path.exists():
+                self._load_state()
 
     @property
     def state_path(self) -> Path | None:
@@ -479,13 +492,55 @@ class DirectoryVerifier:
             "latest_descriptors": latest_entries,
         }
 
+    @staticmethod
+    def _validate_state_parent(parent: Path) -> None:
+        """Reject an unsafe immediate parent directory for durable state.
+
+        A symlinked parent redirects state to a location the operator did
+        not name, and a group/world-writable parent without the sticky bit
+        lets other local users replace the state or lock file between
+        checks. A parent that does not exist yet is created (and then
+        revalidated) by the persist/lock paths. Only the immediate parent
+        is checked; higher ancestors are a documented residual (issue #10).
+        """
+        try:
+            metadata = parent.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise ValueError("directory state parent cannot be inspected") from exc
+        if stat.S_ISLNK(metadata.st_mode):
+            raise ValueError("directory state parent must not be a symbolic link")
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError("directory state parent must be a directory")
+        if os.name == "posix":
+            writable_by_others = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+            if writable_by_others and not metadata.st_mode & stat.S_ISVTX:
+                raise ValueError(
+                    "directory state parent is group/world-writable without "
+                    "the sticky bit; other local users could replace the state"
+                )
+
+    @classmethod
+    def _ensure_state_parent(cls, parent: Path) -> None:
+        """Validate the state parent, creating it private if missing.
+
+        A parent created here gets mode 0700 regardless of umask, so a
+        permissive umask (for example 0002/0007) cannot make the verifier
+        reject a directory it just created; a pre-existing unsafe parent is
+        still rejected rather than silently chmodded.
+        """
+        cls._validate_state_parent(parent)
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cls._validate_state_parent(parent)
+
     def _persist_candidate(self, state: Mapping[str, Any]) -> None:
         path = self._state_path
         if path is None:
             if self._require_persistent_state:
                 raise ValueError("persistent directory state is required")
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_state_parent(path.parent)
         if path.is_symlink():
             raise ValueError("directory state path must not be a symbolic link")
         encoded = _canonical(state)
@@ -522,20 +577,39 @@ class DirectoryVerifier:
     def _load_state(self) -> None:
         assert self._state_path is not None
         path = self._state_path
-        if path.is_symlink() or not path.is_file():
+        self._validate_state_parent(path.parent)
+        if path.is_symlink():
             raise ValueError("directory state must be a regular non-symlink file")
-        metadata = path.stat()
-        if metadata.st_size > MAX_STATE_BYTES:
-            raise ValueError("directory state exceeds the configured size limit")
-        if os.name == "posix" and metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise ValueError("directory state permissions are too broad; require mode 0600")
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(path, flags)
         try:
+            fd = os.open(path, flags)
+        except OSError as exc:
+            raise ValueError("directory state must be a regular non-symlink file") from exc
+        try:
+            # Check metadata on the opened descriptor so the file validated
+            # is the file read, even if the pathname is swapped concurrently.
+            metadata = os.fstat(fd)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise ValueError("directory state must be a regular non-symlink file")
+            if metadata.st_size > MAX_STATE_BYTES:
+                raise ValueError("directory state exceeds the configured size limit")
+            if os.name == "posix":
+                if metadata.st_nlink != 1:
+                    raise ValueError(
+                        "directory state must not have additional hard links"
+                    )
+                if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                    raise ValueError("directory state must be owned by the effective user")
+                if metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                    raise ValueError(
+                        "directory state permissions are too broad; require mode 0600"
+                    )
             with os.fdopen(fd, "rb", closefd=True) as stream:
+                fd = -1
                 raw = stream.read(MAX_STATE_BYTES + 1)
-        except Exception:
-            raise
+        finally:
+            if fd >= 0:
+                os.close(fd)
         if len(raw) > MAX_STATE_BYTES:
             raise ValueError("directory state exceeds the configured size limit")
         def strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -681,7 +755,7 @@ class DirectoryVerifier:
     def _acquire_state_file_lock(self) -> int:
         assert self._state_path is not None
         path = self._state_path
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_state_parent(path.parent)
         lock_path = path.parent / f"{path.name}.lock"
         if lock_path.is_symlink():
             raise ValueError("directory state lock path must not be a symbolic link")
@@ -691,10 +765,24 @@ class DirectoryVerifier:
         except OSError as exc:
             raise ValueError("directory state lock cannot be opened safely") from exc
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            metadata = os.fstat(fd)
+            if not stat.S_ISREG(metadata.st_mode):
                 raise ValueError("directory state lock must be a regular file")
+            if os.name == "posix" and metadata.st_nlink != 1:
+                raise ValueError("directory state lock must not have additional hard links")
+            if (
+                os.name == "posix"
+                and hasattr(os, "geteuid")
+                and metadata.st_uid != os.geteuid()
+            ):
+                raise ValueError("directory state lock must be owned by the effective user")
             if hasattr(os, "fchmod"):
-                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+                try:
+                    os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+                except OSError as exc:
+                    raise ValueError(
+                        "directory state lock permissions cannot be restricted"
+                    ) from exc
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
             elif msvcrt is not None:  # pragma: no cover - Windows only
