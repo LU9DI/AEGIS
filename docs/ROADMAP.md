@@ -21,7 +21,7 @@
 
 ## Next work, in order
 
-1. Stress/benchmark route scoring over generated topologies: stale or falsified relay metrics, guard loss, topology churn, speed/privacy trade-offs, and concentration of selected relays.
+1. ~~Stress/benchmark route scoring over generated topologies: stale or falsified relay metrics, guard loss, topology churn, speed/privacy trade-offs, and concentration of selected relays.~~ Done as a deterministic research harness (`experiments/route_selection_stress.py`, report in `experiments/ROUTE-SELECTION-STRESS-REPORT-v0.27.md`): guard loss fails closed 500/500, diversity never violated, but a middle/exit pair advertising physically impossible RTTs captures a median 100% of selections. Follow-up decision pending: validate measured RTTs against the geometric floor (reject vs clamp, tolerance) before trusting caller-supplied metrics.
 2. Replace the loopback PIR RPC harness with a reviewed authenticated-confidential transport for independently hosted replicas; establish opaque/signed database-version commitments, quotas, privacy-preserving logs, and malicious/colluding-replica tests. The current HMAC demo is not suitable for public clients and does not encrypt traffic. Do not send actual web requests through the same identity-visible transport and then claim IP anonymity.
 3. Test 2-of-2 shares under simulated reordered/lost/corrupted chunks and disjoint-path failure. Add authenticated share framing only after protocol review.
 4. Build a Rust QUIC transport as a separate crate once toolchain/package access is available. Retain current TCP as the A/B control until cross-host protocol tests pass.
