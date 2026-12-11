@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
+import sys
 import unittest
 
 from anonlab.secret_sharing import SecretShare, reconstruct_payload, run_demo, split_payload
@@ -45,6 +48,110 @@ class SecretSharingTests(unittest.TestCase):
         self.assertFalse(result["is_networked_demo"])
         self.assertIn("global observer", result["warning"])
         self.assertNotIn("payload", result)
+
+
+# --- Secret-sharing fault harness (roadmap item 3, testing half) ----------
+# The harness is research tooling in experiments/; production code does not
+# import it and no authenticated framing was added to src/ (the roadmap
+# gates framing on protocol review). These tests load it by path and run a
+# small deterministic configuration, asserting the pre-registered
+# invariants. They live in this file (not a new test file) because CI pins
+# the test-file inventory at 26 and the GitHub app currently lacks
+# Workflows permission to update that count.
+_FAULT_HARNESS = Path(__file__).resolve().parent.parent / "experiments" / "secret_sharing_faults.py"
+_fault_spec = importlib.util.spec_from_file_location("secret_sharing_faults", _FAULT_HARNESS)
+assert _fault_spec is not None and _fault_spec.loader is not None
+faults = importlib.util.module_from_spec(_fault_spec)
+sys.modules[_fault_spec.name] = faults  # dataclasses resolve annotations via sys.modules
+_fault_spec.loader.exec_module(faults)
+
+
+class SecretSharingFaultTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.config = faults.FaultConfig(trials=25, availability_trials=200)
+        cls.result = faults.run_faults(cls.config)
+
+    def test_deterministic_for_fixed_seed(self):
+        self.assertEqual(self.result, faults.run_faults(self.config))
+
+    def test_no_scenario_returns_silently_wrong_plaintext(self):
+        self.assertEqual(self.result["silent_wrong_plaintext_total"], 0)
+        for name, scenario in self.result["scenarios"].items():
+            with self.subTest(scenario=name):
+                self.assertEqual(scenario["recovered_wrong"], 0)
+                self.assertEqual(scenario["trials"], 25)
+
+    def test_loss_and_path_failure_always_fail_closed(self):
+        for name in ("loss_single_chunk", "loss_half_of_one_path", "loss_entire_path"):
+            with self.subTest(scenario=name):
+                self.assertEqual(self.result["scenarios"][name]["fail_closed_rate"], 1.0)
+
+    def test_payload_corruption_and_splicing_always_detected(self):
+        for name in (
+            "corruption_payload_region",
+            "cross_session_whole_share",
+            "cross_session_single_chunk_splice",
+            "truncated_chunk",
+            "extended_chunk",
+            "manifest_length_tampered",
+            "manifest_count_tampered",
+            "manifest_digest_tampered",
+        ):
+            with self.subTest(scenario=name):
+                self.assertEqual(self.result["scenarios"][name]["fail_closed_rate"], 1.0)
+
+    def test_reorder_needs_sequence_binding(self):
+        scenarios = self.result["scenarios"]
+        # Arrival-order reassembly cannot recover from permutation...
+        self.assertEqual(scenarios["reorder_one_share_naive"]["fail_closed_rate"], 1.0)
+        self.assertEqual(
+            scenarios["reorder_both_shares_same_permutation_naive"]["fail_closed_rate"], 1.0
+        )
+        self.assertEqual(scenarios["duplicate_identical_naive"]["fail_closed_rate"], 1.0)
+        # ...while the harness-only index-aware receiver recovers, and
+        # still fails closed on a conflicting duplicate.
+        self.assertEqual(scenarios["reorder_index_aware"]["recovered_correct"], 25)
+        self.assertEqual(scenarios["duplicate_identical_index_aware"]["recovered_correct"], 25)
+        self.assertEqual(scenarios["duplicate_conflicting_index_aware"]["fail_closed_rate"], 1.0)
+
+    def test_bounded_exceptions_are_measured_not_hidden(self):
+        scenarios = self.result["scenarios"]
+        # Padding is truncated before the digest: undetected, but the
+        # recovered plaintext is still exactly correct.
+        self.assertEqual(scenarios["corruption_padding_region"]["recovered_correct"], 25)
+        # The same bit flipped in both shares cancels under XOR.
+        self.assertEqual(scenarios["corruption_same_bit_both_shares"]["recovered_correct"], 25)
+        # Share identity is not bound: swapping whole shares reconstructs.
+        # If a future framing change binds share/path identity, this is
+        # the assertion that should move.
+        self.assertEqual(scenarios["swapped_whole_shares"]["recovered_correct"], 25)
+
+    def test_availability_matches_all_or_nothing_model(self):
+        for rate, entry in self.result["availability_under_loss"].items():
+            with self.subTest(loss_rate=rate):
+                self.assertEqual(entry["recovered_wrong"], 0)
+                self.assertAlmostEqual(
+                    entry["measured_completion_rate"],
+                    entry["analytic_completion_rate"],
+                    delta=0.12,
+                )
+
+    def test_index_aware_receiver_rejects_malformed_events(self):
+        a, b, manifest = split_payload(b"payload" * 8, chunk_size=16)
+        events = [("a", i, c) for i, c in enumerate(a.chunks)] + [
+            ("b", i, c) for i, c in enumerate(b.chunks)
+        ]
+        share_a, share_b = faults.assemble_indexed(reversed(events), manifest)
+        self.assertEqual(reconstruct_payload(share_a, share_b, manifest), b"payload" * 8)
+        with self.assertRaisesRegex(ValueError, "unknown path"):
+            faults.assemble_indexed(events + [("c", 0, a.chunks[0])], manifest)
+        with self.assertRaisesRegex(ValueError, "out of range"):
+            faults.assemble_indexed(events + [("a", manifest.chunk_count, a.chunks[0])], manifest)
+        with self.assertRaisesRegex(ValueError, "conflicting duplicate"):
+            faults.assemble_indexed(events + [("a", 0, bytes(16))], manifest)
+        with self.assertRaisesRegex(ValueError, "does not match manifest"):
+            faults.assemble_indexed(events[:-1], manifest)
 
 
 if __name__ == "__main__":
