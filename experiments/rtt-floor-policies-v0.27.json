@@ -1,0 +1,57 @@
+{
+  "attacker_baseline_share_median": 0.04,
+  "config": {
+    "clients_per_topology": 25,
+    "coordinate_error_degrees": 0.9,
+    "seed": 20261211,
+    "tolerance_fraction": 0.15,
+    "tolerance_ms": 2.0,
+    "topologies": 20
+  },
+  "experiment": "rtt-floor-policies",
+  "live_network": false,
+  "policies": {
+    "clamp_floor": {
+      "falsified_capture_either_share_median": 0.34,
+      "honest_coordinate_error_changed_selection_share_median": 0.0,
+      "honest_coordinate_error_flagged_link_share_median": 0.0,
+      "honest_coordinate_error_median_score_inflation_pct": 0.0,
+      "honest_exact_coords_identical_selections": true,
+      "selection_failures_all_scenarios": 0
+    },
+    "clamp_tolerance": {
+      "falsified_capture_either_share_median": 0.34,
+      "honest_coordinate_error_changed_selection_share_median": 0.0,
+      "honest_coordinate_error_flagged_link_share_median": 0.0,
+      "honest_coordinate_error_median_score_inflation_pct": 0.0,
+      "honest_exact_coords_identical_selections": true,
+      "selection_failures_all_scenarios": 0
+    },
+    "drop_impossible": {
+      "falsified_capture_either_share_median": 0.0,
+      "honest_coordinate_error_changed_selection_share_median": 0.0,
+      "honest_coordinate_error_flagged_link_share_median": 0.0,
+      "honest_coordinate_error_median_score_inflation_pct": 0.0,
+      "honest_exact_coords_identical_selections": true,
+      "selection_failures_all_scenarios": 0
+    },
+    "none": {
+      "falsified_capture_either_share_median": 1.0,
+      "honest_coordinate_error_changed_selection_share_median": 0.0,
+      "honest_coordinate_error_flagged_link_share_median": 0.0,
+      "honest_coordinate_error_median_score_inflation_pct": 0.0,
+      "honest_exact_coords_identical_selections": true,
+      "selection_failures_all_scenarios": 0
+    },
+    "penalize_deficit": {
+      "falsified_capture_either_share_median": 0.04,
+      "honest_coordinate_error_changed_selection_share_median": 0.0,
+      "honest_coordinate_error_flagged_link_share_median": 0.0,
+      "honest_coordinate_error_median_score_inflation_pct": 0.0,
+      "honest_exact_coords_identical_selections": true,
+      "selection_failures_all_scenarios": 0
+    }
+  },
+  "roadmap_source": "docs/ROADMAP.md Next work item 1 follow-up",
+  "synthetic": true
+}
