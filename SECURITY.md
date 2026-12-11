@@ -13,7 +13,7 @@ Until protocol, implementation, deployment, and independent security-review gate
 - Do not assume two-server XOR PIR protects the requested index if replicas collude. The four-server consistency check is not a cryptographic proof of correct computation and does not prevent collusion or common-mode failure.
 - Do not assume the local relay testbed implements a production anonymity network. Garlic-clove delivery/batching semantics, a reviewed live multi-operator protocol, and production-grade key/directory lifecycle are not complete.
 
-See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [AEGIS-V0.27.3-ADVERSARIAL-PIR-CHARACTERIZATION.md](AEGIS-V0.27.3-ADVERSARIAL-PIR-CHARACTERIZATION.md) for the documented threat boundaries and open work.
+See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [experiments/AEGIS-V0.27.3-ADVERSARIAL-PIR-CHARACTERIZATION.md](experiments/AEGIS-V0.27.3-ADVERSARIAL-PIR-CHARACTERIZATION.md) for the documented threat boundaries and open work.
 
 ## Reporting a vulnerability
 

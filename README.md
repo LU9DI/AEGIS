@@ -6,6 +6,17 @@ The repository currently has no open-source license file, and `pyproject.toml` i
 
 The v0.27.4 recovered Python source, tests, design documents, examples, experiment results, and reports are now published as normal Git files. The repository also retains the consolidated recovery ZIP. Eight pre-existing files intentionally differ from the snapshot and were preserved rather than overwritten; their reconciliation is tracked in [Issue #1](https://github.com/LU9DI/AEGIS/issues/1). The original historical Git commit graph has not been reconstructed.
 
+## Repository layout
+
+Production code and research artifacts are kept in separate folders:
+
+- `src/anonlab/` — the production package (all console entry points in `pyproject.toml` resolve here);
+- `tests/` — the pytest suite (`testpaths` in `pyproject.toml`);
+- `experiments/` — research/experiment artifacts only: benchmark outputs, validation and characterization reports, checksum manifests. Nothing here is imported by the package;
+- `recovery/` — recovery/backup audits and inventories (the consolidated recovery ZIP itself is still at the repository root: `AEGIS-consolidated-recovery-2026-10-09.zip`);
+- `docs/` — design documents, proposals and roadmaps;
+- `examples/` — example inputs.
+
 ## Repository recovery status
 
 Published and verified:
