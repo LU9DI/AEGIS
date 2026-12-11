@@ -14,6 +14,8 @@ try:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
     from anonlab.directory import (
+        MAX_REVOKED_RELAY_IDS,
+        MAX_STATE_BYTES,
         DirectoryAuthority,
         DirectoryVerifier,
         create_relay_descriptor,
@@ -380,6 +382,52 @@ class SignedDirectoryTests(unittest.TestCase):
         snapshot = {**body, "authority_signature": sig}
         with self.assertRaisesRegex(ValueError, "sorted list"):
             self.verifier.apply_revocations(snapshot, now=self.now + 1)
+
+    def test_revocation_snapshot_size_bound_is_coherent(self) -> None:
+        # At the bound: the authority signs it and a persistent verifier
+        # can store and reload it within the durable-state size limit.
+        authority = DirectoryAuthority.generate()
+        ids = [f"{index:040x}" for index in range(MAX_REVOKED_RELAY_IDS)]
+        snapshot = authority.sign_revocations(ids, epoch=1, now=self.now)
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            verifier = DirectoryVerifier(authority.public_key_bytes, state_path=state_path)
+            verifier.apply_revocations(snapshot, now=self.now)
+            self.assertEqual(len(verifier.revoked_relay_ids), MAX_REVOKED_RELAY_IDS)
+            self.assertLessEqual(state_path.stat().st_size, MAX_STATE_BYTES)
+            restarted = DirectoryVerifier(authority.public_key_bytes, state_path=state_path)
+            self.assertEqual(len(restarted.revoked_relay_ids), MAX_REVOKED_RELAY_IDS)
+            # A persisted snapshot edited past the bound fails closed on
+            # size, before signature verification of the tampered body.
+            state = json.loads(state_path.read_text(encoding="ascii"))
+            state["revocation_snapshot"]["revoked_relay_ids"] = ids + ["f" * 40]
+            state_path.write_text(
+                json.dumps(state, sort_keys=True, separators=(",", ":")), encoding="ascii"
+            )
+            if os.name == "posix":
+                state_path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "exceeds the maximum size"):
+                DirectoryVerifier(authority.public_key_bytes, state_path=state_path)
+
+    def test_oversized_revocation_snapshot_rejected_before_signing_or_trust(self) -> None:
+        oversized = [f"{index:040x}" for index in range(MAX_REVOKED_RELAY_IDS + 1)]
+        authority = DirectoryAuthority.generate()
+        with self.assertRaisesRegex(ValueError, "exceeds the maximum"):
+            authority.sign_revocations(oversized, epoch=1, now=self.now)
+        # The refused snapshot did not advance the authority registry.
+        self.assertEqual(authority.sign_revocations([], epoch=1, now=self.now)["epoch"], 1)
+        # An unauthenticated oversized snapshot is rejected on size,
+        # before sorting/canonicalizing it or checking its signature,
+        # and leaves the verifier's revocation state untouched.
+        forged = {
+            "schema_version": 1, "epoch": 2, "issued_at": self.now + 1,
+            "expires_at": self.now + 100, "revoked_relay_ids": oversized,
+            "authority_signature": "00" * 64,
+        }
+        with self.assertRaisesRegex(ValueError, "exceeds the maximum"):
+            self.verifier.apply_revocations(forged, now=self.now + 1)
+        self.assertEqual(self.verifier.revocation_epoch, 1)
+        self.assertEqual(self.verifier.revoked_relay_ids, frozenset())
 
     def test_strict_schema_rejects_unknown_fields(self) -> None:
         altered = copy.deepcopy(self.descriptor)
