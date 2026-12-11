@@ -394,6 +394,110 @@ class SignedDirectoryTests(unittest.TestCase):
                 verifier.apply_revocations(self.empty_revocations, now=self.now)
             self.assertEqual(verifier.revocation_epoch, 0)
 
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_parent_symlink_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory) / "real"
+            real.mkdir()
+            real.chmod(0o700)
+            verifier = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=real / "state.json"
+            )
+            verifier.apply_revocations(self.empty_revocations, now=self.now)
+            alias = Path(directory) / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "parent"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes, state_path=alias / "state.json"
+                )
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_parent_writable_by_others_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            with self.assertRaisesRegex(ValueError, "parent"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes, state_path=shared / "state.json"
+                )
+            self.assertFalse((shared / "state.json").exists())
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_state_parent_sticky_shared_directory_is_allowed(self) -> None:
+        # A sticky-bit shared directory (like /tmp) prevents other users from
+        # deleting or replacing our files, so it is not treated like a plain
+        # group/world-writable parent.
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            shared.mkdir()
+            shared.chmod(0o1777)
+            state_path = shared / "state.json"
+            verifier = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            verifier.apply_revocations(self.empty_revocations, now=self.now)
+            restarted = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            self.assertEqual(restarted.revocation_epoch, verifier.revocation_epoch)
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_created_state_parent_is_private_despite_permissive_umask(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "nested" / "state.json"
+            previous_umask = os.umask(0o007)
+            try:
+                verifier = DirectoryVerifier(
+                    self.authority.public_key_bytes, state_path=state_path
+                )
+                verifier.apply_revocations(self.empty_revocations, now=self.now)
+            finally:
+                os.umask(previous_umask)
+            self.assertEqual(state_path.parent.stat().st_mode & 0o077, 0)
+            restarted = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            self.assertEqual(restarted.revocation_epoch, verifier.revocation_epoch)
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_hard_linked_state_file_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            verifier = DirectoryVerifier(
+                self.authority.public_key_bytes, state_path=state_path
+            )
+            verifier.apply_revocations(self.empty_revocations, now=self.now)
+            os.link(state_path, Path(directory) / "state-alias.json")
+            with self.assertRaisesRegex(ValueError, "hard link"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes, state_path=state_path
+                )
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_dangling_symlink_state_path_fails_at_construction(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            state_path.symlink_to(Path(directory) / "missing.json")
+            with self.assertRaisesRegex(ValueError, "symbolic link|regular"):
+                DirectoryVerifier(
+                    self.authority.public_key_bytes, state_path=state_path
+                )
+
+    @unittest.skipUnless(os.name == "posix", "path hardening checks are POSIX-specific")
+    def test_hard_linked_state_lock_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            elsewhere = Path(directory) / "elsewhere"
+            elsewhere.write_text("x", encoding="ascii")
+            os.link(elsewhere, Path(directory) / "state.json.lock")
+            verifier = DirectoryVerifier(
+                self.authority.public_key_bytes,
+                state_path=Path(directory) / "state.json",
+            )
+            with self.assertRaisesRegex(ValueError, "lock"):
+                verifier.apply_revocations(self.empty_revocations, now=self.now)
+            self.assertEqual(verifier.revocation_epoch, 0)
+
     def test_route_materialization_requires_fresh_revocations(self) -> None:
         verifier = DirectoryVerifier(self.authority.public_key_bytes)
         with self.assertRaisesRegex(ValueError, "no verified revocation snapshot"):
