@@ -13,7 +13,7 @@ import hmac
 import json
 import os
 import re
-import tempfile
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,19 @@ try:
 except ImportError as exc:  # pragma: no cover - depends on optional extra
     raise ImportError("Signed PIR manifests require the optional 'cryptography' package") from exc
 
+# Durable-state hardening (parent-chain validation, cross-process advisory
+# lock, atomic 0600 replace) is shared with the directory state code so the
+# two anti-rollback stores cannot drift apart (issues #10/#12 pattern).
+from .directory import (
+    _acquire_state_file_lock,
+    _persist_state_file,
+    _release_state_file_lock,
+    _validate_state_parent,
+)
+
 _MANIFEST_DOMAIN = b"AEGIS-PIR-SNAPSHOT-MANIFEST-v1\x00"
+_CHECKPOINT_LABEL = "PIR snapshot checkpoint"
+_MAX_CHECKPOINT_BYTES = 4096
 SCHEMA_VERSION = 1
 
 
@@ -146,14 +158,7 @@ class SnapshotCheckpoint:
         self.manifest_digest = digest
 
 
-def save_checkpoint(path: str | os.PathLike[str], checkpoint: SnapshotCheckpoint) -> None:
-    """Atomically persist a checkpoint for a single-writer deployment.
-
-    The parent directory must be trusted and protected from untrusted writers.
-    This function does not provide inter-process locking or protect against an
-    attacker who can replace both the checkpoint and its parent directory.
-    """
-    target = Path(path)
+def _validate_checkpoint(checkpoint: SnapshotCheckpoint) -> None:
     if not isinstance(checkpoint.sequence, int) or isinstance(checkpoint.sequence, bool):
         raise ManifestError("checkpoint sequence is invalid")
     if checkpoint.sequence < -1:
@@ -164,55 +169,112 @@ def save_checkpoint(path: str | os.PathLike[str], checkpoint: SnapshotCheckpoint
     elif not isinstance(checkpoint.manifest_digest, bytes) or len(checkpoint.manifest_digest) != 32:
         raise ManifestError("checkpoint digest must be a 32-byte SHA-256 digest")
 
+
+def save_checkpoint(path: str | os.PathLike[str], checkpoint: SnapshotCheckpoint) -> None:
+    """Persist a checkpoint monotonically, serialized across processes.
+
+    The read-check-write sequence runs under the same advisory lock and
+    parent-chain validation as the directory anti-rollback state: a stale
+    writer holding an older checkpoint cannot overwrite newer persisted
+    state and reopen the rollback window after a restart, and a malformed
+    or unsafe existing checkpoint fails closed instead of being silently
+    replaced. Re-saving the identical state is idempotent. Advisory locks
+    do not stop a hostile same-UID process or an operator restoring an
+    old backup; anchor the sequence in a separate trust domain for that.
+    Not reentrant for the same path within one process.
+    """
+    target = Path(path)
+    _validate_checkpoint(checkpoint)
+    if not target.parent.is_dir():
+        raise ManifestError("checkpoint parent directory must already exist")
     payload = {
         "schema_version": 1,
         "sequence": checkpoint.sequence,
         "manifest_digest": checkpoint.manifest_digest.hex() if checkpoint.manifest_digest else None,
     }
-    encoded = (_canonical(payload) + b"\n")
-    parent = target.parent
-    if not parent.is_dir():
-        raise ManifestError("checkpoint parent directory must already exist")
-
-    fd = -1
-    temp_name = None
     try:
-        fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(parent))
-        if hasattr(os, "fchmod"):
-            os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            fd = -1
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_name, target)
-        temp_name = None
-        # Persist the directory entry on POSIX where directory fsync is supported.
-        if os.name == "posix":
-            dir_fd = os.open(parent, os.O_RDONLY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-    except OSError as exc:
-        raise ManifestError("failed to persist checkpoint atomically") from exc
+        lock_fd = _acquire_state_file_lock(target, _CHECKPOINT_LABEL)
+    except ValueError as exc:
+        raise ManifestError(str(exc)) from exc
+    try:
+        if os.path.lexists(target):
+            existing = load_checkpoint(target)
+            if checkpoint.sequence < existing.sequence:
+                raise ManifestError(
+                    "checkpoint rollback rejected: persisted sequence "
+                    f"{existing.sequence} is newer than {checkpoint.sequence}"
+                )
+            if checkpoint.sequence == existing.sequence and (
+                (checkpoint.manifest_digest is None) != (existing.manifest_digest is None)
+                or (
+                    checkpoint.manifest_digest is not None
+                    and existing.manifest_digest is not None
+                    and not hmac.compare_digest(
+                        checkpoint.manifest_digest, existing.manifest_digest
+                    )
+                )
+            ):
+                raise ManifestError(
+                    "checkpoint equivocation at an already-persisted sequence"
+                )
+        try:
+            _persist_state_file(target, payload, _CHECKPOINT_LABEL)
+        except ValueError as exc:
+            raise ManifestError(str(exc)) from exc
     finally:
-        if fd >= 0:
-            os.close(fd)
-        if temp_name is not None:
-            try:
-                os.unlink(temp_name)
-            except OSError:
-                pass
+        _release_state_file_lock(lock_fd)
 
 
 def load_checkpoint(path: str | os.PathLike[str]) -> SnapshotCheckpoint:
-    """Load a persisted checkpoint, rejecting malformed or unknown schemas."""
+    """Load a persisted checkpoint, rejecting unsafe or malformed state.
+
+    The file is opened without following symlinks and its metadata is
+    checked on the opened descriptor (regular file, single hard link,
+    owned by the effective user, mode 0600, bounded size), matching the
+    directory state loader; the parent chain is validated the same way.
+    """
     target = Path(path)
     try:
-        raw = target.read_bytes()
-        if len(raw) > 4096:
+        _validate_state_parent(target.parent, _CHECKPOINT_LABEL)
+    except ValueError as exc:
+        raise ManifestError(str(exc)) from exc
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    try:
+        fd = os.open(target, flags)
+    except OSError as exc:
+        raise ManifestError("failed to load checkpoint") from exc
+    try:
+        metadata = os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ManifestError("checkpoint must be a regular non-symlink file")
+        if metadata.st_size > _MAX_CHECKPOINT_BYTES:
             raise ManifestError("checkpoint file is unexpectedly large")
+        if os.name == "posix":
+            if metadata.st_nlink != 1:
+                raise ManifestError("checkpoint must not have additional hard links")
+            if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                raise ManifestError("checkpoint must be owned by the effective user")
+            if metadata.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                raise ManifestError(
+                    "checkpoint permissions are too broad; require mode 0600"
+                )
+        with os.fdopen(fd, "rb", closefd=True) as stream:
+            fd = -1
+            raw = stream.read(_MAX_CHECKPOINT_BYTES + 1)
+    except ManifestError:
+        raise
+    except OSError as exc:
+        raise ManifestError("failed to load checkpoint") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(raw) > _MAX_CHECKPOINT_BYTES:
+        raise ManifestError("checkpoint file is unexpectedly large")
+    try:
         def strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             result: dict[str, Any] = {}
             for key, value in pairs:
@@ -236,14 +298,11 @@ def load_checkpoint(path: str | os.PathLike[str]) -> SnapshotCheckpoint:
         else:
             if not isinstance(digest_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", digest_hex):
                 raise ManifestError("checkpoint digest is invalid")
-            try:
-                digest = bytes.fromhex(digest_hex)
-            except ValueError as exc:
-                raise ManifestError("checkpoint digest is invalid") from exc
+            digest = bytes.fromhex(digest_hex)
             if len(digest) != 32:
                 raise ManifestError("checkpoint digest is invalid")
         return SnapshotCheckpoint(sequence=sequence, manifest_digest=digest)
     except ManifestError:
         raise
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise ManifestError("failed to load checkpoint") from exc
