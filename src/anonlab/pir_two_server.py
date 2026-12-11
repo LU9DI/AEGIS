@@ -81,12 +81,23 @@ class PirReferenceServer:
         self.record_bytes = len(self._records[0])
         self.query_bytes = _mask_size(self.item_count)
 
-    def answer(self, query_mask: bytes) -> bytes:
+    def validate_query_mask(self, query_mask: bytes) -> None:
+        """Side-effect-free query-shape check (issue #18).
+
+        Admission layers (rate limiter, replay cache) must run this before
+        reserving any capacity, so a malformed mask -- wrong length or bits
+        set beyond the database size -- cannot burn a rate token or a
+        replay-cache entry. ``answer`` re-validates through this same helper
+        so the two checks can never drift apart.
+        """
         if not isinstance(query_mask, bytes) or len(query_mask) != self.query_bytes:
             raise ValueError(f"query mask must be exactly {self.query_bytes} bytes")
         remainder = self.item_count % 8
         if remainder and query_mask[-1] & ~((1 << remainder) - 1):
             raise ValueError("query mask sets bits beyond the database size")
+
+    def answer(self, query_mask: bytes) -> bytes:
+        self.validate_query_mask(query_mask)
         result = bytearray(self.record_bytes)
         for index, record in enumerate(self._records):
             if _is_bit_set(query_mask, index):
