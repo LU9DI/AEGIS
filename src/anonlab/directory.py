@@ -454,8 +454,10 @@ class DirectoryAuthority:
     every serial ever certified, and the latest revocation epoch with its
     cumulative revoked set. It therefore refuses sequence rollback, a
     conflicting descriptor at the same sequence, serial reuse,
-    revocation-epoch rollback or conflict, and un-revoking;
-    re-certifying/re-signing identical content is idempotent. Checks and
+    revocation-epoch rollback or conflict, un-revoking, and certifying
+    (including idempotent re-certification of) a revoked relay;
+    re-certifying/re-signing identical content is otherwise idempotent.
+    Checks and
     recording happen under one lock, so concurrent threads cannot both
     pass.
 
@@ -734,6 +736,11 @@ class DirectoryAuthority:
         digest = hashlib.sha256(_canonical(to_sign)).digest()
         relay_id, sequence, serial = body["relay_id"], body["sequence"], body["serial"]
         with self._lock, self._serialized_registry():
+            if relay_id in self._revoked_relay_ids:
+                # Issuance and revocation share this registry (issue #7):
+                # a fresh descriptor for a revoked relay would be accepted
+                # by clients that have not seen the revocation snapshot.
+                raise ValueError("certification of revoked relay refused by authority")
             latest = self._issued.get(relay_id)
             if latest is not None:
                 latest_sequence, latest_digest = latest
