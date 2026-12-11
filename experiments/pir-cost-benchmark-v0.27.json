@@ -1,0 +1,590 @@
+{
+  "bounds": "Local in-process timing of the unoptimized Python reference implementation; no network/TLS/WAN. Plain-fetch and full-download figures are analytic with stated constants.",
+  "cells": [
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 4096,
+          "server_learns_index": false,
+          "server_work_bytes": 4096,
+          "servers": 1,
+          "total_bytes": 4224,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 512,
+          "expected_server_xor_bytes_per_replica": 2048.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 516,
+          "upload_bytes": 4
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 288,
+          "server_learns_index": true,
+          "server_work_bytes": 256,
+          "servers": 1,
+          "total_bytes": 416,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 4096,
+      "item_count": 16,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 0.4692249995059683,
+        "measured_query_bytes_per_server": 2,
+        "measured_response_bytes_per_server": 256,
+        "median_ms": 0.34865300040110014,
+        "min_ms": 0.24054100049397675,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 8.0,
+      "pir_total_vs_full_ratio": 0.12215909090909091,
+      "pir_total_vs_plain_ratio": 1.2403846153846154,
+      "record_bytes": 256,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 65536,
+          "server_learns_index": false,
+          "server_work_bytes": 65536,
+          "servers": 1,
+          "total_bytes": 65664,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 8192,
+          "expected_server_xor_bytes_per_replica": 32768.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 8196,
+          "upload_bytes": 4
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 4128,
+          "server_learns_index": true,
+          "server_work_bytes": 4096,
+          "servers": 1,
+          "total_bytes": 4256,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 65536,
+      "item_count": 16,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 8.426397000221186,
+        "measured_query_bytes_per_server": 2,
+        "measured_response_bytes_per_server": 4096,
+        "median_ms": 8.217442999921332,
+        "min_ms": 6.928155999958108,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 8.0,
+      "pir_total_vs_full_ratio": 0.1248172514619883,
+      "pir_total_vs_plain_ratio": 1.925751879699248,
+      "record_bytes": 4096,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 262144,
+          "server_learns_index": false,
+          "server_work_bytes": 262144,
+          "servers": 1,
+          "total_bytes": 262272,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 32768,
+          "expected_server_xor_bytes_per_replica": 131072.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 32772,
+          "upload_bytes": 4
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 16416,
+          "server_learns_index": true,
+          "server_work_bytes": 16384,
+          "servers": 1,
+          "total_bytes": 16544,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 262144,
+      "item_count": 16,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 76.83639100014261,
+        "measured_query_bytes_per_server": 2,
+        "measured_response_bytes_per_server": 16384,
+        "median_ms": 29.290385000422248,
+        "min_ms": 20.636617000491242,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 8.0,
+      "pir_total_vs_full_ratio": 0.12495424597364568,
+      "pir_total_vs_plain_ratio": 1.980899419729207,
+      "record_bytes": 16384,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 65536,
+          "server_learns_index": false,
+          "server_work_bytes": 65536,
+          "servers": 1,
+          "total_bytes": 65664,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 512,
+          "expected_server_xor_bytes_per_replica": 32768.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 576,
+          "upload_bytes": 64
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 288,
+          "server_learns_index": true,
+          "server_work_bytes": 256,
+          "servers": 1,
+          "total_bytes": 416,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 65536,
+      "item_count": 256,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 31.40318900022976,
+        "measured_query_bytes_per_server": 32,
+        "measured_response_bytes_per_server": 256,
+        "median_ms": 4.834110999581753,
+        "min_ms": 4.489913999350392,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 128.0,
+      "pir_total_vs_full_ratio": 0.008771929824561403,
+      "pir_total_vs_plain_ratio": 1.3846153846153846,
+      "record_bytes": 256,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 1048576,
+          "server_learns_index": false,
+          "server_work_bytes": 1048576,
+          "servers": 1,
+          "total_bytes": 1048704,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 8192,
+          "expected_server_xor_bytes_per_replica": 524288.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 8256,
+          "upload_bytes": 64
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 4128,
+          "server_learns_index": true,
+          "server_work_bytes": 4096,
+          "servers": 1,
+          "total_bytes": 4256,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 1048576,
+      "item_count": 256,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 194.02223999986745,
+        "measured_query_bytes_per_server": 32,
+        "measured_response_bytes_per_server": 4096,
+        "median_ms": 125.59083199994348,
+        "min_ms": 112.60337499970774,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 128.0,
+      "pir_total_vs_full_ratio": 0.007872574148663493,
+      "pir_total_vs_plain_ratio": 1.9398496240601504,
+      "record_bytes": 4096,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 4194304,
+          "server_learns_index": false,
+          "server_work_bytes": 4194304,
+          "servers": 1,
+          "total_bytes": 4194432,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 32768,
+          "expected_server_xor_bytes_per_replica": 2097152.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 32832,
+          "upload_bytes": 64
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 16416,
+          "server_learns_index": true,
+          "server_work_bytes": 16384,
+          "servers": 1,
+          "total_bytes": 16544,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 4194304,
+      "item_count": 256,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 725.8691870001712,
+        "measured_query_bytes_per_server": 32,
+        "measured_response_bytes_per_server": 16384,
+        "median_ms": 606.8497340002068,
+        "min_ms": 573.0023340001935,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 128.0,
+      "pir_total_vs_full_ratio": 0.007827519912112058,
+      "pir_total_vs_plain_ratio": 1.9845261121856868,
+      "record_bytes": 16384,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 262144,
+          "server_learns_index": false,
+          "server_work_bytes": 262144,
+          "servers": 1,
+          "total_bytes": 262272,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 512,
+          "expected_server_xor_bytes_per_replica": 131072.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 768,
+          "upload_bytes": 256
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 288,
+          "server_learns_index": true,
+          "server_work_bytes": 256,
+          "servers": 1,
+          "total_bytes": 416,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 262144,
+      "item_count": 1024,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 46.26255899984244,
+        "measured_query_bytes_per_server": 128,
+        "measured_response_bytes_per_server": 256,
+        "median_ms": 20.435914999325178,
+        "min_ms": 19.39618399956089,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 512.0,
+      "pir_total_vs_full_ratio": 0.0029282576866764276,
+      "pir_total_vs_plain_ratio": 1.8461538461538463,
+      "record_bytes": 256,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 4194304,
+          "server_learns_index": false,
+          "server_work_bytes": 4194304,
+          "servers": 1,
+          "total_bytes": 4194432,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 8192,
+          "expected_server_xor_bytes_per_replica": 2097152.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 8448,
+          "upload_bytes": 256
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 4128,
+          "server_learns_index": true,
+          "server_work_bytes": 4096,
+          "servers": 1,
+          "total_bytes": 4256,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 4194304,
+      "item_count": 1024,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 726.628016000177,
+        "measured_query_bytes_per_server": 128,
+        "measured_response_bytes_per_server": 4096,
+        "median_ms": 688.892997000039,
+        "min_ms": 603.3504780007206,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 512.0,
+      "pir_total_vs_full_ratio": 0.002014098690835851,
+      "pir_total_vs_plain_ratio": 1.9849624060150375,
+      "record_bytes": 4096,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 16777216,
+          "server_learns_index": false,
+          "server_work_bytes": 16777216,
+          "servers": 1,
+          "total_bytes": 16777344,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 32768,
+          "expected_server_xor_bytes_per_replica": 8388608.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 33024,
+          "upload_bytes": 256
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 16416,
+          "server_learns_index": true,
+          "server_work_bytes": 16384,
+          "servers": 1,
+          "total_bytes": 16544,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 16777216,
+      "item_count": 1024,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 2911.976651999794,
+        "measured_query_bytes_per_server": 128,
+        "measured_response_bytes_per_server": 16384,
+        "median_ms": 2580.706710999948,
+        "min_ms": 1544.5523229991522,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 512.0,
+      "pir_total_vs_full_ratio": 0.0019683687716005585,
+      "pir_total_vs_plain_ratio": 1.9961315280464216,
+      "record_bytes": 16384,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 1048576,
+          "server_learns_index": false,
+          "server_work_bytes": 1048576,
+          "servers": 1,
+          "total_bytes": 1048704,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 512,
+          "expected_server_xor_bytes_per_replica": 524288.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 1536,
+          "upload_bytes": 1024
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 288,
+          "server_learns_index": true,
+          "server_work_bytes": 256,
+          "servers": 1,
+          "total_bytes": 416,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 1048576,
+      "item_count": 4096,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 109.27779899975576,
+        "measured_query_bytes_per_server": 512,
+        "measured_response_bytes_per_server": 256,
+        "median_ms": 81.26520300083939,
+        "min_ms": 77.96847200006596,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 2048.0,
+      "pir_total_vs_full_ratio": 0.0014646649578908824,
+      "pir_total_vs_plain_ratio": 3.6923076923076925,
+      "record_bytes": 256,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 16777216,
+          "server_learns_index": false,
+          "server_work_bytes": 16777216,
+          "servers": 1,
+          "total_bytes": 16777344,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 8192,
+          "expected_server_xor_bytes_per_replica": 8388608.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 9216,
+          "upload_bytes": 1024
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 4128,
+          "server_learns_index": true,
+          "server_work_bytes": 4096,
+          "servers": 1,
+          "total_bytes": 4256,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 16777216,
+      "item_count": 4096,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 1738.0385070000557,
+        "measured_query_bytes_per_server": 512,
+        "measured_response_bytes_per_server": 4096,
+        "median_ms": 1655.714352999894,
+        "min_ms": 1601.7802420001317,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 2048.0,
+      "pir_total_vs_full_ratio": 0.0005493122153303884,
+      "pir_total_vs_plain_ratio": 2.1654135338345863,
+      "record_bytes": 4096,
+      "wire_matches_analytic": true
+    },
+    {
+      "costs": {
+        "full_download": {
+          "assumption": "client downloads the whole database",
+          "download_bytes": 67108864,
+          "server_learns_index": false,
+          "server_work_bytes": 67108864,
+          "servers": 1,
+          "total_bytes": 67108992,
+          "upload_bytes": 128
+        },
+        "pir_two_server": {
+          "assumption": "two non-colluding replicas with identical databases",
+          "download_bytes": 32768,
+          "expected_server_xor_bytes_per_replica": 33554432.0,
+          "server_learns_index": false,
+          "servers": 2,
+          "total_bytes": 33792,
+          "upload_bytes": 1024
+        },
+        "plain_encrypted_fetch": {
+          "assumption": "single server; encrypted channel hides content, not the requested index",
+          "download_bytes": 16416,
+          "server_learns_index": true,
+          "server_work_bytes": 16384,
+          "servers": 1,
+          "total_bytes": 16544,
+          "upload_bytes": 128
+        }
+      },
+      "database_bytes": 67108864,
+      "item_count": 4096,
+      "measured_pir": {
+        "correct": 5,
+        "max_ms": 9857.538833000035,
+        "measured_query_bytes_per_server": 512,
+        "measured_response_bytes_per_server": 16384,
+        "median_ms": 7135.858071999792,
+        "min_ms": 6517.401033999704,
+        "repeats": 5
+      },
+      "pir_server_work_vs_plain_factor": 2048.0,
+      "pir_total_vs_full_ratio": 0.0005035390786379268,
+      "pir_total_vs_plain_ratio": 2.0425531914893615,
+      "record_bytes": 16384,
+      "wire_matches_analytic": true
+    }
+  ],
+  "experiment": "pir_two_server_vs_plain_encrypted_fetch_cost",
+  "fhe_note": "No FHE backend exists in this repo and none was measured. These PIR/plain-fetch numbers are the baselines a future application-specific FHE proposal must beat at equal (N, R); no generic FHE claim for full-page browsing is made.",
+  "model_constants": {
+    "full_download_request_bytes": 128,
+    "plain_request_bytes": 128,
+    "plain_response_overhead_bytes": 32
+  },
+  "roadmap_item": 6,
+  "seed": 20261211,
+  "summary": {
+    "all_correct": true,
+    "all_wire_matches_analytic": true,
+    "crossover_n_at_record_4096": 2,
+    "diagonal_median_ms": {
+      "N=256,R=256": 4.834110999581753,
+      "N=256,R=4096": 125.59083199994348,
+      "N=4096,R=4096": 1655.714352999894
+    },
+    "pir_always_fewer_bytes_than_full_in_grid": true,
+    "plain_always_fewer_bytes_than_pir": true
+  }
+}

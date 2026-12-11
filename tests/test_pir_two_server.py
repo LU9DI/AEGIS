@@ -1,6 +1,9 @@
 from __future__ import annotations
 from collections import Counter
+import importlib.util
+from pathlib import Path
 import random
+import sys
 import unittest
 
 from anonlab.pir_two_server import PirReferenceServer, make_query_pair, retrieve_two_server_pir
@@ -70,6 +73,55 @@ class TwoServerPirTests(unittest.TestCase):
     def test_rejects_unbounded_database_size(self):
         with self.assertRaises(ValueError):
             PirReferenceServer([b"x" * 1_048_576 for _ in range(65)])
+
+
+def _load_cost_benchmark():
+    path = Path(__file__).resolve().parent.parent / "experiments" / "pir_cost_benchmark.py"
+    spec = importlib.util.spec_from_file_location("pir_cost_benchmark", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class PirCostBenchmarkTests(unittest.TestCase):
+    """Roadmap item 6 harness: PIR vs plain encrypted fetch baselines."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bench = _load_cost_benchmark()
+        cls.result = cls.bench.run_benchmark(
+            cls.bench.CostConfig(item_counts=(16, 256), record_bytes=(256, 4096), repeats=2)
+        )
+
+    def test_analytic_formulas_exact(self):
+        costs = self.bench.analytic_costs(256, 4096)
+        self.assertEqual(costs["pir_two_server"]["upload_bytes"], 64)
+        self.assertEqual(costs["pir_two_server"]["download_bytes"], 8192)
+        self.assertEqual(costs["pir_two_server"]["expected_server_xor_bytes_per_replica"], 524288)
+        self.assertFalse(costs["pir_two_server"]["server_learns_index"])
+        self.assertTrue(costs["plain_encrypted_fetch"]["server_learns_index"])
+        self.assertEqual(costs["full_download"]["download_bytes"], 256 * 4096)
+        with self.assertRaises(ValueError):
+            self.bench.analytic_costs(0, 4096)
+
+    def test_measured_wire_and_correctness_match_hypotheses(self):
+        summary = self.result["summary"]
+        self.assertTrue(summary["all_correct"])
+        self.assertTrue(summary["all_wire_matches_analytic"])
+        self.assertTrue(summary["plain_always_fewer_bytes_than_pir"])
+        self.assertTrue(summary["pir_always_fewer_bytes_than_full_in_grid"])
+        self.assertEqual(summary["crossover_n_at_record_4096"], 2)
+
+    def test_privacy_premium_quantified(self):
+        for cell in self.result["cells"]:
+            with self.subTest(n=cell["item_count"], r=cell["record_bytes"]):
+                self.assertGreater(cell["pir_total_vs_plain_ratio"], 1.0)
+                self.assertLess(cell["pir_total_vs_full_ratio"], 1.0)
+                self.assertEqual(
+                    cell["pir_server_work_vs_plain_factor"], cell["item_count"] / 2
+                )
+                self.assertGreater(cell["measured_pir"]["median_ms"], 0)
 
 
 class FakeMaskRng:
