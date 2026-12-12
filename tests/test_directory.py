@@ -519,6 +519,28 @@ class SignedDirectoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "malformed"):
                 DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
 
+    def test_non_ascii_authority_fingerprint_fails_closed_not_type_error(self) -> None:
+        # hmac.compare_digest rejects non-ASCII str with TypeError; a
+        # hostile/corrupt state fingerprint must be the loader's usual
+        # ValueError, not a crash escaping the fail-closed contract.
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "trust-state.json"
+            state = {
+                "schema_version": 1,
+                "authority_key_fingerprint": "\u00e9" * 64,
+                "revocation_epoch": 0,
+                "revocation_digest": None,
+                "revocation_expires_at": None,
+                "revocation_snapshot": None,
+                "revoked_relay_ids": [],
+                "latest_descriptors": [],
+            }
+            state_path.write_text(json.dumps(state), encoding="ascii")
+            if os.name == "posix":
+                state_path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "different authority key"):
+                DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+
     def test_persisted_revocation_snapshot_cannot_be_edited_without_signature(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"

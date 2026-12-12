@@ -503,6 +503,17 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PirRpcProtocolError):
                 verify(raw)
 
+    def test_non_ascii_mac_fails_closed_not_type_error(self):
+        # hmac.compare_digest rejects non-ASCII str with TypeError; the
+        # client path only converts PirRpcError, so a hostile replica's
+        # non-ASCII (or lone-surrogate) MAC escaped as a crash instead of
+        # the fail-closed protocol error. A real MAC is hexdigest text.
+        key = secrets.token_bytes(32)
+        for mac in ("\u00e9" * 64, "\ud800" * 64, "A" * 64, "ab"):
+            raw = json.dumps({"payload": {}, "mac": mac}).encode("ascii")
+            with self.assertRaises(PirRpcProtocolError):
+                _verify_envelope(raw, key, _REQUEST_DOMAIN)
+
     def test_future_dated_nonce_stays_replay_protected_until_issued_window_ends(self):
         from unittest import mock
         import anonlab.pir_rpc as rpc

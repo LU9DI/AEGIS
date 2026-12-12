@@ -111,7 +111,12 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
         # A payload nested just under the parser limit can still exhaust
         # recursion when canonicalized for the MAC; fail closed the same way.
         raise PirRpcProtocolError("message JSON nesting is too deep") from exc
-    if not hmac.compare_digest(supplied_mac, expected_mac):
+    # A real MAC is lowercase hexdigest text; anything else (including
+    # non-ASCII, which compare_digest rejects with TypeError) is simply
+    # an authentication failure, never a crash escaping the client path.
+    if len(supplied_mac) != 64 or any(
+        ch not in "0123456789abcdef" for ch in supplied_mac
+    ) or not hmac.compare_digest(supplied_mac, expected_mac):
         raise PirRpcProtocolError("message authentication failed")
     return payload
 

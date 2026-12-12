@@ -712,8 +712,10 @@ class DirectoryAuthority:
         ):
             raise ValueError(f"unsupported {label} schema version")
         fingerprint = state["authority_key_fingerprint"]
-        if not isinstance(fingerprint, str) or not hmac.compare_digest(
-            fingerprint, self._authority_fingerprint
+        if (
+            not isinstance(fingerprint, str)
+            or not _HEX_32.fullmatch(fingerprint)
+            or not hmac.compare_digest(fingerprint, self._authority_fingerprint)
         ):
             raise ValueError(f"{label} belongs to a different authority key")
         entries = state["issued"]
@@ -1190,7 +1192,8 @@ class DirectoryVerifier:
                 or state["schema_version"] != STATE_SCHEMA_VERSION):
             raise ValueError("unsupported directory state schema version")
         fingerprint = state["authority_key_fingerprint"]
-        if not isinstance(fingerprint, str) or not hmac.compare_digest(fingerprint, self._authority_fingerprint):
+        if (not isinstance(fingerprint, str) or not _HEX_32.fullmatch(fingerprint)
+                or not hmac.compare_digest(fingerprint, self._authority_fingerprint)):
             raise ValueError("directory state belongs to a different authority key")
         epoch = state["revocation_epoch"]
         if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
