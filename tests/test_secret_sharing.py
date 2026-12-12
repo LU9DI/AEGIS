@@ -199,3 +199,29 @@ class MalformedManifestHardeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "padding"):
             reconstruct_payload(tampered, b, manifest)
         self.assertEqual(reconstruct_payload(a, b, manifest), b"payload")
+
+
+class ReorderedReconstructionTests(unittest.TestCase):
+    def test_recovers_from_reordering_on_both_paths(self):
+        from anonlab.secret_sharing import reconstruct_payload_reordered
+        payload = b"".join(bytes([i + 1]) * 16 for i in range(8))
+        a, b, manifest = split_payload(payload, chunk_size=16)
+        shuffled_a = SecretShare(tuple(reversed(a.chunks)), a.chunk_size)
+        shuffled_b = SecretShare(
+            tuple(b.chunks[i] for i in (3, 0, 7, 1, 6, 2, 5, 4)), b.chunk_size)
+        self.assertEqual(
+            reconstruct_payload_reordered(shuffled_a, shuffled_b, manifest),
+            payload)
+
+    def test_missing_digest_or_chunk_fails_closed(self):
+        from anonlab.secret_sharing import reconstruct_payload_reordered
+        payload = b"x" * 64
+        a, b, manifest = split_payload(payload, chunk_size=16)
+        bare = ShareManifest(manifest.original_length, manifest.chunk_count,
+                             manifest.chunk_size, manifest.payload_sha256)
+        with self.assertRaises(ValueError):
+            reconstruct_payload_reordered(a, b, bare)
+        corrupt = SecretShare(
+            (bytes(16),) + b.chunks[1:], b.chunk_size)
+        with self.assertRaises(ValueError):
+            reconstruct_payload_reordered(a, corrupt, manifest)

@@ -41,6 +41,10 @@ class ShareManifest:
     chunk_count: int
     chunk_size: int
     payload_sha256: str
+    # Per-chunk padded-plaintext digests (client-local, like the rest of
+    # the manifest): lets reconstruction recover from chunk reordering
+    # on either path by matching share pairs, roadmap item 3 follow-up.
+    chunk_sha256: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +112,13 @@ def split_payload(
         chunk_count=len(chunks_a),
         chunk_size=chunk_size,
         payload_sha256=hashlib.sha256(payload).hexdigest(),
+        chunk_sha256=tuple(
+            hashlib.sha256(
+                payload[o:o + chunk_size]
+                + bytes(chunk_size - len(payload[o:o + chunk_size]))
+            ).hexdigest()
+            for o in range(0, len(payload), chunk_size)
+        ),
     )
     return share_a_obj, share_b_obj, manifest
 
@@ -189,3 +200,50 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
+def reconstruct_payload_reordered(
+    share_a: SecretShare, share_b: SecretShare, manifest: ShareManifest
+) -> bytes:
+    """Reconstruct when chunks arrived reordered on either path.
+
+    Matches share pairs by the manifest's per-chunk padded-plaintext
+    digests, then delegates to reconstruct_payload for full validation.
+    Fail-closed: missing digests, unmatched or ambiguous pairs raise.
+    The manifest stays client-local; digests never go to a relay.
+    """
+    if len(manifest.chunk_sha256) != manifest.chunk_count:
+        raise ValueError("manifest has no per-chunk digests for reordering")
+    if len(share_a.chunks) != manifest.chunk_count or \
+            len(share_b.chunks) != manifest.chunk_count:
+        raise ValueError("share count does not match manifest")
+    used_a: set[int] = set()
+    used_b: set[int] = set()
+    ordered_a: list[bytes] = []
+    ordered_b: list[bytes] = []
+    for position, digest in enumerate(manifest.chunk_sha256):
+        matches = []
+        for i, a in enumerate(share_a.chunks):
+            if i in used_a:
+                continue
+            for j, b in enumerate(share_b.chunks):
+                if j in used_b or len(a) != len(b):
+                    continue
+                plain = bytes(x ^ y for x, y in zip(a, b))
+                if hmac.compare_digest(hashlib.sha256(plain).hexdigest(), digest):
+                    matches.append((i, j))
+        # A pair is usable only if it is the unique match for this chunk
+        # and neither side was already consumed.
+        if len(matches) != 1:
+            raise ValueError(
+                f"chunk {position}: {len(matches)} candidate pairs, refusing")
+        i, j = matches[0]
+        used_a.add(i)
+        used_b.add(j)
+        ordered_a.append(share_a.chunks[i])
+        ordered_b.append(share_b.chunks[j])
+    return reconstruct_payload(
+        SecretShare(tuple(ordered_a), share_a.chunk_size),
+        SecretShare(tuple(ordered_b), share_b.chunk_size),
+        manifest,
+    )
