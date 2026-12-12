@@ -1237,6 +1237,75 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
             await self.client.extend(duplicate_endpoint)
         self.assertEqual(len(self.client.hops), 1)
 
+    async def test_identity_key_must_not_double_as_onion_key(self) -> None:
+        # Key-role separation (directory PR #67) also binds direct
+        # telescoping callers: a descriptor whose identity key is its
+        # onion key, and cross-hop identity/onion reuse, tie two roles
+        # (or hops) to one key holder despite distinct digests/endpoints.
+        import hashlib
+
+        def digest_of(public: bytes) -> bytes:
+            return hashlib.sha256(
+                b"MALEBOLGE/relay-identity/v1\x00" + public
+            ).digest()[:20]
+
+        # Pick an identity key whose bytes are also a canonical,
+        # non-low-order X25519 encoding, so only role separation can
+        # refuse the reuse below.
+        while True:
+            identity = Ed25519PrivateKey.generate()
+            identity_public = identity.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+            try:
+                RelayDescriptor(
+                    "127.0.0.1", 9001, os.urandom(20), identity_public
+                )
+            except ValueError:
+                continue
+            break
+        with self.assertRaisesRegex(ValueError, "must differ from identity"):
+            RelayDescriptor(
+                "127.0.0.1", 9001, digest_of(identity_public),
+                identity_public, identity_public,
+            )
+        # Guard onion key bytes must also be a canonical Ed25519
+        # encoding, so reusing them as a target identity reaches the
+        # cross-hop reuse check instead of identity validation.
+        while True:
+            guard_onion = X25519PrivateKey.generate()
+            try:
+                RelayDescriptor(
+                    "127.0.0.1", 9001, digest_of(raw_public(guard_onion)),
+                    identity_public, raw_public(guard_onion),
+                )
+            except ValueError:
+                continue
+            break
+        guard_node = RelayNode(
+            digest_of(identity_public), guard_onion,
+            identity_private_key=identity,
+        )
+        server = await serve_node(guard_node)
+        self.servers.append(server)
+        guard = guard_node.descriptor
+        await self.client.connect_guard(guard)
+        other_port = guard.port + 1000 if guard.port < 64000 else guard.port - 1000
+        # Target onion key == guard identity key.
+        onion_is_guard_identity = RelayDescriptor(
+            "127.0.0.1", other_port, os.urandom(20), identity_public
+        )
+        with self.assertRaisesRegex(ValueError, "identity/onion key reuse"):
+            await self.client.extend(onion_is_guard_identity)
+        # Target identity key == guard onion key.
+        identity_is_guard_onion = RelayDescriptor(
+            "127.0.0.1", other_port, digest_of(guard.onion_public_key),
+            raw_public(X25519PrivateKey.generate()), guard.onion_public_key,
+        )
+        with self.assertRaisesRegex(ValueError, "identity/onion key reuse"):
+            await self.client.extend(identity_is_guard_onion)
+        self.assertEqual(len(self.client.hops), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

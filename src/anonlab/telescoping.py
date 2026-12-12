@@ -238,6 +238,16 @@ class RelayDescriptor:
             ).digest()[:20]
             if not hmac.compare_digest(expected, self.identity_digest):
                 raise ValueError("relay identity digest does not match identity public key")
+            if hmac.compare_digest(self.identity_public_key, self.onion_public_key):
+                # Same key-role separation the directory enforces
+                # (PR #67), for direct telescoping callers and for
+                # extension targets decoded from the wire: one keypair
+                # must not serve as both Ed25519 identity (signing)
+                # and X25519 onion key (key agreement).
+                raise ValueError(
+                    "onion public key must differ from identity public key "
+                    "(cross-protocol key reuse)"
+                )
         if self.signed_descriptor_json is not None:
             if not isinstance(self.signed_descriptor_json, bytes):
                 raise ValueError("signed directory descriptor must be encoded bytes")
@@ -2158,6 +2168,20 @@ class TelescopingClient:
             # duplicate endpoint is the same relay under another identity.
             if any(hop.descriptor.onion_public_key == target.onion_public_key for hop in self.hops):
                 raise ValueError("relay onion key already exists in this circuit")
+            # Cross-role reuse across hops ties two hops to one key
+            # holder even with distinct digests, endpoints and onion
+            # keys: target onion == an existing hop's identity, or
+            # target identity == an existing hop's onion key.
+            if any(
+                (hop.descriptor.identity_public_key is not None
+                 and hop.descriptor.identity_public_key == target.onion_public_key)
+                or (target.identity_public_key is not None
+                    and target.identity_public_key == hop.descriptor.onion_public_key)
+                for hop in self.hops
+            ):
+                raise ValueError(
+                    "relay identity/onion key reuse across circuit hops"
+                )
             if any(
                 (hop.descriptor.host, hop.descriptor.port) == (target.host, target.port)
                 for hop in self.hops
