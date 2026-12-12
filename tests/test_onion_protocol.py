@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+from pathlib import Path
+import tempfile
 import unittest
 
 try:
@@ -17,6 +19,7 @@ try:
         wrap_response,
     )
     from anonlab.onion_benchmark import run_onion_benchmark
+    from anonlab.onion_relay import load_key_file
 except (ImportError, RuntimeError):  # optional research dependency
     InvalidTag = None  # type: ignore[assignment,misc]
 
@@ -234,6 +237,38 @@ class OnionPrototypeTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 fn()
+
+    def test_load_key_file_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / "relay.key"
+            good.write_bytes(b"k" * 32)
+            good.chmod(0o600)
+            self.assertEqual(load_key_file(good), b"k" * 32)
+            for payload in (b"k" * 31, b"k" * 33, b"k" * 1_000_000):
+                bad = root / "bad.key"
+                bad.write_bytes(payload)
+                bad.chmod(0o600)
+                with self.subTest(size=len(payload)), self.assertRaises(ValueError):
+                    load_key_file(bad)
+            if os.name == "posix":
+                broad = root / "broad.key"
+                broad.write_bytes(b"k" * 32)
+                broad.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, "0600"):
+                    load_key_file(broad)
+                link = root / "link.key"
+                link.symlink_to(good)
+                with self.assertRaises(ValueError):
+                    load_key_file(link)
+                hard = root / "hard.key"
+                os.link(good, hard)
+                with self.assertRaises(ValueError):
+                    load_key_file(hard)
+            with self.assertRaises(ValueError):
+                load_key_file(root / "missing.key")
+            with self.assertRaises(ValueError):
+                load_key_file("relay.key")  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":
