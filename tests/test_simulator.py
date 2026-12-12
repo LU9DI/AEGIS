@@ -53,6 +53,26 @@ class SimulatorTests(unittest.TestCase):
         self.assertGreater(noisy.cover_mb, 0.0)
         self.assertAlmostEqual(noisy.traffic_overhead_ratio, 3.0, places=4)
 
+    def test_unbounded_experiment_work_fails_closed(self) -> None:
+        # Finite-but-huge CLI values (--duration/--request-rate/--bin-ms)
+        # otherwise make generate_workload/simulate_profile allocate or
+        # loop without bound; reject before any work starts.
+        for kwargs in (
+            {"duration_s": 1e12},
+            {"request_rate_per_s": 1e12},
+            {"duration_s": 86_400, "request_rate_per_s": 1000},  # expected flows
+            {"duration_s": 86_400, "bin_ms": 1},  # observation bins
+            {"bin_ms": 10**30},
+            {"max_correlation_lag_ms": 10**12},
+            {"bin_ms": 1, "max_correlation_lag_ms": 3_600_000},  # lag bins
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(**kwargs)
+        # Defaults and generous-but-bounded research configs still pass.
+        ExperimentConfig()
+        ExperimentConfig(duration_s=3600, request_rate_per_s=10, bin_ms=10)
+
     def test_empty_workload_is_rejected(self) -> None:
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
         with self.assertRaises(ValueError):
