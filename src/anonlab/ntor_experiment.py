@@ -48,9 +48,26 @@ def _validate_identity(identity_digest: bytes) -> None:
         raise ValueError(f"relay identity digest must be exactly {IDENTITY_DIGEST_BYTES} bytes")
 
 
+_CURVE25519_PRIME = 2**255 - 19
+
+
 def _validate_public_key(key: bytes, label: str) -> None:
+    """Require the canonical X25519 encoding, not just 32 bytes.
+
+    X25519 masks the top bit and reduces ``u`` modulo ``p``, so an alias
+    encoding (top bit set, or ``u >= p``) computes the same shared
+    secret as the honest key while comparing unequal as bytes. Every
+    byte-keyed check downstream -- the replay guard keyed by the
+    client ephemeral, duplicate-onion-key circuit checks -- would see
+    a "different" key for the same DH secret, so a captured handshake
+    could be replayed under its alias. Honestly generated keys are
+    always canonical (top bit clear, ``u < p``) and pass. Low-order
+    points are still caught by the exchange itself.
+    """
     if not isinstance(key, bytes) or len(key) != PUBLIC_KEY_BYTES:
         raise ValueError(f"{label} must be exactly {PUBLIC_KEY_BYTES} bytes")
+    if key[31] & 0x80 or int.from_bytes(key, "little") >= _CURVE25519_PRIME:
+        raise ValueError(f"{label} is a non-canonical X25519 public key")
 
 
 def _hmac_sha256(key: bytes, message: bytes) -> bytes:
@@ -191,6 +208,10 @@ def relay_respond(
     if not hmac.compare_digest(onion_public_key, local_onion_public):
         raise ValueError("client handshake contains a stale or incorrect relay onion key")
 
+    # Canonical encoding required before the exchange and before any
+    # replay-guard claim: an alias of a captured ephemeral must not
+    # look like a fresh handshake to the byte-keyed guard.
+    _validate_public_key(client_public_bytes, "client public key")
     client_public_key = X25519PublicKey.from_public_bytes(client_public_bytes)
     # Compute the static DH before claiming replay state so malformed low-order
     # points do not consume entries in the guard.
@@ -241,6 +262,7 @@ def client_finish(state: NtorClientState, relay_handshake: bytes) -> NtorSession
 
     relay_ephemeral_public = relay_handshake[:PUBLIC_KEY_BYTES]
     received_auth = relay_handshake[PUBLIC_KEY_BYTES:]
+    _validate_public_key(relay_ephemeral_public, "relay ephemeral public key")
     relay_public_key = X25519PublicKey.from_public_bytes(relay_ephemeral_public)
     static_public_key = X25519PublicKey.from_public_bytes(state.onion_public_key)
     try:

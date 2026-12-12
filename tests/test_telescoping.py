@@ -1128,6 +1128,20 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "collect_write_metrics must be a boolean"):
             TelescopingClient(collect_write_metrics=1)
 
+    async def test_descriptor_rejects_noncanonical_onion_key_alias(self) -> None:
+        # An alias encoding (top bit set) of a hop's onion key computes
+        # the same DH secret but compares unequal as bytes, evading the
+        # shared-onion-key circuit check. Refuse it at construction.
+        onion = raw_public(X25519PrivateKey.generate())
+        alias = onion[:31] + bytes([onion[31] | 0x80])
+        with self.assertRaisesRegex(ValueError, "non-canonical"):
+            RelayDescriptor(
+                host="127.0.0.1",
+                port=9001,
+                identity_digest=os.urandom(20),
+                onion_public_key=alias,
+            )
+
     async def test_client_cannot_extend_before_guard_handshake(self) -> None:
         with self.assertRaisesRegex(ValueError, "connect to a guard"):
             await self.client.extend(self.descriptors[0])

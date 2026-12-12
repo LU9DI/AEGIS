@@ -102,6 +102,37 @@ class NtorExperimentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "full"):
             relay_respond(second_message, self.identity, self.onion_private, replay_guard=guard)
 
+    def test_noncanonical_x25519_aliases_rejected_everywhere(self) -> None:
+        # X25519 masks the top bit and reduces u modulo p, so an alias
+        # encoding computes the same shared secret while comparing
+        # unequal as bytes. That evaded the byte-keyed replay guard
+        # (same client ephemeral, alias bytes, accepted twice) and
+        # would evade duplicate-onion-key circuit checks. Honestly
+        # generated keys are always canonical.
+        def top_bit_alias(key: bytes) -> bytes:
+            return key[:31] + bytes([key[31] | 0x80])
+
+        with self.assertRaisesRegex(ValueError, "non-canonical"):
+            client_start(self.identity, top_bit_alias(self.onion_public))
+        prime = 2**255 - 19
+        with self.assertRaisesRegex(ValueError, "non-canonical"):
+            client_start(self.identity, (prime + 12345).to_bytes(32, "little"))
+
+        guard = NtorReplayGuard()
+        state, message = client_start(self.identity, self.onion_public)
+        relay_respond(message, self.identity, self.onion_private, replay_guard=guard)
+        alias_message = message[:52] + top_bit_alias(message[52:])
+        with self.assertRaisesRegex(ValueError, "non-canonical"):
+            relay_respond(
+                alias_message, self.identity, self.onion_private, replay_guard=guard
+            )
+        self.assertEqual(guard.count, 1)
+
+        response, _ = relay_respond(message, self.identity, self.onion_private)
+        alias_response = top_bit_alias(response[:32]) + response[32:]
+        with self.assertRaisesRegex(ValueError, "non-canonical"):
+            client_finish(state, alias_response)
+
     def test_malformed_handshake_length_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "invalid length"):
             relay_respond(b"short", self.identity, self.onion_private)
