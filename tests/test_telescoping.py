@@ -1389,6 +1389,16 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
         self.assertEqual(len(guard), 0)
         guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60.0)
 
+    def test_non_finite_clock_rejected_without_claiming(self):
+        from anonlab.telescoping import LinkReplayGuard
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            guard = LinkReplayGuard(clock=lambda bad=bad: bad)
+            with self.assertRaises(ValueError):
+                guard.claim(bytes(20), b"a" * 32, anonymous=True)
+            with self.assertRaises(ValueError):
+                guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60.0)
+            self.assertEqual(len(guard), 0)
+
     def test_peer_retention_rejected_for_anonymous_without_claiming(self):
         from anonlab.telescoping import LinkReplayGuard
         guard = LinkReplayGuard()

@@ -346,6 +346,15 @@ class LinkReplayGuard:
             "anonymous_tokens": len(self._anonymous_seen),
         }
 
+    def _now(self) -> float:
+        # A clock returning NaN/inf would poison every expiry (never
+        # pruned, guard fills and fails closed for everyone); reject
+        # before claiming anything.
+        now = float(self._clock())
+        if not math.isfinite(now):
+            raise ValueError("clock must return a finite time")
+        return now
+
     def _prune_anonymous(self, now: float) -> None:
         while self._anonymous_seen:
             nonce, expiry = next(iter(self._anonymous_seen.items()))
@@ -375,7 +384,7 @@ class LinkReplayGuard:
                     "peer_retention_seconds does not apply to anonymous claims")
             if peer_identity != bytes(20):
                 raise ValueError("anonymous link hello must not carry a peer identity")
-            now = float(self._clock())
+            now = self._now()
             self._prune_anonymous(now)
             if nonce in self._anonymous_seen:
                 raise ValueError("replayed link-authentication nonce")
@@ -383,7 +392,7 @@ class LinkReplayGuard:
                 raise ValueError("link authentication replay guard is full; fail closed")
             self._anonymous_seen[nonce] = now + self._anonymous_retention_seconds
             return
-        now = float(self._clock())
+        now = self._now()
         for tok, exp in list(self._peer_expiry.items()):
             if exp <= now:
                 self._seen.discard(tok); del self._peer_expiry[tok]
