@@ -11,6 +11,7 @@ from typing import Sequence
 
 from . import __version__
 from .pir_rpc import AuthenticatedPirRpcServer, PirRpcEndpoint, retrieve_two_server_pir_rpc
+from .pir_two_server import MAX_DATABASE_BYTES
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,6 +89,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--record-bytes must be within 1..1048576")
     if not 0 <= args.index < args.records:
         parser.error("--index must be within the record range")
+    if args.records * args.record_bytes > MAX_DATABASE_BYTES:
+        parser.error(f"--records * --record-bytes must be <= {MAX_DATABASE_BYTES}")
     try:
         result = asyncio.run(_run_demo(args.records, args.index, args.record_bytes))
     except (OSError, RuntimeError, ValueError) as exc:

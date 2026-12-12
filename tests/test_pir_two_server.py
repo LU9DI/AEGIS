@@ -152,5 +152,15 @@ class DistinctReplicaHardeningTests(unittest.TestCase):
             with self.subTest(rng=type(bad).__name__), self.assertRaises(ValueError):
                 make_query_pair(16, 3, rng=bad)
 
+
+class PirDemoDatabaseCapTests(unittest.TestCase):
+    def test_demos_reject_oversized_database_before_allocating(self):
+        from anonlab import pir_demo, pir_rpc_demo
+
+        with self.assertRaises(SystemExit):
+            pir_demo.main(["--items", "4096", "--record-bytes", "1048576", "--index", "0"])
+        with self.assertRaises(SystemExit):
+            pir_rpc_demo.main(["--records", "4096", "--record-bytes", "1048576", "--index", "0"])
+
 if __name__ == "__main__":
     unittest.main()
