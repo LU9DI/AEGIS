@@ -2,7 +2,9 @@ import time
 from dataclasses import replace
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey,
+)
 
 from anonlab.pir_commitment import AuthenticatedSnapshot
 from anonlab.pir_manifest import (
@@ -207,3 +209,29 @@ def test_checkpoint_concurrent_writers_never_regress(tmp_path):
         thread.join(timeout=30)
     assert not any(thread.is_alive() for thread in threads)
     assert load_checkpoint(path).sequence == 10
+
+
+def test_small_order_authority_key_cannot_forge_manifest():
+    # Cofactored Ed25519 verification accepts R=[S]B for arbitrary S under a
+    # small-order public key ([k]A vanishes), so a manifest "signed" with no
+    # private key at all must be rejected before signature verification --
+    # otherwise anyone could forge a high-sequence manifest, poison the
+    # anti-rollback checkpoint, and pin clients to an attacker snapshot.
+    honest = _manifest(Ed25519PrivateKey.generate(), sequence=999)
+    base_point = bytes.fromhex(
+        "5866666666666666666666666666666666666666666666666666666666666666"
+    )
+    forged = replace(honest, signature=base_point + (1).to_bytes(32, "little"))
+    small_order_keys = [
+        bytes([1]) + bytes(31),          # identity point
+        bytes(32),                       # y = 0
+        bytes([0xEC]) + bytes([0xFF]) * 30 + bytes([0x7F]),  # y = -1
+    ]
+    for raw in small_order_keys:
+        public_key = Ed25519PublicKey.from_public_bytes(raw)
+        with pytest.raises(ManifestError, match="small-order"):
+            verify_snapshot_manifest(forged, public_key)
+        checkpoint = SnapshotCheckpoint()
+        with pytest.raises(ManifestError, match="small-order"):
+            checkpoint.verify_and_advance(forged, public_key)
+        assert checkpoint.sequence == -1
