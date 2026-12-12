@@ -132,5 +132,25 @@ class FakeMaskRng:
         return self.value.to_bytes(n, "little")
 
 
+
+class DistinctReplicaHardeningTests(unittest.TestCase):
+    def test_same_server_twice_is_rejected(self):
+        server = PirReferenceServer([b"aa", b"bb"])
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            retrieve_two_server_pir(server, server, 0)
+
+    def test_rng_output_is_validated_fail_closed(self):
+        class ShortRng:
+            def randbytes(self, n):
+                return bytes(n - 1)
+
+        class TextRng:
+            def randbytes(self, n):
+                return "x" * n
+
+        for bad in (ShortRng(), TextRng()):
+            with self.subTest(rng=type(bad).__name__), self.assertRaises(ValueError):
+                make_query_pair(16, 3, rng=bad)
+
 if __name__ == "__main__":
     unittest.main()

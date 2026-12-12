@@ -39,7 +39,10 @@ def make_query_pair(
     if not isinstance(target_index, int) or isinstance(target_index, bool) or not 0 <= target_index < item_count:
         raise ValueError("target_index must be within the database")
     chooser = rng if rng is not None else secrets.SystemRandom()
-    first = bytearray(chooser.randbytes(mask_size))
+    raw_mask = chooser.randbytes(mask_size)
+    if not isinstance(raw_mask, bytes) or len(raw_mask) != mask_size:
+        raise ValueError("rng.randbytes must return exactly mask_size bytes")
+    first = bytearray(raw_mask)
     remainder = item_count % 8
     if remainder:
         first[-1] &= (1 << remainder) - 1
@@ -127,6 +130,10 @@ def retrieve_two_server_pir(
     do not receive target_index; only the client uses it to make the masks.
     If servers collude, XORing their masks directly reveals the requested index.
     """
+    if server_a is server_b:
+        # One server receiving both masks XORs them and recovers the
+        # target index: collusion by construction, not two replicas.
+        raise ValueError("PIR replicas must be distinct servers")
     if server_a.item_count != server_b.item_count or server_a.record_bytes != server_b.record_bytes:
         raise ValueError("PIR replicas must have the same shape")
     query_a, query_b = make_query_pair(server_a.item_count, target_index, rng=rng)
