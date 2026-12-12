@@ -53,3 +53,31 @@ def test_wrong_side_sibling_does_not_verify():
     wrong_side = InclusionProof(0, 2, b"A", (("left", proof.siblings[0][1]),))
     assert not verify_inclusion(crafted_root, wrong_side)
     assert not verify_inclusion(snapshot.root, InclusionProof(True, 2, b"A", proof.siblings))
+
+
+def test_build_rejects_coerced_and_oversized_records():
+    # bytes(5) / iterating a bytes object would silently commit to fabricated
+    # zero-filled records instead of the caller's data.
+    for bad in (b"abc", [5], ["record"], [bytearray(b"a")], None):
+        with pytest.raises(ValueError):
+            AuthenticatedSnapshot.build(bad)
+    with pytest.raises(ValueError):
+        AuthenticatedSnapshot.build([b"x" * (1024 * 1024 + 1)])
+    consumed = 0
+    def endless():
+        nonlocal consumed
+        while True:
+            consumed += 1
+            yield b"r"
+    with pytest.raises(ValueError):
+        AuthenticatedSnapshot.build(endless())
+    assert consumed <= 65_537
+
+
+def test_proof_and_verify_reject_out_of_bounds_claims():
+    snapshot = AuthenticatedSnapshot.build([b"a", b"b"])
+    with pytest.raises((IndexError, ValueError)):
+        snapshot.proof(True)
+    proof = snapshot.proof(0)
+    assert not verify_inclusion(snapshot.root, replace(proof, record=b"x" * (1024 * 1024 + 1)))
+    assert not verify_inclusion(snapshot.root, replace(proof, record_count=65_537))
