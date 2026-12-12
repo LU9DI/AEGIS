@@ -111,6 +111,34 @@ class SimulatorTests(unittest.TestCase):
                     ExperimentConfig(seed=bad)
 
 
+
+class HopProfileBoundsTests(unittest.TestCase):
+    def test_hop_parameters_are_capped(self):
+        for kwargs in (
+            {"latency_ms": 60_001, "jitter_ms": 0, "bandwidth_mbps": 10},
+            {"latency_ms": 0, "jitter_ms": 1e308, "bandwidth_mbps": 10},
+            {"latency_ms": 0, "jitter_ms": 0, "bandwidth_mbps": 1e308},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                Hop(**kwargs)
+
+    def test_profile_shape_and_cover_are_bounded(self):
+        hop = Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=10)
+        bad = (
+            lambda: NetworkProfile(name=123, hops=(hop,)),
+            lambda: NetworkProfile(name="x" * 201, hops=(hop,)),
+            lambda: NetworkProfile(name="p", hops=[hop]),
+            lambda: NetworkProfile(name="p", hops=tuple([hop] * 65)),
+            lambda: NetworkProfile(name="p", hops=("hop",)),
+            lambda: NetworkProfile(name="p", hops=(hop,), cover_ratio_per_edge=101),
+            lambda: NetworkProfile(name="p", hops=(hop,), fixed_rate_mbps=1e308),
+            lambda: NetworkProfile(name="p", hops=(hop,), description=123),
+        )
+        for make in bad:
+            with self.assertRaises(ValueError):
+                make()
+        self.assertEqual(NetworkProfile(name="p", hops=(hop,)).bottleneck_mbps, 10)
+
 if __name__ == "__main__":
     unittest.main()
 
