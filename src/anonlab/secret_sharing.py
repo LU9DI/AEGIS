@@ -92,6 +92,13 @@ def split_payload(
         if not isinstance(share_a, bytes) or len(share_a) != chunk_size:
             raise ValueError("random_bytes must return exactly chunk_size bytes")
         share_b = bytes(a ^ b for a, b in zip(padded, share_a))
+        # Degenerate randomness must fail closed: an all-zero share_a hands
+        # the padded payload to path B verbatim, an all-zero share_b means
+        # share_a IS the padded payload, and identical shares mean the
+        # padded chunk was zero. All are RNG failures, not valid splits
+        # (probability ~2^-chunk_bits for a working CSPRNG).
+        if not any(share_a) or not any(share_b) or share_a == share_b:
+            raise ValueError("random_bytes returned a degenerate share")
         chunks_a.append(share_a)
         chunks_b.append(share_b)
     share_a_obj = SecretShare(tuple(chunks_a), chunk_size)
@@ -138,6 +145,11 @@ def reconstruct_payload(share_a: SecretShare, share_b: SecretShare, manifest: Sh
         if len(a) != manifest.chunk_size or len(b) != manifest.chunk_size:
             raise ValueError("share contains a malformed chunk")
         output.extend(x ^ y for x, y in zip(a, b))
+    # Padding beyond original_length was zero at split time; a tampered
+    # share must not pass integrity by flipping only padding bits, which
+    # the payload digest alone would never see.
+    if any(output[manifest.original_length:]):
+        raise ValueError("reconstructed padding is non-zero (share tampering)")
     payload = bytes(output[:manifest.original_length])
     digest = hashlib.sha256(payload).hexdigest()
     if not hmac.compare_digest(digest, manifest.payload_sha256):

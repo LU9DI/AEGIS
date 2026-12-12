@@ -117,9 +117,9 @@ class SecretSharingFaultTests(unittest.TestCase):
 
     def test_bounded_exceptions_are_measured_not_hidden(self):
         scenarios = self.result["scenarios"]
-        # Padding is truncated before the digest: undetected, but the
-        # recovered plaintext is still exactly correct.
-        self.assertEqual(scenarios["corruption_padding_region"]["recovered_correct"], 25)
+        # Padding is verified zero before truncation: a padding-only flip
+        # now fails closed instead of passing the payload digest unseen.
+        self.assertEqual(scenarios["corruption_padding_region"]["fail_closed_rate"], 1.0)
         # The same bit flipped in both shares cancels under XOR.
         self.assertEqual(scenarios["corruption_same_bit_both_shares"]["recovered_correct"], 25)
         # Share identity is not bound: swapping whole shares reconstructs.
@@ -179,3 +179,23 @@ class MalformedManifestHardeningTests(unittest.TestCase):
         bad_share = SecretShare(tuple("x" * 4 for _ in a.chunks), 4)
         with self.assertRaises(ValueError):
             reconstruct_payload(bad_share, b, manifest)
+
+    def test_degenerate_randomness_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "degenerate"):
+            split_payload(b"payload!", chunk_size=8, random_bytes=lambda n: bytes(n))
+        with self.assertRaisesRegex(ValueError, "degenerate"):
+            # share_a equal to the padded payload -> share_b all zero.
+            split_payload(b"payload!", chunk_size=8, random_bytes=lambda n: b"payload!")
+        with self.assertRaisesRegex(ValueError, "degenerate"):
+            # Zero payload chunk with any mask -> identical shares.
+            split_payload(bytes(8), chunk_size=8, random_bytes=lambda n: b"m" * n)
+
+    def test_padding_tampering_fails_closed(self):
+        a, b, manifest = split_payload(b"payload", chunk_size=16)
+        # Flip only a padding bit in the last chunk of share A.
+        last = bytearray(a.chunks[-1])
+        last[-1] ^= 1
+        tampered = SecretShare(a.chunks[:-1] + (bytes(last),), a.chunk_size)
+        with self.assertRaisesRegex(ValueError, "padding"):
+            reconstruct_payload(tampered, b, manifest)
+        self.assertEqual(reconstruct_payload(a, b, manifest), b"payload")
