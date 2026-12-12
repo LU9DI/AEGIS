@@ -157,6 +157,20 @@ class AuthenticatedPirRpcTests(unittest.IsolatedAsyncioTestCase):
         same_key = PirRpcEndpoint("replica-b", "127.0.0.1", self.server_b.port, self.key_a)
         with self.assertRaises(ValueError):
             await retrieve_two_server_pir_rpc((self.endpoint_a, same_key), 32, 1, record_bytes=4)
+        # An aliased spelling of the same loopback address is the same
+        # endpoint: one listener would receive both query masks, whose XOR
+        # reveals the selected index, despite distinct IDs and keys.
+        alias_a = PirRpcEndpoint("replica-a", "::1", self.server_a.port, self.key_a)
+        alias_b = PirRpcEndpoint("replica-b", "0:0:0:0:0:0:0:1", self.server_a.port, self.key_b)
+        with self.assertRaisesRegex(ValueError, "distinct host/port"):
+            await retrieve_two_server_pir_rpc((alias_a, alias_b), 32, 1, record_bytes=4)
+        alias_c = PirRpcEndpoint("replica-c", "::1", self.server_b.port, secrets.token_bytes(32))
+        alias_d = PirRpcEndpoint("replica-d", "0::1", self.server_b.port, secrets.token_bytes(32))
+        with self.assertRaisesRegex(ValueError, "distinct host/port"):
+            await retrieve_four_server_pir_rpc_checked(
+                (self.endpoint_a, self.endpoint_b, alias_c, alias_d),
+                32, 1, record_bytes=4,
+            )
 
     async def test_tls_certificate_rotation_is_rejected_for_legacy_hmac_server(self):
         with self.assertRaises(RuntimeError):
