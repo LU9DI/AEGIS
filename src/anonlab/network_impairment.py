@@ -18,6 +18,11 @@ DEFAULT_SHAPER_CHUNK_BYTES: Final[int] = 16 * 1024
 DEFAULT_SHAPER_QUEUE_CHUNKS: Final[int] = 16
 MAX_SHAPER_CHUNK_BYTES: Final[int] = 64 * 1024
 MAX_SHAPER_QUEUE_CHUNKS: Final[int] = 256
+MAX_LATENCY_MS: Final[float] = 60_000.0
+MAX_JITTER_MS: Final[float] = 60_000.0
+# Idle connections must not hold one of the capped proxy slots forever.
+IDLE_TIMEOUT_S: Final[float] = 60.0
+UPSTREAM_CONNECT_TIMEOUT_S: Final[float] = 5.0
 
 
 def _is_finite_number(value: object) -> bool:
@@ -64,9 +69,12 @@ class LinkImpairmentProfile:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("profile name must not be empty")
-        for name, value in (("latency_ms", self.latency_ms), ("jitter_ms", self.jitter_ms)):
-            if not _is_finite_number(value) or value < 0:
-                raise ValueError(f"{name} must be a finite non-negative number")
+        for name, value, cap in (
+            ("latency_ms", self.latency_ms, MAX_LATENCY_MS),
+            ("jitter_ms", self.jitter_ms, MAX_JITTER_MS),
+        ):
+            if not _is_finite_number(value) or not 0 <= value <= cap:
+                raise ValueError(f"{name} must be a finite number within 0..{cap:g}")
         if self.bandwidth_mbps is not None and (
             not _is_finite_number(self.bandwidth_mbps)
             or self.bandwidth_mbps <= 0
@@ -186,8 +194,11 @@ class TcpImpairmentProxy:
         upstream_writer: asyncio.StreamWriter | None = None
         pumps: list[asyncio.Task[None]] = []
         try:
-            upstream_reader, upstream_writer = await asyncio.open_connection(
-                self.upstream_host, self.upstream_port, limit=self.profile.chunk_bytes * 2
+            upstream_reader, upstream_writer = await asyncio.wait_for(
+                asyncio.open_connection(
+                    self.upstream_host, self.upstream_port, limit=self.profile.chunk_bytes * 2
+                ),
+                timeout=UPSTREAM_CONNECT_TIMEOUT_S,
             )
             connection_id = self.metrics._connection_counter
             self.metrics._connection_counter += 1
@@ -250,7 +261,7 @@ class TcpImpairmentProxy:
             was_cancelled = False
             try:
                 while True:
-                    data = await source.read(profile.chunk_bytes)
+                    data = await asyncio.wait_for(source.read(profile.chunk_bytes), timeout=IDLE_TIMEOUT_S)
                     if not data:
                         break
                     now = loop.time()
@@ -271,6 +282,8 @@ class TcpImpairmentProxy:
                     self.metrics.max_queue_chunks_observed = max(
                         self.metrics.max_queue_chunks_observed, queue.qsize()
                     )
+            except TimeoutError:
+                pass  # idle source: end this direction, freeing the slot
             except asyncio.CancelledError:
                 was_cancelled = True
                 raise
