@@ -183,6 +183,13 @@ class AuthenticatedPirRpcTests(unittest.IsolatedAsyncioTestCase):
             AuthenticatedPirRpcServer(self.records, server_id="bad", shared_key=b"short")
         with self.assertRaises(ValueError):
             PirRpcEndpoint("remote", "192.0.2.1", 1234, secrets.token_bytes(32))
+        # Degenerate keys are publicly guessable HMAC secrets: fail closed.
+        for degenerate in (bytes(32), b"x" * 32, b"\x00\xff" * 16):
+            with self.subTest(key=degenerate[:2]):
+                with self.assertRaises(ValueError):
+                    AuthenticatedPirRpcServer(self.records, server_id="deg", shared_key=degenerate)
+                with self.assertRaises(ValueError):
+                    PirRpcEndpoint("deg", "127.0.0.1", 1234, degenerate)
 
     async def test_mismatched_replica_shape_is_rejected(self):
         different_records = self.records[:-1]
