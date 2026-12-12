@@ -8,6 +8,18 @@ from typing import Literal
 
 CoverMode = Literal["none", "independent_noise", "fixed_rate"]
 
+# Generous fail-closed caps for hop/profile parameters, mirroring the
+# ExperimentConfig work bounds below: finite-but-huge latency, cover
+# ratios, or hop counts would otherwise drive unbounded modeled work
+# and series spreading in the simulator.
+MAX_HOP_LATENCY_MS = 60_000.0
+MAX_HOP_JITTER_MS = 60_000.0
+MAX_HOP_BANDWIDTH_MBPS = 1_000_000.0
+MAX_PROFILE_HOPS = 64
+MAX_COVER_RATIO_PER_EDGE = 100.0
+MAX_FIXED_RATE_MBPS = 1_000_000.0
+MAX_PROFILE_NAME_CHARS = 200
+
 
 def _finite_number(value: object, name: str) -> None:
     """Reject non-finite/non-numeric model parameters.
@@ -49,12 +61,12 @@ class Hop:
         _finite_number(self.latency_ms, "hop latency")
         _finite_number(self.jitter_ms, "hop jitter")
         _finite_number(self.bandwidth_mbps, "hop bandwidth")
-        if self.latency_ms < 0:
-            raise ValueError("hop latency must be >= 0")
-        if self.jitter_ms < 0:
-            raise ValueError("hop jitter must be >= 0")
-        if self.bandwidth_mbps <= 0:
-            raise ValueError("hop bandwidth must be > 0")
+        if not 0 <= self.latency_ms <= MAX_HOP_LATENCY_MS:
+            raise ValueError(f"hop latency must be within 0..{MAX_HOP_LATENCY_MS:g}")
+        if not 0 <= self.jitter_ms <= MAX_HOP_JITTER_MS:
+            raise ValueError(f"hop jitter must be within 0..{MAX_HOP_JITTER_MS:g}")
+        if not 0 < self.bandwidth_mbps <= MAX_HOP_BANDWIDTH_MBPS:
+            raise ValueError(f"hop bandwidth must be within (0, {MAX_HOP_BANDWIDTH_MBPS:g}]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,18 +81,24 @@ class NetworkProfile:
     description: str = ""
 
     def __post_init__(self) -> None:
-        if not self.name.strip():
-            raise ValueError("profile name must not be empty")
-        if not self.hops:
-            raise ValueError("profile must contain at least one hop")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > MAX_PROFILE_NAME_CHARS:
+            raise ValueError("profile name must be non-empty text within the configured length")
+        if (
+            not isinstance(self.hops, tuple)
+            or not 1 <= len(self.hops) <= MAX_PROFILE_HOPS
+            or not all(isinstance(hop, Hop) for hop in self.hops)
+        ):
+            raise ValueError(f"profile hops must be a tuple of 1..{MAX_PROFILE_HOPS} Hop values")
+        if not isinstance(self.description, str):
+            raise ValueError("profile description must be text")
         if self.cover_mode not in ("none", "independent_noise", "fixed_rate"):
             raise ValueError(f"unsupported cover mode: {self.cover_mode}")
         _finite_number(self.cover_ratio_per_edge, "cover ratio")
         _finite_number(self.fixed_rate_mbps, "fixed_rate_mbps")
-        if self.cover_ratio_per_edge < 0:
-            raise ValueError("cover ratio must be >= 0")
-        if self.fixed_rate_mbps < 0:
-            raise ValueError("fixed_rate_mbps must be >= 0")
+        if not 0 <= self.cover_ratio_per_edge <= MAX_COVER_RATIO_PER_EDGE:
+            raise ValueError(f"cover ratio must be within 0..{MAX_COVER_RATIO_PER_EDGE:g}")
+        if not 0 <= self.fixed_rate_mbps <= MAX_FIXED_RATE_MBPS:
+            raise ValueError(f"fixed_rate_mbps must be within 0..{MAX_FIXED_RATE_MBPS:g}")
         if self.cover_mode == "fixed_rate" and self.fixed_rate_mbps <= 0:
             raise ValueError("fixed_rate mode requires fixed_rate_mbps > 0")
 
