@@ -2,10 +2,35 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
 CoverMode = Literal["none", "independent_noise", "fixed_rate"]
+
+
+def _finite_number(value: object, name: str) -> None:
+    """Reject non-finite/non-numeric model parameters.
+
+    NaN comparisons are all False, so bare range checks accepted NaN
+    (silently sampled as a plausible zero hop delay) and inf (an inf
+    duration or request rate makes the workload generator loop forever
+    appending flows). Huge ints overflow float conversion and must fail
+    the same way, as ValueError.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite number")
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"{name} must be a finite number")
+
+
+def _integer(value: object, name: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +46,9 @@ class Hop:
     bandwidth_mbps: float
 
     def __post_init__(self) -> None:
+        _finite_number(self.latency_ms, "hop latency")
+        _finite_number(self.jitter_ms, "hop jitter")
+        _finite_number(self.bandwidth_mbps, "hop bandwidth")
         if self.latency_ms < 0:
             raise ValueError("hop latency must be >= 0")
         if self.jitter_ms < 0:
@@ -47,8 +75,12 @@ class NetworkProfile:
             raise ValueError("profile must contain at least one hop")
         if self.cover_mode not in ("none", "independent_noise", "fixed_rate"):
             raise ValueError(f"unsupported cover mode: {self.cover_mode}")
+        _finite_number(self.cover_ratio_per_edge, "cover ratio")
+        _finite_number(self.fixed_rate_mbps, "fixed_rate_mbps")
         if self.cover_ratio_per_edge < 0:
             raise ValueError("cover ratio must be >= 0")
+        if self.fixed_rate_mbps < 0:
+            raise ValueError("fixed_rate_mbps must be >= 0")
         if self.cover_mode == "fixed_rate" and self.fixed_rate_mbps <= 0:
             raise ValueError("fixed_rate mode requires fixed_rate_mbps > 0")
 
@@ -70,6 +102,11 @@ class ExperimentConfig:
     max_correlation_lag_ms: int = 3000
 
     def __post_init__(self) -> None:
+        _finite_number(self.duration_s, "duration_s")
+        _finite_number(self.request_rate_per_s, "request_rate_per_s")
+        _integer(self.bin_ms, "bin_ms")
+        _integer(self.seed, "seed")
+        _integer(self.max_correlation_lag_ms, "max_correlation_lag_ms")
         if self.duration_s <= 0:
             raise ValueError("duration_s must be > 0")
         if self.bin_ms <= 0:

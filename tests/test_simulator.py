@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import math
 import unittest
 from dataclasses import replace
 
-from anonlab.model import ExperimentConfig
+from anonlab.model import ExperimentConfig, Hop, NetworkProfile
 from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
@@ -56,6 +57,38 @@ class SimulatorTests(unittest.TestCase):
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
         with self.assertRaises(ValueError):
             simulate_profile(DIRECT, config, flows=[])
+
+    def test_non_finite_model_numbers_fail_closed(self) -> None:
+        # NaN comparisons are all False, so range checks alone accepted
+        # NaN/inf: inf duration/rate makes generate_workload loop forever
+        # appending flows, and NaN hop latency was silently sampled as a
+        # plausible zero delay. argparse type=float also parses nan/inf.
+        for bad in (math.nan, math.inf, -math.inf, True, "1", 10**400):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    Hop(latency_ms=bad, jitter_ms=0, bandwidth_mbps=10)
+                with self.assertRaises(ValueError):
+                    Hop(latency_ms=0, jitter_ms=bad, bandwidth_mbps=10)
+                with self.assertRaises(ValueError):
+                    Hop(latency_ms=0, jitter_ms=0, bandwidth_mbps=bad)
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(duration_s=bad)
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(request_rate_per_s=bad)
+                with self.assertRaises(ValueError):
+                    NetworkProfile(name="x", hops=(Hop(0, 0, 10),),
+                                   cover_ratio_per_edge=bad)
+                with self.assertRaises(ValueError):
+                    NetworkProfile(name="x", hops=(Hop(0, 0, 10),),
+                                   cover_mode="fixed_rate", fixed_rate_mbps=bad)
+        for bad in (math.nan, math.inf, 100.5, True, "100"):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(bin_ms=bad)
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(max_correlation_lag_ms=bad)
+                with self.assertRaises(ValueError):
+                    ExperimentConfig(seed=bad)
 
 
 if __name__ == "__main__":
