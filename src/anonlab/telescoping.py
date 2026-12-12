@@ -360,6 +360,13 @@ class LinkReplayGuard:
             raise ValueError("link authentication replay token has an invalid length")
         if not isinstance(anonymous, bool):
             raise ValueError("anonymous must be a bool")
+        if peer_retention_seconds is not None and (
+            not isinstance(peer_retention_seconds, (int, float))
+            or isinstance(peer_retention_seconds, bool)
+            or not math.isfinite(peer_retention_seconds)
+            or not 1.0 <= peer_retention_seconds <= 86_400.0
+        ):
+            raise ValueError("peer_retention_seconds must be within 1..86400")
         if anonymous:
             if peer_identity != bytes(20):
                 raise ValueError("anonymous link hello must not carry a peer identity")
@@ -382,10 +389,7 @@ class LinkReplayGuard:
             raise ValueError("link authentication replay guard is full; fail closed")
         self._seen.add(token)
         if peer_retention_seconds is not None:
-            if not 1.0 <= peer_retention_seconds <= 86_400.0:
-                self._seen.discard(token)
-                raise ValueError("peer_retention_seconds must be within 1..86400")
-            self._peer_expiry[token] = now + peer_retention_seconds
+            self._peer_expiry[token] = now + float(peer_retention_seconds)
 
 
 def _ed25519_raw_public(key: Ed25519PublicKey) -> bytes:
@@ -518,6 +522,10 @@ class RelayNode:
     directory_verifier: Any | None = None
     directory_descriptor_json: bytes | None = field(default=None, repr=False)
     authorized_peer_ids: frozenset[bytes] | None = None
+    # Opt-in: refuse legacy mode-1 peer hellos (signed but no timestamp,
+    # replay token never expires). Default off for compatibility; peers
+    # built by this code already send mode-2.
+    require_peer_hello_mode2: bool = False
     # Opt-in, bounded relay-side timings for research benchmarks. Default off.
     collect_relay_metrics: bool = False
     bound_host: str | None = field(default=None, init=False, repr=False)
@@ -533,6 +541,8 @@ class RelayNode:
         relay_id_for(self.identity_digest)
         if not isinstance(self.collect_relay_metrics, bool):
             raise ValueError("collect_relay_metrics must be a boolean")
+        if not isinstance(self.require_peer_hello_mode2, bool):
+            raise ValueError("require_peer_hello_mode2 must be a boolean")
         if self.identity_private_key is not None:
             public_bytes = _ed25519_raw_public(self.identity_private_key.public_key())
             expected = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + public_bytes).digest()[:20]
@@ -725,6 +735,9 @@ class RelayNode:
                 raise ValueError("client link-authentication fields must be empty")
             replay_identity = bytes(20)
         elif mode in (1, 2):
+            if mode == 1 and self.require_peer_hello_mode2:
+                raise ValueError(
+                    "legacy mode-1 peer hello refused; mode-2 required by policy")
             # peer_public is wire-supplied: reject small-order/non-canonical
             # keys before verification, since cofactored Ed25519 accepts a
             # forged R=[S]B signature under them with no private key. The

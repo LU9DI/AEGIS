@@ -1380,6 +1380,15 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
         now[0] += 361.0
         guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=360.0)
 
+    def test_malformed_peer_retention_rejected_without_claiming(self):
+        from anonlab.telescoping import LinkReplayGuard
+        guard = LinkReplayGuard()
+        for bad in ("x", True, float("nan"), float("inf"), 0.5, 86_401.0):
+            with self.assertRaises(ValueError):
+                guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=bad)
+        self.assertEqual(len(guard), 0)
+        guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60.0)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -1421,3 +1430,34 @@ class PeerHelloMode2WiringTest(unittest.IsolatedAsyncioTestCase):
         hello = captured["hello"]
         self.assertTrue(hello.startswith(LINK_HELLO))
         self.assertEqual(hello[len(LINK_HELLO)], 2)
+
+
+class RequirePeerHelloMode2Test(unittest.IsolatedAsyncioTestCase):
+    async def test_mode1_refused_mode2_accepted_when_required(self) -> None:
+        import time as _time
+        target_identity = Ed25519PrivateKey.generate()
+        target_public = target_identity.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + target_public).digest()[:20]
+        target = RelayNode(digest, X25519PrivateKey.generate(),
+                           identity_private_key=target_identity,
+                           require_peer_hello_mode2=True)
+        target.port = 9
+        descriptor = target.descriptor
+        peer = Ed25519PrivateKey.generate()
+
+        class FakeWriter:
+            def __init__(self): self.data = b""
+            def write(self, chunk): self.data += chunk
+            async def drain(self): pass
+
+        mode1 = _link_hello(descriptor, initiator_identity_private_key=peer,
+                            nonce=b"M" * 32)
+        with self.assertRaisesRegex(ValueError, "mode-2 required"):
+            await target._answer_link_hello(mode1, FakeWriter())
+        mode2 = _link_hello(descriptor, initiator_identity_private_key=peer,
+                            nonce=b"N" * 32, issued_at=int(_time.time()))
+        writer = FakeWriter()
+        await target._answer_link_hello(mode2, writer)
+        self.assertTrue(writer.data)
