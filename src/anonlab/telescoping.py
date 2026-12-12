@@ -58,6 +58,11 @@ LINK_MAX_AUTHENTICATIONS = 100_000
 # A timestamp/challenge in the hello is the protocol change that would
 # let peer tokens expire too (decision pending, docs/TRANSPORT_AUTH_V0.10.0.md).
 LINK_ANONYMOUS_RETENTION_SECONDS = 3600.0
+# Mode-2 peer hellos carry a signed issued-at (epoch seconds): the server
+# rejects stale/future hellos, so their replay tokens may expire after
+# the freshness window instead of living for the process lifetime.
+LINK_PEER_HELLO_MAX_AGE_SECONDS = 300
+LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS = 60
 LINK_DESCRIPTOR_MAX_BYTES = 16_384
 REQUEST_AAD_PREFIX = b"MALEBOLGE/telescope/request/v1/"
 RESPONSE_AAD_PREFIX = b"MALEBOLGE/telescope/response/v1/"
@@ -327,6 +332,7 @@ class LinkReplayGuard:
         self._anonymous_retention_seconds = float(anonymous_retention_seconds)
         self._clock = clock
         self._seen: set[tuple[bytes, bytes]] = set()
+        self._peer_expiry: dict[tuple[bytes, bytes], float] = {}
         # nonce -> monotonic expiry, insertion-ordered for amortized pruning
         self._anonymous_seen: OrderedDict[bytes, float] = OrderedDict()
 
@@ -347,7 +353,8 @@ class LinkReplayGuard:
                 return
             del self._anonymous_seen[nonce]
 
-    def claim(self, peer_identity: bytes, nonce: bytes, *, anonymous: bool = False) -> None:
+    def claim(self, peer_identity: bytes, nonce: bytes, *, anonymous: bool = False,
+              peer_retention_seconds: float | None = None) -> None:
         if not isinstance(peer_identity, bytes) or len(peer_identity) != 20 \
                 or not isinstance(nonce, bytes) or len(nonce) != LINK_NONCE_BYTES:
             raise ValueError("link authentication replay token has an invalid length")
@@ -364,12 +371,21 @@ class LinkReplayGuard:
                 raise ValueError("link authentication replay guard is full; fail closed")
             self._anonymous_seen[nonce] = now + self._anonymous_retention_seconds
             return
+        now = float(self._clock())
+        for tok, exp in list(self._peer_expiry.items()):
+            if exp <= now:
+                self._seen.discard(tok); del self._peer_expiry[tok]
         token = (peer_identity, nonce)
         if token in self._seen:
             raise ValueError("replayed link-authentication nonce")
         if len(self._seen) >= self._max_authentications:
             raise ValueError("link authentication replay guard is full; fail closed")
         self._seen.add(token)
+        if peer_retention_seconds is not None:
+            if not 1.0 <= peer_retention_seconds <= 86_400.0:
+                self._seen.discard(token)
+                raise ValueError("peer_retention_seconds must be within 1..86400")
+            self._peer_expiry[token] = now + peer_retention_seconds
 
 
 def _ed25519_raw_public(key: Ed25519PublicKey) -> bytes:
@@ -382,6 +398,7 @@ def _link_hello(
     initiator_identity_private_key: Ed25519PrivateKey | None = None,
     initiator_directory_descriptor: bytes | None = None,
     nonce: bytes | None = None,
+    issued_at: int | None = None,
 ) -> bytes:
     """Build a target-bound hello, optionally carrying a signed peer descriptor.
 
@@ -400,7 +417,12 @@ def _link_hello(
             raise ValueError("initiator directory descriptor must be encoded bytes")
         if not 1 <= len(initiator_directory_descriptor) <= LINK_DESCRIPTOR_MAX_BYTES:
             raise ValueError("initiator directory descriptor exceeds its size limit")
+    if issued_at is not None and (not isinstance(issued_at, int) or isinstance(issued_at, bool)
+                                  or not 0 <= issued_at < 2**64):
+        raise ValueError("issued_at must be epoch seconds in [0, 2**64)")
     if initiator_identity_private_key is None:
+        if issued_at is not None:
+            raise ValueError("anonymous client hello cannot carry issued_at")
         if initiator_directory_descriptor is not None:
             raise ValueError("anonymous client hello cannot include a relay descriptor")
         mode = 0
@@ -413,13 +435,14 @@ def _link_hello(
         )
         signature = bytes(LINK_SIGNATURE_BYTES)
     else:
-        mode = 1
+        mode = 2 if issued_at is not None else 1
         initiator_public = _ed25519_raw_public(initiator_identity_private_key.public_key())
         initiator_id = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + initiator_public).digest()[:20]
         descriptor = initiator_directory_descriptor or b""
         unsigned = (
             LINK_HELLO + bytes([mode]) + target.identity_digest + initiator_id
             + initiator_public + nonce_value + _LEN16.pack(len(descriptor)) + descriptor
+            + (struct.pack("!Q", issued_at) if issued_at is not None else b"")
         )
         signature = initiator_identity_private_key.sign(LINK_CLIENT_DOMAIN + unsigned)
     return unsigned + signature
@@ -683,7 +706,7 @@ class RelayNode:
         nonce = hello[74:74 + LINK_NONCE_BYTES]
         descriptor_length = _LEN16.unpack_from(hello, 106)[0]
         descriptor_start = 108
-        signature_start = descriptor_start + descriptor_length
+        signature_start = descriptor_start + descriptor_length + (8 if mode == 2 else 0)
         if descriptor_length > LINK_DESCRIPTOR_MAX_BYTES or signature_start + LINK_SIGNATURE_BYTES != len(hello):
             raise ValueError("link-authentication descriptor length is invalid")
         descriptor_bytes = hello[descriptor_start:signature_start]
@@ -697,7 +720,7 @@ class RelayNode:
             ):
                 raise ValueError("client link-authentication fields must be empty")
             replay_identity = bytes(20)
-        elif mode == 1:
+        elif mode in (1, 2):
             # peer_public is wire-supplied: reject small-order/non-canonical
             # keys before verification, since cofactored Ed25519 accepts a
             # forged R=[S]B signature under them with no private key. The
@@ -733,9 +756,18 @@ class RelayNode:
             elif descriptor_bytes:
                 raise ValueError("cannot authorize directory descriptor without a trusted DirectoryVerifier")
             replay_identity = peer_id
+            if mode == 2:
+                issued_at = struct.unpack_from("!Q", hello, descriptor_start + descriptor_length)[0]
+                age = time.time() - issued_at
+                if age > LINK_PEER_HELLO_MAX_AGE_SECONDS or age < -LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS:
+                    raise ValueError("peer link-authentication hello is stale or future-dated")
         else:
             raise ValueError("unsupported link-authentication mode")
-        self.link_replay_guard.claim(replay_identity, nonce, anonymous=(mode == 0))
+        self.link_replay_guard.claim(
+            replay_identity, nonce, anonymous=(mode == 0),
+            peer_retention_seconds=(
+                LINK_PEER_HELLO_MAX_AGE_SECONDS + LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS
+                if mode == 2 else None))
         transcript = LINK_SERVER_DOMAIN + hello + self.identity_digest
         signature = self.identity_private_key.sign(transcript)
         writer.write(frame(LINK_AUTH + signature))

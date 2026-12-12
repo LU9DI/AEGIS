@@ -1369,6 +1369,16 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard.claim(bytes(20), b"short", anonymous=True)
 
+    def test_timestamped_peer_tokens_expire_after_retention(self):
+        from anonlab.telescoping import LinkReplayGuard
+        now = [1000.0]
+        guard = LinkReplayGuard(max_authentications=1, clock=lambda: now[0])
+        guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=360.0)
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=360.0)
+        now[0] += 361.0
+        guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=360.0)
+
 
 if __name__ == "__main__":
     unittest.main()
