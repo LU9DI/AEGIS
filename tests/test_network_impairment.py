@@ -305,5 +305,44 @@ class NetworkImpairmentBenchmarkTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+
+class ImpairmentHardeningTests(unittest.IsolatedAsyncioTestCase):
+    def test_latency_and_jitter_are_capped(self) -> None:
+        for kwargs in ({"latency_ms": 60_001}, {"jitter_ms": 1e308}, {"latency_ms": float("inf")}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                LinkImpairmentProfile("bad", **kwargs)
+
+    async def test_proxy_drops_idle_connections(self) -> None:
+        from anonlab import network_impairment
+
+        async def echo(reader, writer):
+            try:
+                while data := await reader.read(4096):
+                    writer.write(data)
+                    await writer.drain()
+            except (ConnectionError, OSError):
+                pass
+            finally:
+                writer.close()
+
+        upstream = await asyncio.start_server(echo, "127.0.0.1", 0)
+        upstream_port = upstream.sockets[0].getsockname()[1]
+        original = network_impairment.IDLE_TIMEOUT_S
+        network_impairment.IDLE_TIMEOUT_S = 0.2
+        try:
+            async with TcpImpairmentProxy(
+                "127.0.0.1", upstream_port, DEFAULT_PROFILES["loopback"]
+            ) as proxy:
+                reader, writer = await asyncio.open_connection("127.0.0.1", proxy.listen_port)
+                writer.write(b"ping")
+                await writer.drain()
+                self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 2), b"ping")
+                self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+                writer.close()
+        finally:
+            network_impairment.IDLE_TIMEOUT_S = original
+            upstream.close()
+            await upstream.wait_closed()
+
 if __name__ == "__main__":
     unittest.main()
