@@ -93,6 +93,19 @@ class NetworkProfile:
         return sum(hop.latency_ms for hop in self.hops)
 
 
+# Fail-closed work bounds: finite-but-huge duration/rate/bin values from
+# the CLI would otherwise make the workload generator and the binned
+# correlation series allocate/loop without bound. Caps are generous
+# relative to the defaults (180 s, 1.4 req/s, 100 ms bins, 3 s lag).
+MAX_DURATION_S = 86_400.0
+MAX_REQUEST_RATE_PER_S = 1_000.0
+MAX_EXPECTED_FLOWS = 1_000_000
+MAX_BIN_MS = 86_400_000
+MAX_OBSERVATION_BINS = 2_000_000
+MAX_CORRELATION_LAG_MS = 3_600_000
+MAX_CORRELATION_LAG_BINS = 100_000
+
+
 @dataclass(frozen=True, slots=True)
 class ExperimentConfig:
     duration_s: float = 180.0
@@ -115,6 +128,23 @@ class ExperimentConfig:
             raise ValueError("request_rate_per_s must be > 0")
         if self.max_correlation_lag_ms < 0:
             raise ValueError("max_correlation_lag_ms must be >= 0")
+        if self.duration_s > MAX_DURATION_S:
+            raise ValueError(f"duration_s must be <= {MAX_DURATION_S:g}")
+        if self.request_rate_per_s > MAX_REQUEST_RATE_PER_S:
+            raise ValueError(
+                f"request_rate_per_s must be <= {MAX_REQUEST_RATE_PER_S:g}")
+        if float(self.duration_s) * float(self.request_rate_per_s) > MAX_EXPECTED_FLOWS:
+            raise ValueError("expected workload exceeds the configured flow limit")
+        if self.bin_ms > MAX_BIN_MS:
+            raise ValueError(f"bin_ms must be <= {MAX_BIN_MS}")
+        # simulate_profile allocates ceil((duration_ms + 10 s) / bin_ms) bins.
+        if (float(self.duration_s) * 1000.0 + 10_000.0) / self.bin_ms > MAX_OBSERVATION_BINS:
+            raise ValueError("observation series exceeds the configured bin limit")
+        if self.max_correlation_lag_ms > MAX_CORRELATION_LAG_MS:
+            raise ValueError(
+                f"max_correlation_lag_ms must be <= {MAX_CORRELATION_LAG_MS}")
+        if self.max_correlation_lag_ms // self.bin_ms > MAX_CORRELATION_LAG_BINS:
+            raise ValueError("correlation lag exceeds the configured bin limit")
 
 
 @dataclass(frozen=True, slots=True)
