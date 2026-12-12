@@ -7,7 +7,7 @@ from pathlib import Path
 import random
 
 from . import __version__
-from .pir_two_server import PirReferenceServer, retrieve_two_server_pir
+from .pir_two_server import MAX_DATABASE_BYTES, PirReferenceServer, retrieve_two_server_pir
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,14 +20,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> None:
-    args = build_parser().parse_args()
+def main(argv=None) -> None:
+    args = build_parser().parse_args(argv)
     if not 1 <= args.items <= 4096:
         raise SystemExit("--items must be within 1..4096")
     if not 1 <= args.record_bytes <= 1_048_576:
         raise SystemExit("--record-bytes must be within 1..1048576")
     if not 0 <= args.index < args.items:
         raise SystemExit("--index must be within the item range")
+    if args.items * args.record_bytes > MAX_DATABASE_BYTES:
+        # Checked before allocating: 4096 x 1 MiB would build 4 GiB of
+        # records only for the server constructor to reject >64 MiB.
+        raise SystemExit(f"--items * --record-bytes must be <= {MAX_DATABASE_BYTES}")
     records = tuple(
         hashlib.shake_256(f"AEGIS PIR demo record {index}".encode("ascii")).digest(args.record_bytes)
         for index in range(args.items)
