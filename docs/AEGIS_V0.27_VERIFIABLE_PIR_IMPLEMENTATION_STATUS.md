@@ -13,3 +13,42 @@ The original v0.26.0 behavior and package version remain unchanged. Do not adver
 ## Required next research step
 
 Evaluate a zero-knowledge proof system or a suitable verifiable linear-query protocol that proves the PIR response is consistent with a committed snapshot and the hidden query, without revealing the query index. Specify trusted root distribution, snapshot freshness/rollback resistance, setup assumptions, soundness, privacy leakage, proof sizes, and prover/verifier cost before integrating it into RPC.
+
+## Preparation added 2026-12-12 (still no proof system)
+
+`anonlab.pir_commitment` now also fixes the exact public statement a
+future backend must prove, without selecting or implementing one:
+
+- `PirAnswerStatement` / `build_answer_statement`: canonical,
+  domain-separated, fixed-layout encoding binding Merkle root, signed
+  manifest sequence (epoch), record count, record width, query-mask
+  digest, answer digest and a per-request nonce, with strict shape
+  validation (canonical mask padding bits, resource bounds, no coerced
+  types) and a characterization test vector. Mask and answer enter only
+  as digests, so a proof transcript copies no new query material.
+- `check_answer_relation_reference`: executable specification of the
+  relation (root recomputation + masked XOR) with the design section 7
+  tamper matrix as tests. It needs the full database; it is a test-vector
+  oracle for candidate backends and must never be wired in as a client
+  verifier, which would defeat PIR.
+- `AnswerProofBackend`: the prove/verify interface a reviewed backend
+  must implement (explicit proof-size bounds, raise on malformed proof).
+  The only implementation raises `ProofBackendUnavailable`. There is no
+  mock backend that accepts, by design (design section 6).
+
+Known gaps this preparation exposes, all open protocol decisions:
+
+1. The signed snapshot manifest (`anonlab.pir_manifest`) binds record
+   count and Merkle root but **not record width**; the statement binds
+   width separately. Adding width to the manifest is a schema-version
+   decision, not done here.
+2. No construction is selected: succinct proof (STARK/SNARK), verifiable
+   linear-query commitment, or validation-query privacy-with-abort
+   (see `experiments/RESEARCH-NOTE-PRIVACY-WITH-ABORT-2026-12-11.md`)
+   differ in setup assumptions, prover cost at PIR database sizes, and
+   abort leakage. Benchmarking a candidate against the statement/relation
+   above is the next step; claiming "verifiable PIR" before that remains
+   prohibited by the design release gate (section 9).
+3. The RPC wire format carries no statement or proof field; adding one is
+   a protocol-version decision. Remote PIR stays disabled and loopback
+   answers stay unverified until a real backend passes the gate.

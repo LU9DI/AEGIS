@@ -44,3 +44,18 @@ Legacy low-level descriptor APIs remain usable by controlled tests. If a manuall
 ## Gate to next milestone
 
 Before a distributed testbed: add authority-certified peer-descriptor verification at relays, key/descriptor rotation and revocation propagation, anti-rollback/freshness witness integration, rate limits that account for replay-guard state, and independent protocol review. Only after those gates should the team test across separately administered hosts.
+
+## Update 2026-12-12 — replay-guard quotas
+
+The process-local `LinkReplayGuard` previously shared one 100,000-token
+quota between anonymous mode-0 hellos and signed mode-1 relay-peer
+hellos, with no expiry: a flood of free-to-mint mode-0 hellos could
+permanently lock out authenticated peers until restart. The guard now
+keeps separate bounded quotas per class. Anonymous tokens expire after a
+retention window (default 1 hour) — safe because mode-0 is unsigned and a
+fresh hello is always mintable, so replaying a captured one after expiry
+gains nothing. Peer tokens never expire in-process: signed hellos carry
+no timestamp or server challenge, so expiring them would reopen peer
+impersonation by replay. Adding a timestamp/challenge to the hello (and
+durable replay state across restarts) remains an open protocol decision;
+transport confidentiality and WAN deployment are still not provided.

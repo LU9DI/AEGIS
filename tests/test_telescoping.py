@@ -1307,5 +1307,68 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.client.hops), 1)
 
 
+class LinkReplayGuardQuotaTests(unittest.TestCase):
+    """Mode-0 flood must not lock out relay peers (and vice versa)."""
+
+    def test_anonymous_exhaustion_does_not_block_peer_hellos(self):
+        from anonlab.telescoping import LinkReplayGuard
+
+        now = [1000.0]
+        guard = LinkReplayGuard(
+            max_authentications=2, max_anonymous_authentications=2,
+            anonymous_retention_seconds=60.0, clock=lambda: now[0],
+        )
+        guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        guard.claim(bytes(20), b"b" * 32, anonymous=True)
+        with self.assertRaisesRegex(ValueError, "full"):
+            guard.claim(bytes(20), b"c" * 32, anonymous=True)
+        # Authenticated peer quota is untouched by the anonymous flood.
+        guard.claim(b"p" * 20, b"a" * 32)
+        guard.claim(b"q" * 20, b"a" * 32)
+        with self.assertRaisesRegex(ValueError, "full"):
+            guard.claim(b"r" * 20, b"a" * 32)
+        self.assertEqual(guard.stats(), {"peer_tokens": 2, "anonymous_tokens": 2})
+        self.assertEqual(len(guard), 4)
+
+    def test_anonymous_tokens_expire_but_peer_tokens_never_do(self):
+        from anonlab.telescoping import LinkReplayGuard
+
+        now = [1000.0]
+        guard = LinkReplayGuard(
+            max_authentications=1, max_anonymous_authentications=1,
+            anonymous_retention_seconds=60.0, clock=lambda: now[0],
+        )
+        guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        guard.claim(b"p" * 20, b"a" * 32)
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        now[0] += 61.0
+        # Expired anonymous nonce may be claimed again (mode-0 is unsigned;
+        # a fresh hello is always mintable). Peer replay stays rejected
+        # forever in-process: signed hellos carry no timestamp.
+        guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"p" * 20, b"a" * 32)
+
+    def test_guard_rejects_unbounded_or_malformed_configuration(self):
+        from anonlab.telescoping import LINK_MAX_AUTHENTICATIONS, LinkReplayGuard
+
+        for kwargs in (
+            {"max_authentications": 0},
+            {"max_authentications": LINK_MAX_AUTHENTICATIONS + 1},
+            {"max_anonymous_authentications": True},
+            {"anonymous_retention_seconds": float("nan")},
+            {"anonymous_retention_seconds": 0.5},
+            {"clock": None},
+        ):
+            with self.assertRaises(ValueError):
+                LinkReplayGuard(**kwargs)
+        guard = LinkReplayGuard()
+        with self.assertRaises(ValueError):
+            guard.claim(b"p" * 20, b"a" * 32, anonymous=True)
+        with self.assertRaises(ValueError):
+            guard.claim(bytes(20), b"short", anonymous=True)
+
+
 if __name__ == "__main__":
     unittest.main()
