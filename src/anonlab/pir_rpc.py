@@ -444,7 +444,12 @@ class AuthenticatedPirRpcServer:
         if self._wall_clock_high_water is None or wall_now > self._wall_clock_high_water:
             self._wall_clock_high_water = wall_now
         now = self._wall_clock_high_water
-        if abs(now - issued_at) > MAX_CLOCK_SKEW_SECONDS:
+        # Compare, never subtract: issued_at is peer-supplied JSON and the
+        # frame limit admits integers with thousands of digits, for which
+        # float - int raises OverflowError -- escaping the handler's
+        # fail-closed protocol-error path. int/float comparison handles
+        # arbitrary magnitudes and rejects them as out-of-window.
+        if issued_at < now - MAX_CLOCK_SKEW_SECONDS or issued_at > now + MAX_CLOCK_SKEW_SECONDS:
             raise PirRpcProtocolError("request timestamp is outside accepted window")
         # A nonce must be remembered until its issued_at leaves the acceptance
         # window (issued_at + skew), which can be up to 2*skew after insertion

@@ -81,3 +81,15 @@ def test_proof_and_verify_reject_out_of_bounds_claims():
     proof = snapshot.proof(0)
     assert not verify_inclusion(snapshot.root, replace(proof, record=b"x" * (1024 * 1024 + 1)))
     assert not verify_inclusion(snapshot.root, replace(proof, record_count=65_537))
+
+
+def test_huge_record_count_proof_is_rejected_without_iterative_halving():
+    # record_count is untrusted proof metadata: a compact huge integer
+    # (1 << 120_000) must fail closed immediately (bounded record_count),
+    # never burn CPU in depth computation before rejection.
+    import time
+
+    proof = InclusionProof(0, 1 << 120_000, b"x", ())
+    started = time.perf_counter()
+    assert not verify_inclusion(bytes(32), proof)
+    assert time.perf_counter() - started < 1.0

@@ -514,6 +514,18 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PirRpcProtocolError):
                 _verify_envelope(raw, key, _REQUEST_DOMAIN)
 
+    def test_huge_integer_issued_at_fails_closed_not_overflow_error(self):
+        # issued_at is peer-supplied JSON: the frame limit admits integers
+        # with thousands of digits. Subtracting one from the float wall
+        # clock raises OverflowError, which the connection handler does
+        # not convert to a protocol error. An out-of-window timestamp
+        # must fail closed as PirRpcProtocolError and burn no nonce.
+        server = self._server()
+        for issued_at in (10**400, -(10**400)):
+            with self.assertRaisesRegex(PirRpcProtocolError, "timestamp"):
+                server._accept_nonce(secrets.token_bytes(32), issued_at)
+        self.assertEqual(server._seen_nonces, {})
+
     def test_future_dated_nonce_stays_replay_protected_until_issued_window_ends(self):
         from unittest import mock
         import anonlab.pir_rpc as rpc
