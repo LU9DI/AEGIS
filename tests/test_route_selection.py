@@ -349,3 +349,21 @@ class RouteSelectionCliInputTests(unittest.TestCase):
 
     def test_oversized_topology_json_rejected_before_parsing(self):
         self._run_cli(b" " * ((1 << 20) + 1) + b"{}")
+
+
+class RoutePolicyBoundsTests(unittest.TestCase):
+    def test_policy_parameters_are_capped(self):
+        bad = (
+            {"pinned_guard_id": 123},
+            {"pinned_guard_id": "g", "unknown_link_penalty_ms": 1e308},
+            {"pinned_guard_id": "g", "geometry_multiplier": 101},
+            {"pinned_guard_id": "g", "min_bandwidth_mbps": 1e308},
+            {"pinned_guard_id": "g", "max_same_asn": 65},
+            {"pinned_guard_id": "g", "max_score_ms": 1e308},
+            {"pinned_guard_id": "g", "rtt_floor_penalty_factor": 101},
+            {"pinned_guard_id": "g", "rtt_floor_tolerance_ms": 60_001},
+        )
+        for kwargs in bad:
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                RoutePolicy(**kwargs)
+        self.assertEqual(RoutePolicy(pinned_guard_id="g").max_same_asn, 1)
