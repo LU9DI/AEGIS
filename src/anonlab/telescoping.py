@@ -38,6 +38,7 @@ from .ntor_experiment import (
     client_start,
     relay_respond,
 )
+from .directory import _validate_ed25519_public_key
 from .onion_protocol import MAX_FRAME_BYTES, frame, open_sealed, seal
 
 BOOTSTRAP_CREATE = b"C"
@@ -103,6 +104,17 @@ MAX_SCHEDULED_WRITE_COMMANDS = 512
 MAX_SCHEDULED_WRITE_BYTES = 8 * 1024 * 1024
 MAX_SCHEDULER_DRAIN_COMMANDS = 32
 MAX_SCHEDULER_TRACE_ITEMS = 8192
+
+
+def _is_finite_number(value: object) -> bool:
+    """Finite as a float; huge ints overflow float conversion (OverflowError
+    from math.isfinite) and must fail closed as invalid, not crash."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def relay_id_for(identity_digest: bytes) -> str:
@@ -212,13 +224,30 @@ class RelayDescriptor:
         # check while computing the same DH secret.
         _validate_public_key(self.onion_public_key, "relay onion public key")
         if self.identity_public_key is not None:
-            if not isinstance(self.identity_public_key, bytes) or len(self.identity_public_key) != 32:
-                raise ValueError("relay identity public key must contain exactly 32 bytes")
+            # Small-order/non-canonical identity keys must never be pinned:
+            # cofactored Ed25519 accepts R=[S]B for arbitrary S when [k]A
+            # vanishes, so anyone could forge this relay's LINK_AUTH server
+            # signature (no private key) and impersonate its relay_id.
+            # Validating at construction covers every verify site that
+            # trusts the descriptor, including wire-supplied EXTEND targets.
+            _validate_ed25519_public_key(
+                self.identity_public_key, "relay identity public key"
+            )
             expected = hashlib.sha256(
                 b"MALEBOLGE/relay-identity/v1\x00" + self.identity_public_key
             ).digest()[:20]
             if not hmac.compare_digest(expected, self.identity_digest):
                 raise ValueError("relay identity digest does not match identity public key")
+            if hmac.compare_digest(self.identity_public_key, self.onion_public_key):
+                # Same key-role separation the directory enforces
+                # (PR #67), for direct telescoping callers and for
+                # extension targets decoded from the wire: one keypair
+                # must not serve as both Ed25519 identity (signing)
+                # and X25519 onion key (key agreement).
+                raise ValueError(
+                    "onion public key must differ from identity public key "
+                    "(cross-protocol key reuse)"
+                )
         if self.signed_descriptor_json is not None:
             if not isinstance(self.signed_descriptor_json, bytes):
                 raise ValueError("signed directory descriptor must be encoded bytes")
@@ -589,6 +618,12 @@ class RelayNode:
                 raise ValueError("client link-authentication fields must be empty")
             replay_identity = bytes(20)
         elif mode == 1:
+            # peer_public is wire-supplied: reject small-order/non-canonical
+            # keys before verification, since cofactored Ed25519 accepts a
+            # forged R=[S]B signature under them with no private key. The
+            # directory check below runs only when a verifier is configured
+            # and cannot be the sole guard for this identity.
+            _validate_ed25519_public_key(peer_public, "initiating relay identity public key")
             expected_peer_id = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + peer_public).digest()[:20]
             if not hmac.compare_digest(expected_peer_id, peer_id):
                 raise ValueError("initiating relay identity does not match its public key")
@@ -1850,10 +1885,7 @@ class TelescopingClient:
             ("idle_timeout_seconds", idle_timeout_seconds),
             ("max_lifetime_seconds", max_lifetime_seconds),
         ):
-            if (
-                not isinstance(value, (int, float)) or isinstance(value, bool)
-                or not math.isfinite(value) or value <= 0
-            ):
+            if not _is_finite_number(value) or value <= 0:
                 raise ValueError(f"{name} must be a finite positive number")
         if not isinstance(max_active_streams, int) or isinstance(max_active_streams, bool) or not 1 <= max_active_streams <= 4096:
             raise ValueError("max_active_streams must be within 1..4096")
@@ -1864,9 +1896,7 @@ class TelescopingClient:
         ):
             raise ValueError(f"window_update_batch_bytes must be within 1..{MAX_STREAM_WINDOW_BYTES}")
         if (
-            not isinstance(window_update_max_delay_seconds, (int, float))
-            or isinstance(window_update_max_delay_seconds, bool)
-            or not math.isfinite(window_update_max_delay_seconds)
+            not _is_finite_number(window_update_max_delay_seconds)
             or not 0 < window_update_max_delay_seconds <= 1.0
         ):
             raise ValueError("window_update_max_delay_seconds must be finite and within (0, 1.0]")
@@ -2138,6 +2168,20 @@ class TelescopingClient:
             # duplicate endpoint is the same relay under another identity.
             if any(hop.descriptor.onion_public_key == target.onion_public_key for hop in self.hops):
                 raise ValueError("relay onion key already exists in this circuit")
+            # Cross-role reuse across hops ties two hops to one key
+            # holder even with distinct digests, endpoints and onion
+            # keys: target onion == an existing hop's identity, or
+            # target identity == an existing hop's onion key.
+            if any(
+                (hop.descriptor.identity_public_key is not None
+                 and hop.descriptor.identity_public_key == target.onion_public_key)
+                or (target.identity_public_key is not None
+                    and target.identity_public_key == hop.descriptor.onion_public_key)
+                for hop in self.hops
+            ):
+                raise ValueError(
+                    "relay identity/onion key reuse across circuit hops"
+                )
             if any(
                 (hop.descriptor.host, hop.descriptor.port) == (target.host, target.port)
                 for hop in self.hops

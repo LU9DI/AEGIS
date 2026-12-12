@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import unittest
 
@@ -30,6 +31,7 @@ try:
         MAX_COMMANDS_PER_CIRCUIT,
         MAX_FRAME_BYTES,
         LINK_AUTH,
+        LINK_HELLO,
         LINK_SERVER_DOMAIN,
         _link_hello,
     )
@@ -81,6 +83,70 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
                 "127.0.0.1", 12345, os.urandom(20),
                 raw_public(X25519PrivateKey.generate()), public,
             )
+
+    async def test_descriptor_rejects_small_order_identity_public_key(self) -> None:
+        # Cofactored Ed25519 verification accepts R=[S]B for arbitrary S
+        # under a small-order key ([k]A vanishes), so a descriptor pinning
+        # one would let anyone forge the relay's LINK_AUTH server signature
+        # with no private key and impersonate that relay_id.
+        small_order_keys = [
+            bytes([1]) + bytes(31),          # identity point
+            bytes(32),                       # y = 0
+            bytes([0xEC]) + bytes([0xFF]) * 30 + bytes([0x7F]),  # y = -1
+        ]
+        for public in small_order_keys:
+            digest = hashlib.sha256(
+                b"MALEBOLGE/relay-identity/v1\x00" + public
+            ).digest()[:20]
+            with self.assertRaisesRegex(ValueError, "small-order"):
+                RelayDescriptor(
+                    "127.0.0.1", 12345, digest,
+                    raw_public(X25519PrivateKey.generate()), public,
+                )
+
+    async def test_relay_rejects_forged_small_order_initiating_identity(self) -> None:
+        # Same forgery on the mode-1 peer hello: peer_public comes from the
+        # wire, so it must be validated before signature verification, not
+        # only when a directory verifier later checks the certificate.
+        target_identity = Ed25519PrivateKey.generate()
+        target_public = target_identity.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        target_digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + target_public
+        ).digest()[:20]
+        target = RelayNode(
+            target_digest, X25519PrivateKey.generate(),
+            identity_private_key=target_identity,
+        )
+        server = await serve_node(target)
+        small_order = bytes([1]) + bytes(31)  # identity point
+        peer_digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + small_order
+        ).digest()[:20]
+        base_point = bytes.fromhex(
+            "5866666666666666666666666666666666666666666666666666666666666666"
+        )
+        forged_signature = base_point + (1).to_bytes(32, "little")
+        hello = (
+            LINK_HELLO + bytes([1]) + target_digest + peer_digest
+            + small_order + b"F" * 32 + (0).to_bytes(2, "big")
+            + forged_signature
+        )
+        try:
+            reader, writer = await asyncio.open_connection(
+                target.descriptor.host, target.descriptor.port
+            )
+            writer.write(frame(hello))
+            await writer.drain()
+            with self.assertRaises(asyncio.IncompleteReadError):
+                await asyncio.wait_for(read_frame(reader), timeout=1)
+            writer.close()
+            await writer.wait_closed()
+            self.assertEqual(len(target.link_replay_guard._seen), 0)
+        finally:
+            server.close()
+            await server.wait_closed()
 
     async def test_guard_rejects_server_signature_from_wrong_identity(self) -> None:
         expected_identity = Ed25519PrivateKey.generate()
@@ -532,6 +598,8 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
             {"max_lifetime_seconds": -1},
             {"idle_timeout_seconds": float("inf")},
             {"max_lifetime_seconds": float("nan")},
+            {"idle_timeout_seconds": 10**400},
+            {"window_update_max_delay_seconds": 10**400},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 TelescopingClient(**kwargs)
@@ -1167,6 +1235,75 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaisesRegex(ValueError, "endpoint already exists"):
             await self.client.extend(duplicate_endpoint)
+        self.assertEqual(len(self.client.hops), 1)
+
+    async def test_identity_key_must_not_double_as_onion_key(self) -> None:
+        # Key-role separation (directory PR #67) also binds direct
+        # telescoping callers: a descriptor whose identity key is its
+        # onion key, and cross-hop identity/onion reuse, tie two roles
+        # (or hops) to one key holder despite distinct digests/endpoints.
+        import hashlib
+
+        def digest_of(public: bytes) -> bytes:
+            return hashlib.sha256(
+                b"MALEBOLGE/relay-identity/v1\x00" + public
+            ).digest()[:20]
+
+        # Pick an identity key whose bytes are also a canonical,
+        # non-low-order X25519 encoding, so only role separation can
+        # refuse the reuse below.
+        while True:
+            identity = Ed25519PrivateKey.generate()
+            identity_public = identity.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+            try:
+                RelayDescriptor(
+                    "127.0.0.1", 9001, os.urandom(20), identity_public
+                )
+            except ValueError:
+                continue
+            break
+        with self.assertRaisesRegex(ValueError, "must differ from identity"):
+            RelayDescriptor(
+                "127.0.0.1", 9001, digest_of(identity_public),
+                identity_public, identity_public,
+            )
+        # Guard onion key bytes must also be a canonical Ed25519
+        # encoding, so reusing them as a target identity reaches the
+        # cross-hop reuse check instead of identity validation.
+        while True:
+            guard_onion = X25519PrivateKey.generate()
+            try:
+                RelayDescriptor(
+                    "127.0.0.1", 9001, digest_of(raw_public(guard_onion)),
+                    identity_public, raw_public(guard_onion),
+                )
+            except ValueError:
+                continue
+            break
+        guard_node = RelayNode(
+            digest_of(identity_public), guard_onion,
+            identity_private_key=identity,
+        )
+        server = await serve_node(guard_node)
+        self.servers.append(server)
+        guard = guard_node.descriptor
+        await self.client.connect_guard(guard)
+        other_port = guard.port + 1000 if guard.port < 64000 else guard.port - 1000
+        # Target onion key == guard identity key.
+        onion_is_guard_identity = RelayDescriptor(
+            "127.0.0.1", other_port, os.urandom(20), identity_public
+        )
+        with self.assertRaisesRegex(ValueError, "identity/onion key reuse"):
+            await self.client.extend(onion_is_guard_identity)
+        # Target identity key == guard onion key.
+        identity_is_guard_onion = RelayDescriptor(
+            "127.0.0.1", other_port, digest_of(guard.onion_public_key),
+            raw_public(X25519PrivateKey.generate()), guard.onion_public_key,
+        )
+        with self.assertRaisesRegex(ValueError, "identity/onion key reuse"):
+            await self.client.extend(identity_is_guard_onion)
         self.assertEqual(len(self.client.hops), 1)
 
 
