@@ -601,3 +601,50 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
         # Same nonce value with a new timestamp after wall expiry and the
         # monotonic retention deadline: the cache entry must not ban it forever.
         self._accept_at(server, nonce, 1_200, wall=1_200.0, monotonic=200.0)
+
+    def test_durable_replay_survives_restart_and_overlap(self):
+        # Issue #30: a captured request replayed after restart (or to an
+        # overlapping second process sharing the state file) must fail.
+        import os, tempfile
+        from pathlib import Path
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        key = secrets.token_bytes(32)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            def make():
+                return AuthenticatedPirRpcServer(
+                    records, server_id="replica-a", shared_key=key,
+                    replay_cache_capacity=14, max_requests_per_second=0.1,
+                    request_burst=1, replay_state_path=state)
+            first, overlapping = make(), make()
+            nonce = secrets.token_bytes(32)
+            self._accept_at(first, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+            with self.assertRaisesRegex(PirRpcProtocolError, "replay detected"):
+                self._accept_at(overlapping, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+            restarted = make()
+            with self.assertRaisesRegex(PirRpcProtocolError, "replay detected"):
+                self._accept_at(restarted, nonce, 1_000, wall=1_000.0, monotonic=0.0)
+            self.assertEqual(os.stat(state).st_mode & 0o777, 0o600)
+            # After the acceptance window the same nonce value is reusable.
+            self._accept_at(restarted, nonce, 1_200, wall=1_200.0, monotonic=200.0)
+
+    def test_durable_replay_corrupt_or_symlinked_state_fails_closed(self):
+        import tempfile
+        from pathlib import Path
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        key = secrets.token_bytes(32)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            state.write_bytes(b"not-a-valid-entry\n")
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="replica-a", shared_key=key,
+                    replay_cache_capacity=14, max_requests_per_second=0.1,
+                    request_burst=1, replay_state_path=state)
+            target = Path(tmp) / "target.state"; target.write_bytes(b"")
+            link = Path(tmp) / "link.state"; link.symlink_to(target)
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="replica-a", shared_key=key,
+                    replay_cache_capacity=14, max_requests_per_second=0.1,
+                    request_burst=1, replay_state_path=link)

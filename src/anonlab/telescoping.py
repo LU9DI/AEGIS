@@ -18,7 +18,7 @@ import math
 import os
 import struct
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,6 +50,14 @@ LINK_SERVER_DOMAIN = b"MALEBOLGE/link-auth/server/v1\x00"
 LINK_NONCE_BYTES = 32
 LINK_SIGNATURE_BYTES = 64
 LINK_MAX_AUTHENTICATIONS = 100_000
+# Anonymous (mode-0) hello nonces expire: the hello is unsigned and anyone
+# can mint a fresh one, so a captured mode-0 hello replayed after expiry
+# gains the attacker nothing a fresh hello would not. Relay-peer (mode-1)
+# hellos are signed and carry no timestamp, so their tokens never expire
+# in-process; expiring them would reopen peer impersonation by replay.
+# A timestamp/challenge in the hello is the protocol change that would
+# let peer tokens expire too (decision pending, docs/TRANSPORT_AUTH_V0.10.0.md).
+LINK_ANONYMOUS_RETENTION_SECONDS = 3600.0
 LINK_DESCRIPTOR_MAX_BYTES = 16_384
 REQUEST_AAD_PREFIX = b"MALEBOLGE/telescope/request/v1/"
 RESPONSE_AAD_PREFIX = b"MALEBOLGE/telescope/response/v1/"
@@ -273,17 +281,89 @@ class RelayObservation:
 
 
 class LinkReplayGuard:
-    """Bounded no-eviction replay guard for authenticated transport hellos."""
+    """Bounded replay guard for authenticated transport hellos.
 
-    def __init__(self, max_authentications: int = LINK_MAX_AUTHENTICATIONS) -> None:
-        if not isinstance(max_authentications, int) or isinstance(max_authentications, bool) or max_authentications < 1:
-            raise ValueError("max_authentications must be a positive integer")
+    Anonymous client hellos (mode 0) and relay-peer hellos (mode 1) draw
+    on separate quotas, so an unauthenticated flood of mode-0 hellos --
+    free to mint, by design -- cannot permanently exhaust the guard and
+    lock out authenticated peers (and vice versa). Anonymous tokens
+    expire after the retention window (see LINK_ANONYMOUS_RETENTION_SECONDS
+    for why that is safe for mode 0 and would not be for mode 1); peer
+    tokens are never evicted or expired in-process. Both quotas fail
+    closed when full: no live token is ever evicted to admit a new hello.
+    State is process-local and resets on restart.
+    """
+
+    def __init__(
+        self,
+        max_authentications: int = LINK_MAX_AUTHENTICATIONS,
+        *,
+        max_anonymous_authentications: int = LINK_MAX_AUTHENTICATIONS,
+        anonymous_retention_seconds: float = LINK_ANONYMOUS_RETENTION_SECONDS,
+        clock: Any = time.monotonic,
+    ) -> None:
+        for name, value in (
+            ("max_authentications", max_authentications),
+            ("max_anonymous_authentications", max_anonymous_authentications),
+        ):
+            if (
+                not isinstance(value, int) or isinstance(value, bool)
+                or not 1 <= value <= LINK_MAX_AUTHENTICATIONS
+            ):
+                raise ValueError(
+                    f"{name} must be an integer in [1, {LINK_MAX_AUTHENTICATIONS}]"
+                )
+        if (
+            not isinstance(anonymous_retention_seconds, (int, float))
+            or isinstance(anonymous_retention_seconds, bool)
+            or not math.isfinite(anonymous_retention_seconds)
+            or not 1.0 <= anonymous_retention_seconds <= 86_400.0
+        ):
+            raise ValueError("anonymous_retention_seconds must be within 1..86400")
+        if not callable(clock):
+            raise ValueError("clock must be callable")
         self._max_authentications = max_authentications
+        self._max_anonymous_authentications = max_anonymous_authentications
+        self._anonymous_retention_seconds = float(anonymous_retention_seconds)
+        self._clock = clock
         self._seen: set[tuple[bytes, bytes]] = set()
+        # nonce -> monotonic expiry, insertion-ordered for amortized pruning
+        self._anonymous_seen: OrderedDict[bytes, float] = OrderedDict()
 
-    def claim(self, peer_identity: bytes, nonce: bytes) -> None:
-        if len(peer_identity) != 20 or len(nonce) != LINK_NONCE_BYTES:
+    def __len__(self) -> int:
+        return len(self._seen) + len(self._anonymous_seen)
+
+    def stats(self) -> dict[str, int]:
+        """Aggregate counters only; no peer identity or nonce is exposed."""
+        return {
+            "peer_tokens": len(self._seen),
+            "anonymous_tokens": len(self._anonymous_seen),
+        }
+
+    def _prune_anonymous(self, now: float) -> None:
+        while self._anonymous_seen:
+            nonce, expiry = next(iter(self._anonymous_seen.items()))
+            if expiry > now:
+                return
+            del self._anonymous_seen[nonce]
+
+    def claim(self, peer_identity: bytes, nonce: bytes, *, anonymous: bool = False) -> None:
+        if not isinstance(peer_identity, bytes) or len(peer_identity) != 20 \
+                or not isinstance(nonce, bytes) or len(nonce) != LINK_NONCE_BYTES:
             raise ValueError("link authentication replay token has an invalid length")
+        if not isinstance(anonymous, bool):
+            raise ValueError("anonymous must be a bool")
+        if anonymous:
+            if peer_identity != bytes(20):
+                raise ValueError("anonymous link hello must not carry a peer identity")
+            now = float(self._clock())
+            self._prune_anonymous(now)
+            if nonce in self._anonymous_seen:
+                raise ValueError("replayed link-authentication nonce")
+            if len(self._anonymous_seen) >= self._max_anonymous_authentications:
+                raise ValueError("link authentication replay guard is full; fail closed")
+            self._anonymous_seen[nonce] = now + self._anonymous_retention_seconds
+            return
         token = (peer_identity, nonce)
         if token in self._seen:
             raise ValueError("replayed link-authentication nonce")
@@ -655,7 +735,7 @@ class RelayNode:
             replay_identity = peer_id
         else:
             raise ValueError("unsupported link-authentication mode")
-        self.link_replay_guard.claim(replay_identity, nonce)
+        self.link_replay_guard.claim(replay_identity, nonce, anonymous=(mode == 0))
         transcript = LINK_SERVER_DOMAIN + hello + self.identity_digest
         signature = self.identity_private_key.sign(transcript)
         writer.write(frame(LINK_AUTH + signature))

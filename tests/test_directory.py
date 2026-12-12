@@ -1209,3 +1209,46 @@ class SignedDirectoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.name == "posix", "dir_fd pinning is POSIX")
+class StateParentPinningTests(unittest.TestCase):
+    """Issue #10: dir_fd-pinned state parent chain."""
+
+    def test_pinned_fd_survives_parent_rename(self):
+        from anonlab.directory import _open_state_parent_fd, _persist_state_file, _read_state_file
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "state"
+            parent.mkdir(mode=0o700)
+            _persist_state_file(parent / "s.json", {"v": 1}, "state")
+            fd = _open_state_parent_fd(parent, "state")
+            try:
+                parent.rename(Path(tmp) / "moved")
+                (Path(tmp) / "state").mkdir(mode=0o700)
+                # Pinned descriptor still names the original inode.
+                raw = os.read(os.open("s.json", os.O_RDONLY, dir_fd=fd), 100)
+                self.assertIn(b'"v":1', raw.replace(b" ", b""))
+            finally:
+                os.close(fd)
+            # Pathname now points at the substitute: no state there.
+            with self.assertRaises(ValueError):
+                _read_state_file(parent / "s.json", "state")
+
+    def test_symlinked_immediate_parent_refused(self):
+        from anonlab.directory import _open_state_parent_fd
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp) / "real"; real.mkdir(mode=0o700)
+            link = Path(tmp) / "link"; link.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                _open_state_parent_fd(link, "state")
+
+    def test_world_writable_ancestor_refused(self):
+        from anonlab.directory import _open_state_parent_fd
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "state"; parent.mkdir(mode=0o700)
+            os.chmod(tmp, 0o777)
+            try:
+                with self.assertRaises(ValueError):
+                    _open_state_parent_fd(parent, "state")
+            finally:
+                os.chmod(tmp, 0o700)

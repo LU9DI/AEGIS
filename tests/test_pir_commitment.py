@@ -93,3 +93,137 @@ def test_huge_record_count_proof_is_rejected_without_iterative_halving():
     started = time.perf_counter()
     assert not verify_inclusion(bytes(32), proof)
     assert time.perf_counter() - started < 1.0
+
+
+def _statement_fixture():
+    from anonlab.pir_commitment import build_answer_statement
+
+    records = [b"alpha\x00\x00\x00", b"beta\x00\x00\x00\x00", b"gamma\x00\x00\x00"]
+    snapshot = AuthenticatedSnapshot.build(records)
+    answer = bytes(a ^ b for a, b in zip(records[0], records[2]))
+    statement = build_answer_statement(
+        merkle_root=snapshot.root, snapshot_sequence=7, record_count=3,
+        record_bytes=8, query_mask=bytes([0b101]), answer=answer,
+        request_nonce=bytes(range(32)),
+    )
+    return records, snapshot, answer, statement
+
+
+def test_answer_statement_matches_fixed_vector():
+    # Characterization vector for the draft statement encoding (issues
+    # #2/#9 preparation): a future proof backend must reproduce this exact
+    # binding, or bump STATEMENT_VERSION deliberately. This is not a proof.
+    _, snapshot, answer, statement = _statement_fixture()
+    assert snapshot.root.hex() == (
+        "707ac3e247843619ebab8312fde32131bee6da650b0d1d82b6793cb75f764937"
+    )
+    assert answer.hex() == "060d1d0500000000"
+    assert len(statement.canonical_bytes()) == 184
+    assert statement.digest().hex() == (
+        "0fb958161e9b3ab01f3aa6571bfd5ce195f8ea2d2e7fdf77f95714a0ce037c7a"
+    )
+
+
+def test_answer_statement_digest_binds_every_field():
+    _, _, _, statement = _statement_fixture()
+    variants = [
+        replace(statement, snapshot_sequence=8),
+        replace(statement, record_count=4),
+        replace(statement, record_bytes=9),
+        replace(statement, merkle_root=bytes(32)),
+        replace(statement, query_mask_digest=bytes(32)),
+        replace(statement, answer_digest=bytes(32)),
+        replace(statement, request_nonce=bytes(32)),
+    ]
+    digests = {statement.digest()} | {variant.digest() for variant in variants}
+    assert len(digests) == len(variants) + 1
+
+
+def test_answer_statement_rejects_malformed_inputs():
+    from anonlab.pir_commitment import PirAnswerStatement, build_answer_statement
+
+    _, snapshot, answer, statement = _statement_fixture()
+    base = dict(
+        merkle_root=snapshot.root, snapshot_sequence=7, record_count=3,
+        record_bytes=8, query_mask=bytes([0b101]), answer=answer,
+        request_nonce=bytes(range(32)),
+    )
+    bad = [
+        {**base, "query_mask": bytes([0b1000])},       # padding bit set
+        {**base, "query_mask": b"\x05\x00"},           # wrong mask length
+        {**base, "query_mask": bytearray([0b101])},    # coerced type
+        {**base, "answer": answer[:-1]},               # wrong answer width
+        {**base, "record_count": 0},
+        {**base, "record_count": True},
+        {**base, "record_count": 65_537},
+        {**base, "record_bytes": 0},
+        {**base, "snapshot_sequence": -1},
+        {**base, "snapshot_sequence": 1 << 63},
+        {**base, "request_nonce": bytes(31)},
+        {**base, "merkle_root": bytes(31)},
+    ]
+    for kwargs in bad:
+        with pytest.raises(ValueError):
+            build_answer_statement(**kwargs)
+    with pytest.raises(ValueError):
+        replace(statement, version=2)
+    with pytest.raises(ValueError):
+        PirAnswerStatement(
+            merkle_root=snapshot.root, snapshot_sequence=7, record_count=3,
+            record_bytes=8, query_mask_digest=b"short",
+            answer_digest=statement.answer_digest,
+            request_nonce=bytes(range(32)),
+        )
+
+
+def test_answer_relation_reference_red_team_matrix():
+    # Design doc section 7 cases, at relation level: honest passes, every
+    # single-field tamper fails. This checker needs the full database and
+    # is a specification oracle, not a client verifier or a ZK proof.
+    from anonlab.pir_commitment import build_answer_statement, check_answer_relation_reference
+
+    records, snapshot, answer, statement = _statement_fixture()
+    mask = bytes([0b101])
+    assert check_answer_relation_reference(statement, records, mask, answer)
+    flipped = bytes([answer[0] ^ 1]) + answer[1:]
+    assert not check_answer_relation_reference(statement, records, mask, flipped)
+    # Proof/statement for a different mask, root, epoch or nonce.
+    other_mask = bytes([0b010])
+    assert not check_answer_relation_reference(statement, records, other_mask, answer)
+    # Sequence/nonce are bound by the statement digest (a proof must cover
+    # them); the relation oracle alone cannot authenticate the epoch --
+    # that is the signed manifest/checkpoint's job, checked separately.
+    assert replace(statement, snapshot_sequence=8).digest() != statement.digest()
+    assert replace(statement, request_nonce=bytes(32)).digest() != statement.digest()
+    stale = build_answer_statement(
+        merkle_root=AuthenticatedSnapshot.build(records[::-1]).root,
+        snapshot_sequence=7, record_count=3, record_bytes=8,
+        query_mask=mask, answer=answer, request_nonce=bytes(range(32)),
+    )
+    assert not check_answer_relation_reference(stale, records, mask, answer)
+    assert stale.digest() != statement.digest()
+    # Malformed shapes fail closed without exceptions.
+    assert not check_answer_relation_reference(statement, records, bytes([0b1000]), answer)
+    assert not check_answer_relation_reference(statement, records[:2], mask, answer)
+    assert not check_answer_relation_reference(statement, [b"short"] * 3, mask, answer)
+    assert not check_answer_relation_reference(statement, b"not-records", mask, answer)
+    assert not check_answer_relation_reference("statement", records, mask, answer)
+    assert not check_answer_relation_reference(statement, records, mask, answer[:-1])
+    # A statement whose digests were forged after construction.
+    forged = replace(statement, answer_digest=bytes(32))
+    assert not check_answer_relation_reference(forged, records, mask, answer)
+
+
+def test_no_proof_backend_accepts_anything_yet():
+    # Fail-closed placeholder: until a reviewed construction is selected,
+    # proving and verifying must raise, never silently succeed (design s.6).
+    from anonlab.pir_commitment import AnswerProofBackend, ProofBackendUnavailable
+
+    records, _, answer, statement = _statement_fixture()
+    backend = AnswerProofBackend()
+    with pytest.raises(ProofBackendUnavailable):
+        backend.prove(statement, records, bytes([0b101]), answer)
+    with pytest.raises(ProofBackendUnavailable):
+        backend.verify(statement, b"")
+    with pytest.raises(ProofBackendUnavailable):
+        backend.verify(statement, b"\x00" * 64)

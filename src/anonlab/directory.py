@@ -408,6 +408,54 @@ def _validate_state_parent(parent: Path, label: str) -> None:
                 )
 
 
+def _open_state_parent_fd(parent: Path, label: str) -> int | None:
+    """Pin the parent directory chain with dir_fd opens (issue #10).
+
+    Walks from the filesystem root opening each component relative to
+    the previous descriptor, so a pathname swap after validation
+    cannot redirect state I/O to a different directory inode. The
+    immediate parent is opened O_NOFOLLOW (symlink refused, matching
+    _validate_state_parent); ancestors may be symlinks (system paths)
+    but each opened directory is fstat-checked for the same
+    group/world-writable-without-sticky rule. Returns None off POSIX,
+    where callers keep the pathname path (documented limitation: a
+    hostile same-UID process remains out of scope everywhere).
+    """
+    if os.name != "posix" or not hasattr(os, "O_DIRECTORY"):
+        return None
+    _validate_state_parent(parent, label)
+    absolute = parent.absolute()
+    parts = absolute.parts[1:]  # drop root
+    fd = os.open(absolute.anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for depth, part in enumerate(parts):
+            last = depth == len(parts) - 1
+            flags = os.O_RDONLY | os.O_DIRECTORY
+            if last:
+                flags |= getattr(os, "O_NOFOLLOW", 0)
+            try:
+                next_fd = os.open(part, flags, dir_fd=fd)
+            except OSError as exc:
+                raise ValueError(
+                    f"{label} parent chain cannot be pinned safely"
+                ) from exc
+            os.close(fd)
+            fd = next_fd
+            metadata = os.fstat(fd)
+            if not stat.S_ISDIR(metadata.st_mode):
+                raise ValueError(f"{label} parent must be a directory")
+            writable = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+            if writable and not metadata.st_mode & stat.S_ISVTX:
+                raise ValueError(
+                    f"{label} parent chain is group/world-writable "
+                    "without the sticky bit"
+                )
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def _ensure_state_parent(parent: Path, label: str) -> None:
     """Validate the state parent, creating it private if missing.
 
@@ -431,8 +479,20 @@ def _persist_state_file(path: Path, state: Mapping[str, Any], label: str) -> Non
         raise ValueError(f"{label} exceeds the configured size limit")
     fd = -1
     temporary: str | None = None
+    dir_fd = _open_state_parent_fd(path.parent, label)
     try:
-        fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        if dir_fd is not None:
+            temporary = f".{path.name}.{secrets.token_hex(8)}.tmp"
+            fd = os.open(
+                temporary,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0),
+                stat.S_IRUSR | stat.S_IWUSR,
+                dir_fd=dir_fd,
+            )
+        else:
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+            )
         if hasattr(os, "fchmod"):
             os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
         with os.fdopen(fd, "wb", closefd=True) as stream:
@@ -440,22 +500,26 @@ def _persist_state_file(path: Path, state: Mapping[str, Any], label: str) -> Non
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        temporary = None
-        if os.name == "posix":
-            dir_fd = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+        if dir_fd is not None:
+            os.replace(temporary, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            temporary = None
+            os.fsync(dir_fd)
+        else:
+            os.replace(temporary, path)
+            temporary = None
     finally:
         if fd >= 0:
             os.close(fd)
         if temporary is not None:
             try:
-                os.unlink(temporary)
+                if dir_fd is not None:
+                    os.unlink(temporary, dir_fd=dir_fd)
+                else:
+                    os.unlink(temporary)
             except FileNotFoundError:
                 pass
+        if dir_fd is not None:
+            os.close(dir_fd)
 
 
 def _read_state_file(path: Path, label: str) -> dict[str, Any]:
@@ -469,10 +533,17 @@ def _read_state_file(path: Path, label: str) -> dict[str, Any]:
     if path.is_symlink():
         raise ValueError(f"{label} must be a regular non-symlink file")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    dir_fd = _open_state_parent_fd(path.parent, label)
     try:
-        fd = os.open(path, flags)
+        if dir_fd is not None:
+            fd = os.open(path.name, flags, dir_fd=dir_fd)
+        else:
+            fd = os.open(path, flags)
     except OSError as exc:
         raise ValueError(f"{label} must be a regular non-symlink file") from exc
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
     try:
         metadata = os.fstat(fd)
         if not stat.S_ISREG(metadata.st_mode):
@@ -523,10 +594,17 @@ def _acquire_state_file_lock(path: Path, label: str) -> int:
     if lock_path.is_symlink():
         raise ValueError(f"{label} lock path must not be a symbolic link")
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    dir_fd = _open_state_parent_fd(path.parent, label)
     try:
-        fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
+        if dir_fd is not None:
+            fd = os.open(lock_path.name, flags, stat.S_IRUSR | stat.S_IWUSR, dir_fd=dir_fd)
+        else:
+            fd = os.open(lock_path, flags, stat.S_IRUSR | stat.S_IWUSR)
     except OSError as exc:
         raise ValueError(f"{label} lock cannot be opened safely") from exc
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
     try:
         metadata = os.fstat(fd)
         if not stat.S_ISREG(metadata.st_mode):

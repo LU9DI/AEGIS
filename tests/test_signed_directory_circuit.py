@@ -134,7 +134,10 @@ class SignedDirectoryCircuitTests(unittest.IsolatedAsyncioTestCase):
             await self.client.connect_verified_route(route)
             # Entry saw a client-only authenticated hello; middle and exit each
             # authenticated their previous relay over the existing circuit.
-            self.assertEqual(len(self.nodes[0].link_replay_guard._seen), 1)
+            self.assertEqual(
+                self.nodes[0].link_replay_guard.stats(),
+                {"peer_tokens": 0, "anonymous_tokens": 1},
+            )
             self.assertEqual(len(self.nodes[1].link_replay_guard._seen), 1)
             self.assertEqual(len(self.nodes[2].link_replay_guard._seen), 1)
             payload = b"signed directory to telescoping circuit" * 64

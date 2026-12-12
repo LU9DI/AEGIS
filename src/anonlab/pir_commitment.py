@@ -148,3 +148,216 @@ def verify_inclusion(root: bytes, proof: InclusionProof) -> bool:
         return hmac.compare_digest(digest, root)
     except (TypeError, ValueError, OverflowError):
         return False
+
+
+# ---------------------------------------------------------------------------
+# Verifiable-PIR statement preparation (issues #2/#9, ROADMAP item 5).
+#
+# This is NOT a zero-knowledge proof, STARK or otherwise, and nothing here
+# proves a replica computed an answer correctly. It fixes, in code, the
+# exact public statement a future proof system would have to prove (design:
+# docs/AEGIS_V0.27_VERIFIABLE_PIR_DESIGN.md section 3), so candidate
+# constructions can be evaluated against one canonical encoding instead of
+# each inventing its own field binding. Selecting a construction, its setup
+# assumptions and its privacy-with-abort argument remains an open protocol
+# decision; until then the RPC path stays unverified and loopback-only.
+STATEMENT_VERSION = 1
+_STATEMENT_DOMAIN = b"AEGIS-PIR-ANSWER-STATEMENT-v1\x00"
+_QUERY_DOMAIN = b"AEGIS-PIR-ANSWER-STATEMENT-v1/query-mask\x00"
+_ANSWER_DOMAIN = b"AEGIS-PIR-ANSWER-STATEMENT-v1/answer\x00"
+MAX_STATEMENT_SEQUENCE = (1 << 63) - 1
+REQUEST_NONCE_BYTES = 32
+
+
+def _statement_int(value: object, field: str, low: int, high: int) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"{field} must be an integer in [{low}, {high}]")
+    return value
+
+
+def _statement_digest_field(value: object, field: str) -> bytes:
+    if not isinstance(value, bytes) or len(value) != 32:
+        raise ValueError(f"{field} must be a 32-byte SHA-256 digest")
+    return value
+
+
+def validate_query_mask(record_count: int, query_mask: bytes) -> None:
+    """Canonical mask shape: exact length, zero padding bits (design s.3)."""
+    _statement_int(record_count, "record_count", 1, MAX_RECORDS)
+    expected = (record_count + 7) // 8
+    if not isinstance(query_mask, bytes) or len(query_mask) != expected:
+        raise ValueError(f"query_mask must be exactly {expected} bytes")
+    remainder = record_count % 8
+    if remainder and query_mask[-1] & ~((1 << remainder) - 1):
+        raise ValueError("query_mask sets bits beyond the database size")
+
+
+@dataclass(frozen=True)
+class PirAnswerStatement:
+    """Public inputs a future verifiable-PIR proof must bind, and nothing else.
+
+    The query mask and answer enter only as domain-separated digests: the
+    replica already knows its own mask, the client knows both, and a proof
+    transcript must not become a new place that copies query material. The
+    request nonce binds the statement to one request so a proof for an old
+    query/snapshot cannot be replayed as a fresh answer (design s.3/s.7.7).
+    ``snapshot_sequence`` is the signed-manifest sequence (epoch); the
+    manifest itself carries no record width, so ``record_bytes`` is bound
+    here explicitly rather than assumed from the root.
+    """
+
+    merkle_root: bytes
+    snapshot_sequence: int
+    record_count: int
+    record_bytes: int
+    query_mask_digest: bytes
+    answer_digest: bytes
+    request_nonce: bytes
+    version: int = STATEMENT_VERSION
+
+    def __post_init__(self) -> None:
+        _statement_int(self.version, "version", STATEMENT_VERSION, STATEMENT_VERSION)
+        _statement_digest_field(self.merkle_root, "merkle_root")
+        _statement_int(self.snapshot_sequence, "snapshot_sequence", 0, MAX_STATEMENT_SEQUENCE)
+        _statement_int(self.record_count, "record_count", 1, MAX_RECORDS)
+        _statement_int(self.record_bytes, "record_bytes", 1, MAX_RECORD_BYTES)
+        if self.record_count * self.record_bytes > MAX_DATABASE_BYTES:
+            raise ValueError(f"database exceeds {MAX_DATABASE_BYTES} bytes")
+        _statement_digest_field(self.query_mask_digest, "query_mask_digest")
+        _statement_digest_field(self.answer_digest, "answer_digest")
+        if not isinstance(self.request_nonce, bytes) or len(self.request_nonce) != REQUEST_NONCE_BYTES:
+            raise ValueError(f"request_nonce must be exactly {REQUEST_NONCE_BYTES} bytes")
+
+    def canonical_bytes(self) -> bytes:
+        """Fixed-layout encoding; every field is fixed-width, so no two
+        distinct statements can encode to the same bytes."""
+        return b"".join((
+            _STATEMENT_DOMAIN,
+            self.version.to_bytes(2, "big"),
+            self.merkle_root,
+            self.snapshot_sequence.to_bytes(8, "big"),
+            self.record_count.to_bytes(8, "big"),
+            self.record_bytes.to_bytes(8, "big"),
+            self.query_mask_digest,
+            self.answer_digest,
+            self.request_nonce,
+        ))
+
+    def digest(self) -> bytes:
+        return _HASH(self.canonical_bytes()).digest()
+
+
+def build_answer_statement(
+    *, merkle_root: bytes, snapshot_sequence: int, record_count: int,
+    record_bytes: int, query_mask: bytes, answer: bytes, request_nonce: bytes,
+) -> PirAnswerStatement:
+    """Validate the raw mask/answer shape, then bind them by digest."""
+    _statement_int(record_bytes, "record_bytes", 1, MAX_RECORD_BYTES)
+    validate_query_mask(record_count, query_mask)
+    if not isinstance(answer, bytes) or len(answer) != record_bytes:
+        raise ValueError(f"answer must be exactly {record_bytes} bytes")
+    return PirAnswerStatement(
+        merkle_root=merkle_root,
+        snapshot_sequence=snapshot_sequence,
+        record_count=record_count,
+        record_bytes=record_bytes,
+        query_mask_digest=_HASH(_QUERY_DOMAIN + query_mask).digest(),
+        answer_digest=_HASH(_ANSWER_DOMAIN + answer).digest(),
+        request_nonce=request_nonce,
+    )
+
+
+def check_answer_relation_reference(
+    statement: PirAnswerStatement, records: Iterable[bytes],
+    query_mask: bytes, answer: bytes,
+) -> bool:
+    """Executable specification of the relation a proof must establish.
+
+    Recomputes the snapshot root and the masked XOR from the *full*
+    database and checks both against ``statement``. That is exactly what a
+    future ZK/STARK prover would prove without revealing the records or
+    the mask, and exactly why this function must never be wired in as a
+    client verifier: it needs the whole database, so using it in the RPC
+    path would defeat PIR. Its purpose is test vectors and red-team
+    characterization (design s.7) for candidate backends. Malformed input
+    returns False; no exception escapes. Note the privacy-with-abort
+    caveat (experiments/RESEARCH-NOTE-PRIVACY-WITH-ABORT-2026-12-11.md):
+    even a real proof whose accept/reject outcome is observable can leak
+    through selective failure, so a backend must state its abort model.
+    """
+    try:
+        if not isinstance(statement, PirAnswerStatement):
+            return False
+        # Re-run field validation: a frozen dataclass can still be forged
+        # via object.__setattr__ or unpickling.
+        PirAnswerStatement(
+            merkle_root=statement.merkle_root,
+            snapshot_sequence=statement.snapshot_sequence,
+            record_count=statement.record_count,
+            record_bytes=statement.record_bytes,
+            query_mask_digest=statement.query_mask_digest,
+            answer_digest=statement.answer_digest,
+            request_nonce=statement.request_nonce,
+            version=statement.version,
+        )
+        validate_query_mask(statement.record_count, query_mask)
+        if not isinstance(answer, bytes) or len(answer) != statement.record_bytes:
+            return False
+        if not hmac.compare_digest(
+            _HASH(_QUERY_DOMAIN + query_mask).digest(), statement.query_mask_digest
+        ):
+            return False
+        if not hmac.compare_digest(
+            _HASH(_ANSWER_DOMAIN + answer).digest(), statement.answer_digest
+        ):
+            return False
+        rows = list(records) if not isinstance(records, (bytes, bytearray, str)) else None
+        if rows is None or len(rows) != statement.record_count:
+            return False
+        if any(not isinstance(row, bytes) or len(row) != statement.record_bytes for row in rows):
+            return False
+        snapshot = AuthenticatedSnapshot.build(rows)
+        if not hmac.compare_digest(snapshot.root, statement.merkle_root):
+            return False
+        expected = bytearray(statement.record_bytes)
+        for index, row in enumerate(rows):
+            if query_mask[index // 8] & (1 << (index % 8)):
+                for offset, value in enumerate(row):
+                    expected[offset] ^= value
+        return hmac.compare_digest(bytes(expected), answer)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+class ProofBackendUnavailable(RuntimeError):
+    """No reviewed verifiable-PIR proof backend is integrated yet."""
+
+
+class AnswerProofBackend:
+    """Interface a future reviewed backend must implement (design s.4/s.9).
+
+    ``prove`` runs replica-side with the full database and its own mask;
+    ``verify`` runs client-side with only the statement and the proof
+    bytes, must enforce explicit proof-size/resource bounds, and must
+    raise on any malformed, oversized or mismatched proof instead of
+    returning the reconstructed record. There is deliberately no mock or
+    test-only backend that accepts: a silently-accepting stub is how an
+    unverified path gets mistaken for a verified one (design s.6).
+    """
+
+    max_proof_bytes: int = 0
+
+    def prove(
+        self, statement: PirAnswerStatement, records: Iterable[bytes],
+        query_mask: bytes, answer: bytes,
+    ) -> bytes:
+        raise ProofBackendUnavailable(
+            "no verifiable-PIR proof backend is integrated; "
+            "see docs/AEGIS_V0.27_VERIFIABLE_PIR_DESIGN.md"
+        )
+
+    def verify(self, statement: PirAnswerStatement, proof: bytes) -> None:
+        raise ProofBackendUnavailable(
+            "no verifiable-PIR proof backend is integrated; "
+            "see docs/AEGIS_V0.27_VERIFIABLE_PIR_DESIGN.md"
+        )
