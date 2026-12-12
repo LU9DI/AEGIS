@@ -933,6 +933,59 @@ class SignedDirectoryTests(unittest.TestCase):
             self.verifier.verify_circuit_descriptors(
                 [self.descriptor, other], now=self.now + 1
             )
+
+    def test_circuit_rejects_identity_key_reused_as_other_hops_onion_key(self) -> None:
+        # Residual from descriptor key-role separation: relay A's identity
+        # key advertised as relay B's onion key ties both hops to the same
+        # key material/operator. Each descriptor alone is valid; only the
+        # circuit as a whole must refuse, in either hop order.
+        def raw_identity(key: Ed25519PrivateKey) -> bytes:
+            return key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+
+        # A's identity bytes must also be a canonical X25519 public key
+        # (top bit clear, u < p) for B's descriptor to be well-formed.
+        while True:
+            identity_a = Ed25519PrivateKey.generate()
+            identity_a_public = raw_identity(identity_a)
+            if identity_a_public[31] < 0x80 and int.from_bytes(
+                identity_a_public, "little"
+            ) < 2**255 - 19:
+                break
+        descriptor_a = self.authority.certify(
+            create_relay_descriptor(
+                identity_a,
+                raw_x25519_public(X25519PrivateKey.generate()),
+                "127.0.0.1",
+                9003,
+                now=self.now,
+                valid_for_seconds=3600,
+                sequence=1,
+            ),
+            now=self.now,
+        )
+        descriptor_b = self.authority.certify(
+            create_relay_descriptor(
+                Ed25519PrivateKey.generate(),
+                identity_a_public,
+                "127.0.0.1",
+                9004,
+                now=self.now,
+                valid_for_seconds=3600,
+                sequence=1,
+            ),
+            now=self.now,
+        )
+        # Individually valid descriptors.
+        self.verifier.verify_descriptor(descriptor_a, now=self.now + 1)
+        self.verifier.verify_descriptor(descriptor_b, now=self.now + 1)
+        for route in ([descriptor_a, descriptor_b], [descriptor_b, descriptor_a]):
+            with self.assertRaisesRegex(
+                ValueError, "reuses a relay identity key as an onion key"
+            ):
+                self.verifier.verify_circuit_descriptors(route, now=self.now + 1)
+
     def _forged_small_order_descriptor(self, identity_public: bytes) -> dict:
         # For a small-order identity key A, [k]A vanishes (identity A) or is
         # attacker-computable, so R=[S]B with arbitrary S forges a relay
