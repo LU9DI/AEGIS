@@ -1471,6 +1471,15 @@ class DirectoryVerifier:
             onion_keys = [item.onion_public_key for item in verified]
             if len(set(onion_keys)) != len(onion_keys):
                 raise ValueError("circuit contains duplicate relay onion keys")
+            # Key-role separation across hops: one hop's identity key reused
+            # as another hop's onion key ties both hops to the same key
+            # material/operator, defeating hop independence. (Reuse within
+            # a single descriptor is already refused by _descriptor_body.)
+            identity_keys = {item.identity_public_key for item in verified}
+            if identity_keys & set(onion_keys):
+                raise ValueError(
+                    "circuit reuses a relay identity key as an onion key"
+                )
             return [item.to_telescoping_descriptor() for item in verified]
 
     def verify_circuit_route(
