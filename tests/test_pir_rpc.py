@@ -483,6 +483,26 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PirRpcProtocolError):
             _verify_envelope(raw, key, _REQUEST_DOMAIN)
 
+    def test_deeply_nested_json_envelope_fails_closed_not_recursion_error(self):
+        # The envelope is parsed before its MAC is checked, and the frame
+        # limit (2 MB) admits ~100k nesting levels: far beyond the JSON
+        # parser's recursion limit. That must surface as a protocol error
+        # the handler already fails closed on, not an unhandled
+        # RecursionError escaping the connection handler.
+        from anonlab.pir_rpc import _verify_transport_envelope
+        key = secrets.token_bytes(32)
+        depth = 100_000
+        nested = "[" * depth + "1" + "]" * depth
+        for raw, verify in (
+            (('{"payload":%s,"mac":"x"}' % nested).encode("ascii"),
+             lambda raw: _verify_envelope(raw, key, _REQUEST_DOMAIN)),
+            (('{"payload":%s}' % nested).encode("ascii"),
+             lambda raw: _verify_transport_envelope(raw, None, _REQUEST_DOMAIN)),
+        ):
+            self.assertLess(len(raw), 2_000_000)
+            with self.assertRaises(PirRpcProtocolError):
+                verify(raw)
+
     def test_future_dated_nonce_stays_replay_protected_until_issued_window_ends(self):
         from unittest import mock
         import anonlab.pir_rpc as rpc

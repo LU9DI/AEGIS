@@ -318,5 +318,5 @@ def load_checkpoint(path: str | os.PathLike[str]) -> SnapshotCheckpoint:
         return SnapshotCheckpoint(sequence=sequence, manifest_digest=digest)
     except ManifestError:
         raise
-    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError, RecursionError) as exc:
         raise ManifestError("failed to load checkpoint") from exc

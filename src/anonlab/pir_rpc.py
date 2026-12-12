@@ -87,6 +87,13 @@ def _parse_envelope_json(raw: bytes) -> object:
         return json.loads(raw, object_pairs_hook=_strict_json_object)
     except PirRpcProtocolError:
         raise
+    except RecursionError as exc:
+        # Parsing precedes MAC verification and the frame limit admits
+        # nesting far beyond the parser's recursion limit; an
+        # unauthenticated peer must get the same fail-closed protocol
+        # error as any other malformed message, not crash the handler
+        # with an unhandled RecursionError.
+        raise PirRpcProtocolError("message JSON nesting is too deep") from exc
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise PirRpcProtocolError("message is not valid JSON") from exc
 
@@ -98,7 +105,12 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
     payload, supplied_mac = envelope["payload"], envelope["mac"]
     if not isinstance(payload, dict) or not isinstance(supplied_mac, str):
         raise PirRpcProtocolError("invalid message envelope fields")
-    expected_mac = _mac(payload, key, domain)
+    try:
+        expected_mac = _mac(payload, key, domain)
+    except RecursionError as exc:
+        # A payload nested just under the parser limit can still exhaust
+        # recursion when canonicalized for the MAC; fail closed the same way.
+        raise PirRpcProtocolError("message JSON nesting is too deep") from exc
     if not hmac.compare_digest(supplied_mac, expected_mac):
         raise PirRpcProtocolError("message authentication failed")
     return payload

@@ -504,6 +504,21 @@ class SignedDirectoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "permissions are too broad"):
                     DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
 
+    def test_deeply_nested_persistent_state_fails_closed_not_recursion_error(self) -> None:
+        # The 4 MiB state limit admits nesting far beyond the JSON parser's
+        # recursion limit; a hostile/corrupt state file must be reported as
+        # malformed (fail closed), not crash the loader with RecursionError.
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "trust-state.json"
+            depth = 100_000
+            state_path.write_text(
+                '{"a":' + "[" * depth + "1" + "]" * depth + "}", encoding="ascii"
+            )
+            if os.name == "posix":
+                state_path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                DirectoryVerifier(self.authority.public_key_bytes, state_path=state_path)
+
     def test_persisted_revocation_snapshot_cannot_be_edited_without_signature(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
