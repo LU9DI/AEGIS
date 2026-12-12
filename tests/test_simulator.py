@@ -230,3 +230,32 @@ class LoopbackOnlyServerHardeningTests(unittest.TestCase):
                 relay.IDLE_TIMEOUT_S = original
 
         asyncio.run(scenario())
+
+
+class SimulatorCliHardeningTests(unittest.TestCase):
+    def test_invalid_config_fails_closed_without_traceback(self):
+        from anonlab.cli import main
+
+        with self.assertRaises(SystemExit) as ctx:
+            main(["--duration", "nan"])
+        self.assertEqual(ctx.exception.code, 2)
+        with self.assertRaises(SystemExit):
+            main(["--duration", "999999999"])
+
+    def test_output_symlink_is_refused(self):
+        import tempfile
+        from pathlib import Path
+
+        from anonlab.cli import _write_output
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "victim.txt"
+            target.write_text("keep", encoding="utf-8")
+            link = Path(tmp) / "out.json"
+            link.symlink_to(target)
+            with self.assertRaises(ValueError):
+                _write_output(link, "{}")
+            self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+            good = Path(tmp) / "good.json"
+            _write_output(good, "{}")
+            self.assertEqual(good.read_text(encoding="utf-8"), "{}\n")
