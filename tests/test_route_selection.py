@@ -314,6 +314,17 @@ class RouteInputValidationHardeningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan_from_json(topo)
 
+    def test_huge_integer_numbers_fail_closed_not_overflow(self):
+        # A JSON integer with hundreds of digits parses fine but cannot
+        # convert to float; math.isfinite raises OverflowError for it,
+        # escaping the ValueError contract (and main()'s error handling).
+        topo = demo_topology()
+        topo["relays"][0]["bandwidth_mbps"] = 10**400
+        with self.assertRaises(ValueError):
+            plan_from_json(topo)
+        with self.assertRaises(ValueError):
+            Endpoint("x", 10**400, 0)
+
     def test_non_string_ids_are_not_coerced(self):
         topo = demo_topology()
         topo["relays"][0]["relay_id"] = 123

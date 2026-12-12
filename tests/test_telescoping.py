@@ -598,6 +598,8 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
             {"max_lifetime_seconds": -1},
             {"idle_timeout_seconds": float("inf")},
             {"max_lifetime_seconds": float("nan")},
+            {"idle_timeout_seconds": 10**400},
+            {"window_update_max_delay_seconds": 10**400},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 TelescopingClient(**kwargs)

@@ -20,6 +20,17 @@ MAX_SHAPER_CHUNK_BYTES: Final[int] = 64 * 1024
 MAX_SHAPER_QUEUE_CHUNKS: Final[int] = 256
 
 
+def _is_finite_number(value: object) -> bool:
+    """Finite as a float; huge ints overflow float conversion (OverflowError
+    from math.isfinite) and must fail closed as invalid, not crash."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
 def _validate_loopback(host: str, *, name: str) -> None:
     if not isinstance(host, str):
         raise ValueError(f"{name} must be a literal loopback IP address")
@@ -54,12 +65,10 @@ class LinkImpairmentProfile:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("profile name must not be empty")
         for name, value in (("latency_ms", self.latency_ms), ("jitter_ms", self.jitter_ms)):
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
+            if not _is_finite_number(value) or value < 0:
                 raise ValueError(f"{name} must be a finite non-negative number")
         if self.bandwidth_mbps is not None and (
-            not isinstance(self.bandwidth_mbps, (int, float))
-            or isinstance(self.bandwidth_mbps, bool)
-            or not math.isfinite(self.bandwidth_mbps)
+            not _is_finite_number(self.bandwidth_mbps)
             or self.bandwidth_mbps <= 0
         ):
             raise ValueError("bandwidth_mbps must be None or a finite positive number")

@@ -31,6 +31,12 @@ class LinkImpairmentProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bandwidth_mbps"):
             LinkImpairmentProfile("invalid", bandwidth_mbps=0)
 
+    def test_huge_integer_numbers_fail_closed_not_overflow(self) -> None:
+        for kwargs in ({"latency_ms": 10**400}, {"jitter_ms": 10**400},
+                       {"bandwidth_mbps": 10**400}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                LinkImpairmentProfile("invalid", **kwargs)
+
     def test_chunk_and_queue_bounds_are_enforced(self) -> None:
         with self.assertRaisesRegex(ValueError, "chunk_bytes"):
             LinkImpairmentProfile("invalid", chunk_bytes=65537)

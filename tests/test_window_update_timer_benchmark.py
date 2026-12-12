@@ -21,9 +21,14 @@ class WindowUpdateTimerBenchmarkTests(unittest.IsolatedAsyncioTestCase):
             _validate_timer_values([2, 2])
         with self.assertRaisesRegex(ValueError, "include the default"):
             _validate_timer_values([0.5, 5])
-        for value in (0, 0.09, 100.01, float("inf"), float("nan"), True):
+        for value in (0, 0.09, 100.01, float("inf"), float("nan"), True, 10**400):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "finite and within"):
                 _validate_timer_values([2, value])
+        with self.assertRaisesRegex(ValueError, "finite"):
+            summarize_timer_sensitivity(
+                [{"trial": 1, "window_update_max_delay_ms": 10**400}])
+        with self.assertRaisesRegex(ValueError, "finite"):
+            summarize_timer_sensitivity([], control_timer_ms=10**400)
         self.assertEqual(CONTROL_TIMER_MS, 2.0)
         self.assertEqual(WINDOW_UPDATE_MAX_DELAY_SECONDS, 0.002)
 
