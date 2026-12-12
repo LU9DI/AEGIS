@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 from anonlab.route_selection import (
@@ -11,6 +12,7 @@ from anonlab.route_selection import (
     RoutePolicy,
     demo_topology,
     geometric_rtt_floor_ms,
+    main,
     plan_from_json,
     select_route,
 )
@@ -331,3 +333,19 @@ class RouteInputValidationHardeningTests(unittest.TestCase):
         topo["pinned_guard_id"] = "123"
         with self.assertRaises(ValueError):
             plan_from_json(topo)
+
+
+class RouteSelectionCliInputTests(unittest.TestCase):
+    def _run_cli(self, content: bytes):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "topology.json"
+            path.write_bytes(content)
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--input", str(path)])
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_deeply_nested_json_fails_closed_not_recursion_error(self):
+        self._run_cli(b"[" * 100_000 + b"]" * 100_000)
+
+    def test_oversized_topology_json_rejected_before_parsing(self):
+        self._run_cli(b" " * ((1 << 20) + 1) + b"{}")

@@ -18,6 +18,10 @@ from . import __version__
 
 _ROLES = frozenset({"guard", "middle", "exit"})
 _FIBRE_KM_PER_MS = 200.0  # approximate propagation speed in fibre, not a route prediction
+# Topology files are untrusted input: bound them before decoding so a
+# hostile file cannot exhaust memory/CPU in the JSON parser. 1 MiB is
+# orders of magnitude above any plausible relay topology.
+MAX_TOPOLOGY_JSON_BYTES = 1 << 20
 
 
 def _finite_number(value: Any, name: str) -> float:
@@ -428,7 +432,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                         raise ValueError("topology JSON contains duplicate fields")
                     result[key] = value
                 return result
-            raw = json.loads(args.input.read_text(encoding="utf-8"),
+            encoded = args.input.read_bytes()
+            if len(encoded) > MAX_TOPOLOGY_JSON_BYTES:
+                raise ValueError("topology JSON exceeds the 1 MiB input limit")
+            raw = json.loads(encoded.decode("utf-8"),
                              object_pairs_hook=_strict_object)
         else:
             raw = demo_topology()
@@ -440,7 +447,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(encoded, end="")
         return 0
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+    except (OSError, json.JSONDecodeError, ValueError, RecursionError) as exc:
+        # Deeply nested JSON makes the decoder raise RecursionError,
+        # not JSONDecodeError; fail closed like every other parser.
         parser.error(str(exc))
     return 2
 
