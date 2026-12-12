@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+import stat
+from typing import Sequence
 
 from . import __version__
 from .model import ExperimentConfig
@@ -25,14 +28,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> None:
-    args = build_parser().parse_args()
-    config = ExperimentConfig(
-        duration_s=args.duration,
-        request_rate_per_s=args.request_rate,
-        seed=args.seed,
-        bin_ms=args.bin_ms,
-    )
+def _write_output(path: Path, rendered: str) -> None:
+    """Write the report without following a symlink at the target.
+
+    A pre-planted symlink would otherwise truncate whatever file it
+    points at with simulator JSON.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError as exc:
+        raise ValueError(f"output path cannot be opened safely: {path}") from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"output path is not a regular file: {path}")
+        with os.fdopen(fd, "w", encoding="utf-8", closefd=True) as stream:
+            fd = -1
+            stream.write(rendered + "\n")
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        config = ExperimentConfig(
+            duration_s=args.duration,
+            request_rate_per_s=args.request_rate,
+            seed=args.seed,
+            bin_ms=args.bin_ms,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     results = run_suite(config, DEFAULT_PROFILES)
     payload = {
         "metadata": {
@@ -54,8 +84,10 @@ def main() -> None:
     rendered = json.dumps(payload, indent=2, ensure_ascii=False)
     print(rendered)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        try:
+            _write_output(args.output, rendered)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
 
 
 if __name__ == "__main__":
