@@ -73,3 +73,13 @@ under the same lock. Limits, honestly: expiry is persisted wall time,
 so host/backup clock rollback can reopen a window until wall expiry;
 same-UID attackers who can rewrite the state file are out of scope
 (protect the directory); default remains in-memory only.
+
+## Update 2026-12-12 — signed-manifest binding for PIR RPC (opt-in)
+
+Replicas may be configured with `snapshot_merkle_root`; responses then
+carry `merkle_root` and clients pinning `expected_merkle_root` (derived
+via `pinned_merkle_root_from_manifest`, which verifies the authority
+signature, freshness and anti-rollback checkpoint) reject replicas
+claiming another snapshot. Default wire format is unchanged. This
+authenticates which snapshot is claimed, not correct PIR computation;
+ZK/STARK proof remains unimplemented.
