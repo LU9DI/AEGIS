@@ -1389,6 +1389,15 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
         self.assertEqual(len(guard), 0)
         guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60.0)
 
+    def test_peer_retention_rejected_for_anonymous_without_claiming(self):
+        from anonlab.telescoping import LinkReplayGuard
+        guard = LinkReplayGuard()
+        with self.assertRaises(ValueError):
+            guard.claim(bytes(20), b"a" * 32, anonymous=True,
+                        peer_retention_seconds=60.0)
+        self.assertEqual(len(guard), 0)
+        guard.claim(bytes(20), b"a" * 32, anonymous=True)
+
 
 if __name__ == "__main__":
     unittest.main()

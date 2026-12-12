@@ -368,6 +368,11 @@ class LinkReplayGuard:
         ):
             raise ValueError("peer_retention_seconds must be within 1..86400")
         if anonymous:
+            if peer_retention_seconds is not None:
+                # Peer retention on an anonymous claim was silently
+                # ignored; reject instead of pretending it applied.
+                raise ValueError(
+                    "peer_retention_seconds does not apply to anonymous claims")
             if peer_identity != bytes(20):
                 raise ValueError("anonymous link hello must not carry a peer identity")
             now = float(self._clock())
