@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import unittest
 
@@ -30,6 +31,7 @@ try:
         MAX_COMMANDS_PER_CIRCUIT,
         MAX_FRAME_BYTES,
         LINK_AUTH,
+        LINK_HELLO,
         LINK_SERVER_DOMAIN,
         _link_hello,
     )
@@ -81,6 +83,70 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
                 "127.0.0.1", 12345, os.urandom(20),
                 raw_public(X25519PrivateKey.generate()), public,
             )
+
+    async def test_descriptor_rejects_small_order_identity_public_key(self) -> None:
+        # Cofactored Ed25519 verification accepts R=[S]B for arbitrary S
+        # under a small-order key ([k]A vanishes), so a descriptor pinning
+        # one would let anyone forge the relay's LINK_AUTH server signature
+        # with no private key and impersonate that relay_id.
+        small_order_keys = [
+            bytes([1]) + bytes(31),          # identity point
+            bytes(32),                       # y = 0
+            bytes([0xEC]) + bytes([0xFF]) * 30 + bytes([0x7F]),  # y = -1
+        ]
+        for public in small_order_keys:
+            digest = hashlib.sha256(
+                b"MALEBOLGE/relay-identity/v1\x00" + public
+            ).digest()[:20]
+            with self.assertRaisesRegex(ValueError, "small-order"):
+                RelayDescriptor(
+                    "127.0.0.1", 12345, digest,
+                    raw_public(X25519PrivateKey.generate()), public,
+                )
+
+    async def test_relay_rejects_forged_small_order_initiating_identity(self) -> None:
+        # Same forgery on the mode-1 peer hello: peer_public comes from the
+        # wire, so it must be validated before signature verification, not
+        # only when a directory verifier later checks the certificate.
+        target_identity = Ed25519PrivateKey.generate()
+        target_public = target_identity.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        target_digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + target_public
+        ).digest()[:20]
+        target = RelayNode(
+            target_digest, X25519PrivateKey.generate(),
+            identity_private_key=target_identity,
+        )
+        server = await serve_node(target)
+        small_order = bytes([1]) + bytes(31)  # identity point
+        peer_digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + small_order
+        ).digest()[:20]
+        base_point = bytes.fromhex(
+            "5866666666666666666666666666666666666666666666666666666666666666"
+        )
+        forged_signature = base_point + (1).to_bytes(32, "little")
+        hello = (
+            LINK_HELLO + bytes([1]) + target_digest + peer_digest
+            + small_order + b"F" * 32 + (0).to_bytes(2, "big")
+            + forged_signature
+        )
+        try:
+            reader, writer = await asyncio.open_connection(
+                target.descriptor.host, target.descriptor.port
+            )
+            writer.write(frame(hello))
+            await writer.drain()
+            with self.assertRaises(asyncio.IncompleteReadError):
+                await asyncio.wait_for(read_frame(reader), timeout=1)
+            writer.close()
+            await writer.wait_closed()
+            self.assertEqual(len(target.link_replay_guard._seen), 0)
+        finally:
+            server.close()
+            await server.wait_closed()
 
     async def test_guard_rejects_server_signature_from_wrong_identity(self) -> None:
         expected_identity = Ed25519PrivateKey.generate()
