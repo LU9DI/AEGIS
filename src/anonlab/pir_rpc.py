@@ -355,6 +355,7 @@ class AuthenticatedPirRpcServer:
         max_requests_per_second: float = DEFAULT_MAX_REQUESTS_PER_SECOND,
         request_burst: int = DEFAULT_REQUEST_BURST,
         replay_state_path: str | Path | None = None,
+        snapshot_merkle_root: bytes | None = None,
     ) -> None:
         _validate_server_id(server_id)
         if shared_key is not None:
@@ -413,6 +414,19 @@ class AuthenticatedPirRpcServer:
             + b"".join(records)
         )
         self.snapshot_sha256 = hashlib.sha256(snapshot).hexdigest()
+        # Opt-in signed-manifest binding: when configured, responses carry
+        # the Merkle root the dataset authority signed (pir_manifest), so a
+        # client pinning that root detects replicas serving another
+        # snapshot. Default None keeps the wire format unchanged. This
+        # authenticates which snapshot is claimed, not correct computation.
+        if snapshot_merkle_root is not None and (
+            not isinstance(snapshot_merkle_root, bytes)
+            or len(snapshot_merkle_root) != 32
+        ):
+            raise ValueError("snapshot_merkle_root must be a 32-byte digest")
+        self.snapshot_merkle_root = (
+            snapshot_merkle_root.hex() if snapshot_merkle_root is not None else None
+        )
         self.server_id = server_id
         self._key = bytes(shared_key) if shared_key is not None else None
         self.ssl_context = ssl_context
@@ -651,6 +665,8 @@ class AuthenticatedPirRpcServer:
                 "record_bytes": self._reference.record_bytes,
                 "snapshot_sha256": self.snapshot_sha256,
             }
+            if self.snapshot_merkle_root is not None:
+                response["merkle_root"] = self.snapshot_merkle_root
             _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
             await asyncio.wait_for(writer.drain(), timeout=self._request_timeout_seconds)
         except (asyncio.IncompleteReadError, OSError, asyncio.TimeoutError):
@@ -733,6 +749,7 @@ async def _query_endpoint(
     expected_record_bytes: int,
     *,
     timeout_seconds: float,
+    expected_merkle_root: str | None = None,
 ) -> tuple[bytes, str]:
     nonce_text = base64.b64encode(secrets.token_bytes(NONCE_BYTES)).decode("ascii")
     payload: dict[str, object] = {
@@ -771,8 +788,16 @@ async def _query_endpoint(
             except (ConnectionError, OSError):
                 pass
 
-    if set(response) != {"protocol", "server_id", "nonce", "answer", "item_count", "record_bytes", "snapshot_sha256"}:
+    expected_fields = {"protocol", "server_id", "nonce", "answer", "item_count", "record_bytes", "snapshot_sha256"}
+    if expected_merkle_root is not None:
+        expected_fields.add("merkle_root")
+    if set(response) != expected_fields:
         raise PirRpcProtocolError("response fields do not match the protocol")
+    if expected_merkle_root is not None and (
+        not isinstance(response["merkle_root"], str)
+        or not hmac.compare_digest(response["merkle_root"], expected_merkle_root)
+    ):
+        raise PirRpcProtocolError("replica Merkle root does not match the signed manifest")
     if response["protocol"] != PROTOCOL or response["server_id"] != endpoint.server_id:
         raise PirRpcProtocolError("response identity or protocol mismatch")
     if response["nonce"] != nonce_text:
@@ -821,6 +846,7 @@ async def retrieve_two_server_pir_rpc(
     record_bytes: int,
     timeout_seconds: float = 5.0,
     expected_snapshot_sha256: str | None = None,
+    expected_merkle_root: str | None = None,
     allow_unverified_remote: bool = False,
 ) -> PirRpcTransfer:
     """Retrieve one record from two distinct authenticated RPC endpoints.
@@ -851,6 +877,12 @@ async def retrieve_two_server_pir_rpc(
         or any(ch not in "0123456789abcdef" for ch in expected_snapshot_sha256)
     ):
         raise ValueError("expected_snapshot_sha256 must be a lowercase SHA-256 hex digest")
+    if expected_merkle_root is not None and (
+        not isinstance(expected_merkle_root, str)
+        or len(expected_merkle_root) != 64
+        or any(ch not in "0123456789abcdef" for ch in expected_merkle_root)
+    ):
+        raise ValueError("expected_merkle_root must be a lowercase SHA-256 hex digest")
     if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 2 or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
         raise ValueError("exactly two PirRpcEndpoint entries are required")
     a, b = endpoints
@@ -872,8 +904,8 @@ async def retrieve_two_server_pir_rpc(
 
     query_a, query_b = make_query_pair(item_count, target_index)
     (answer_a, snapshot_a), (answer_b, snapshot_b) = await asyncio.gather(
-        _query_endpoint(a, query_a, item_count, record_bytes, timeout_seconds=float(timeout_seconds)),
-        _query_endpoint(b, query_b, item_count, record_bytes, timeout_seconds=float(timeout_seconds)),
+        _query_endpoint(a, query_a, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root),
+        _query_endpoint(b, query_b, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root),
     )
     if not hmac.compare_digest(snapshot_a, snapshot_b):
         raise PirRpcProtocolError("replicas do not hold the same database snapshot")
@@ -905,6 +937,7 @@ async def retrieve_four_server_pir_rpc_checked(
     record_bytes: int,
     timeout_seconds: float = 5.0,
     expected_snapshot_sha256: str | None = None,
+    expected_merkle_root: str | None = None,
     allow_unverified_remote: bool = False,
 ) -> RedundantPirRpcTransfer:
     """Compare two independently randomized 2-server PIR reconstructions.
@@ -933,12 +966,14 @@ async def retrieve_four_server_pir_rpc_checked(
             endpoints[:2], item_count, target_index, record_bytes=record_bytes,
             timeout_seconds=timeout_seconds,
             expected_snapshot_sha256=expected_snapshot_sha256,
+            expected_merkle_root=expected_merkle_root,
             allow_unverified_remote=allow_unverified_remote,
         ),
         retrieve_two_server_pir_rpc(
             endpoints[2:], item_count, target_index, record_bytes=record_bytes,
             timeout_seconds=timeout_seconds,
             expected_snapshot_sha256=expected_snapshot_sha256,
+            expected_merkle_root=expected_merkle_root,
             allow_unverified_remote=allow_unverified_remote,
         ),
     )
@@ -967,3 +1002,29 @@ def recover_colluded_index(query_a: bytes, query_b: bytes, item_count: int) -> i
     if combined <= 0 or combined & (combined - 1) or combined >= (1 << item_count):
         raise ValueError("query masks do not combine to a valid one-hot index")
     return combined.bit_length() - 1
+
+
+def pinned_merkle_root_from_manifest(manifest, authority_public_key, *,
+                                     checkpoint=None, expected_record_count=None,
+                                     now=None, max_age_seconds=None) -> str:
+    """Verify a signed snapshot manifest and return its Merkle root hex.
+
+    Pass the result as ``expected_merkle_root`` to the retrieve calls and
+    configure replicas with the same ``snapshot_merkle_root``. With a
+    checkpoint, rollback/equivocation is rejected and the checkpoint
+    advances only after signature and freshness verify. This binds the
+    claimed snapshot to the dataset authority; it does not prove a
+    replica computed its PIR answer correctly.
+    """
+    from .pir_manifest import ManifestError
+
+    if expected_record_count is not None and manifest.record_count != expected_record_count:
+        raise ManifestError("manifest record_count does not match the client manifest")
+    if checkpoint is not None:
+        checkpoint.verify_and_advance(
+            manifest, authority_public_key, now=now, max_age_seconds=max_age_seconds)
+    else:
+        from .pir_manifest import verify_snapshot_manifest
+        verify_snapshot_manifest(
+            manifest, authority_public_key, now=now, max_age_seconds=max_age_seconds)
+    return manifest.merkle_root.hex()

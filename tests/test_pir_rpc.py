@@ -648,3 +648,56 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
                     records, server_id="replica-a", shared_key=key,
                     replay_cache_capacity=14, max_requests_per_second=0.1,
                     request_burst=1, replay_state_path=link)
+
+
+class ManifestBindingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_manifest_root_pins_replicas(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from anonlab.pir_commitment import AuthenticatedSnapshot
+        from anonlab.pir_manifest import (
+            ManifestError, SnapshotCheckpoint, sign_snapshot_manifest,
+        )
+        from anonlab.pir_rpc import pinned_merkle_root_from_manifest
+
+        records = tuple(bytes([i, i ^ 0x5A]) for i in range(16))
+        root = AuthenticatedSnapshot.build(records).root
+        authority = Ed25519PrivateKey.generate()
+        manifest = sign_snapshot_manifest(
+            private_key=authority, snapshot_id="snap-1", sequence=1,
+            created_at=int(time.time()), record_count=len(records),
+            merkle_root=root)
+        checkpoint = SnapshotCheckpoint()
+        pinned = pinned_merkle_root_from_manifest(
+            manifest, authority.public_key(), checkpoint=checkpoint,
+            expected_record_count=len(records))
+        self.assertEqual(pinned, root.hex())
+        # Rollback to an older sequence is rejected by the checkpoint.
+        older = sign_snapshot_manifest(
+            private_key=authority, snapshot_id="snap-0", sequence=0,
+            created_at=int(time.time()), record_count=len(records),
+            merkle_root=root)
+        with self.assertRaises(ManifestError):
+            pinned_merkle_root_from_manifest(
+                older, authority.public_key(), checkpoint=checkpoint)
+
+        keys = [secrets.token_bytes(32), secrets.token_bytes(32)]
+        servers = [
+            await AuthenticatedPirRpcServer(
+                records, server_id=f"bound-{i}", shared_key=keys[i],
+                snapshot_merkle_root=root).start()
+            for i in range(2)
+        ]
+        try:
+            endpoints = tuple(
+                PirRpcEndpoint(f"bound-{i}", "127.0.0.1", servers[i].port, keys[i])
+                for i in range(2))
+            result = await retrieve_two_server_pir_rpc(
+                endpoints, len(records), 3, record_bytes=2,
+                expected_merkle_root=pinned)
+            self.assertEqual(result.record, records[3])
+            with self.assertRaises(PirRpcProtocolError):
+                await retrieve_two_server_pir_rpc(
+                    endpoints, len(records), 3, record_bytes=2,
+                    expected_merkle_root="0" * 64)
+        finally:
+            await asyncio.gather(*(s.close() for s in servers))
