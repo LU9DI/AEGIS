@@ -33,6 +33,7 @@ from .ntor_experiment import (
     NtorReplayGuard,
     NtorSessionKeys,
     _raw_public_key,
+    _validate_public_key,
     client_finish,
     client_start,
     relay_respond,
@@ -206,8 +207,10 @@ class RelayDescriptor:
             raise ValueError("relay port must be within 1..65535")
         if not isinstance(self.identity_digest, bytes) or len(self.identity_digest) != 20:
             raise ValueError("relay identity digest must contain exactly 20 bytes")
-        if not isinstance(self.onion_public_key, bytes) or len(self.onion_public_key) != 32:
-            raise ValueError("relay onion public key must contain exactly 32 bytes")
+        # Canonical X25519 encoding, not just 32 bytes: an alias of a
+        # hop's onion key would evade the shared-onion-key circuit
+        # check while computing the same DH secret.
+        _validate_public_key(self.onion_public_key, "relay onion public key")
         if self.identity_public_key is not None:
             if not isinstance(self.identity_public_key, bytes) or len(self.identity_public_key) != 32:
                 raise ValueError("relay identity public key must contain exactly 32 bytes")
