@@ -16,6 +16,12 @@ _HASH = hashlib.sha256
 _LEAF_DOMAIN = b"AEGIS-PIR-MERKLE-v1/leaf\x00"
 _NODE_DOMAIN = b"AEGIS-PIR-MERKLE-v1/node\x00"
 _EMPTY_DOMAIN = b"AEGIS-PIR-MERKLE-v1/empty\x00"
+# Same resource bounds as the reference PIR database (anonlab.pir), so a
+# snapshot commitment can never cover a database the PIR layer would refuse
+# and building/verifying one cannot be used for unbounded memory or hashing.
+MAX_RECORDS = 65_536
+MAX_RECORD_BYTES = 1_048_576
+MAX_DATABASE_BYTES = 64 * 1024 * 1024
 
 
 def _leaf(index: int, record: bytes) -> bytes:
@@ -48,7 +54,29 @@ class AuthenticatedSnapshot:
 
     @classmethod
     def build(cls, records: Iterable[bytes]) -> "AuthenticatedSnapshot":
-        rows = tuple(bytes(row) for row in records)
+        # Strict bytes only: bytes(5) or iterating a bytes object would
+        # silently commit to fabricated zero-filled records, and an
+        # unbounded iterable could exhaust memory before any check ran.
+        if isinstance(records, (bytes, bytearray, str)) or records is None:
+            raise ValueError("records must be an iterable of bytes records")
+        collected: list[bytes] = []
+        total = 0
+        try:
+            iterator = iter(records)
+        except TypeError as exc:
+            raise ValueError("records must be an iterable of bytes records") from exc
+        for row in iterator:
+            if not isinstance(row, bytes):
+                raise ValueError("every record must be bytes")
+            if len(row) > MAX_RECORD_BYTES:
+                raise ValueError(f"record length must be within 0..{MAX_RECORD_BYTES} bytes")
+            total += len(row)
+            if total > MAX_DATABASE_BYTES:
+                raise ValueError(f"database exceeds {MAX_DATABASE_BYTES} bytes")
+            collected.append(row)
+            if len(collected) > MAX_RECORDS:
+                raise ValueError(f"record count must be within 0..{MAX_RECORDS}")
+        rows = tuple(collected)
         if not rows:
             root = _HASH(_EMPTY_DOMAIN).digest()
             return cls(root, 0, ((root,),), rows)
@@ -64,7 +92,7 @@ class AuthenticatedSnapshot:
         return cls(levels[-1][0], len(rows), tuple(levels), rows)
 
     def proof(self, index: int) -> InclusionProof:
-        if not 0 <= index < self.record_count:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < self.record_count:
             raise IndexError("record index out of range")
         cursor = index
         path: list[tuple[str, bytes]] = []
@@ -89,7 +117,9 @@ def verify_inclusion(root: bytes, proof: InclusionProof) -> bool:
                 or not isinstance(proof.record, bytes)
                 or not isinstance(proof.siblings, tuple)):
             return False
-        if proof.record_count <= 0 or not 0 <= proof.index < proof.record_count:
+        if not 1 <= proof.record_count <= MAX_RECORDS or not 0 <= proof.index < proof.record_count:
+            return False
+        if len(proof.record) > MAX_RECORD_BYTES:
             return False
         expected_depth = 0
         width = proof.record_count
