@@ -193,6 +193,12 @@ def _decode_b64(value: object, field_name: str) -> bytes:
 def _validate_key(key: bytes) -> None:
     if not isinstance(key, bytes) or len(key) < 32:
         raise ValueError("each PIR RPC pre-shared key must contain at least 32 bytes")
+    # Degenerate keys (all-zero, one repeated byte, short repeating pattern)
+    # are publicly guessable HMAC secrets; fail closed instead of silently
+    # accepting them. This bounded check catches patterned keys only -- it
+    # does not prove entropy, so keys must still come from a CSPRNG.
+    if len(set(key)) < 16:
+        raise ValueError("each PIR RPC pre-shared key must not be degenerate or patterned")
 
 
 def _validate_server_id(server_id: str) -> None:
