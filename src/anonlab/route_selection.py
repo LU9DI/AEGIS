@@ -103,6 +103,17 @@ class RelayCandidate:
         object.__setattr__(self, "failure_rate", fail)
 
 
+# Generous fail-closed caps: finite-but-huge penalties/multipliers would
+# overflow route scores to inf and silently corrupt selection ordering.
+MAX_POLICY_PENALTY_MS = 60_000.0
+MAX_GEOMETRY_MULTIPLIER = 100.0
+MAX_MIN_BANDWIDTH_MBPS = 1_000_000.0
+MAX_SAME_GROUP = 64
+MAX_SCORE_MS = 3_600_000.0
+MAX_RTT_FLOOR_PENALTY_FACTOR = 100.0
+MAX_RTT_FLOOR_TOLERANCE_MS = 60_000.0
+
+
 @dataclass(frozen=True, slots=True)
 class RoutePolicy:
     pinned_guard_id: str
@@ -134,27 +145,36 @@ class RoutePolicy:
     rtt_floor_tolerance_ratio: float = 0.15
 
     def __post_init__(self) -> None:
-        if not self.pinned_guard_id:
+        if not isinstance(self.pinned_guard_id, str) or not self.pinned_guard_id.strip():
             raise ValueError("pinned_guard_id is required; do not rotate entry guards per circuit")
+        caps = {
+            "min_bandwidth_mbps": MAX_MIN_BANDWIDTH_MBPS,
+            "geometry_multiplier": MAX_GEOMETRY_MULTIPLIER,
+        }
         for name in ("min_bandwidth_mbps", "unknown_link_penalty_ms", "geometry_multiplier", "load_penalty_ms", "bandwidth_penalty_ms_mbps", "failure_penalty_ms"):
             val = _finite_number(getattr(self, name), name)
-            if val < 0 or (name == "min_bandwidth_mbps" and val == 0):
+            if val < 0 or val > caps.get(name, MAX_POLICY_PENALTY_MS) or (name == "min_bandwidth_mbps" and val == 0):
                 raise ValueError(f"{name} is outside its valid range")
             object.__setattr__(self, name, val)
         for name in ("max_same_asn", "max_same_family", "max_same_subnet", "max_same_country"):
             value = getattr(self, name)
-            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-                raise ValueError(f"{name} must be an integer >= 1")
+            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_SAME_GROUP:
+                raise ValueError(f"{name} must be an integer within 1..{MAX_SAME_GROUP}")
         if self.max_score_ms is not None:
             cap = _finite_number(self.max_score_ms, "max_score_ms")
-            if cap <= 0:
-                raise ValueError("max_score_ms must be > 0")
+            if not 0 < cap <= MAX_SCORE_MS:
+                raise ValueError(f"max_score_ms must be within (0, {MAX_SCORE_MS:g}]")
             object.__setattr__(self, "max_score_ms", cap)
         if self.rtt_floor_mode not in ("off", "penalize", "drop"):
             raise ValueError('rtt_floor_mode must be "off", "penalize", or "drop"')
+        floor_caps = {
+            "rtt_floor_penalty_factor": MAX_RTT_FLOOR_PENALTY_FACTOR,
+            "rtt_floor_tolerance_ms": MAX_RTT_FLOOR_TOLERANCE_MS,
+            "rtt_floor_tolerance_ratio": 1.0,
+        }
         for name in ("rtt_floor_penalty_factor", "rtt_floor_tolerance_ms", "rtt_floor_tolerance_ratio"):
             val = _finite_number(getattr(self, name), name)
-            if val < 0 or (name == "rtt_floor_tolerance_ratio" and val >= 1):
+            if val < 0 or val > floor_caps[name] or (name == "rtt_floor_tolerance_ratio" and val >= 1):
                 raise ValueError(f"{name} is outside its valid range")
             object.__setattr__(self, name, val)
 
