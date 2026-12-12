@@ -38,6 +38,7 @@ from .ntor_experiment import (
     client_start,
     relay_respond,
 )
+from .directory import _validate_ed25519_public_key
 from .onion_protocol import MAX_FRAME_BYTES, frame, open_sealed, seal
 
 BOOTSTRAP_CREATE = b"C"
@@ -212,8 +213,15 @@ class RelayDescriptor:
         # check while computing the same DH secret.
         _validate_public_key(self.onion_public_key, "relay onion public key")
         if self.identity_public_key is not None:
-            if not isinstance(self.identity_public_key, bytes) or len(self.identity_public_key) != 32:
-                raise ValueError("relay identity public key must contain exactly 32 bytes")
+            # Small-order/non-canonical identity keys must never be pinned:
+            # cofactored Ed25519 accepts R=[S]B for arbitrary S when [k]A
+            # vanishes, so anyone could forge this relay's LINK_AUTH server
+            # signature (no private key) and impersonate its relay_id.
+            # Validating at construction covers every verify site that
+            # trusts the descriptor, including wire-supplied EXTEND targets.
+            _validate_ed25519_public_key(
+                self.identity_public_key, "relay identity public key"
+            )
             expected = hashlib.sha256(
                 b"MALEBOLGE/relay-identity/v1\x00" + self.identity_public_key
             ).digest()[:20]
@@ -589,6 +597,12 @@ class RelayNode:
                 raise ValueError("client link-authentication fields must be empty")
             replay_identity = bytes(20)
         elif mode == 1:
+            # peer_public is wire-supplied: reject small-order/non-canonical
+            # keys before verification, since cofactored Ed25519 accepts a
+            # forged R=[S]B signature under them with no private key. The
+            # directory check below runs only when a verifier is configured
+            # and cannot be the sole guard for this identity.
+            _validate_ed25519_public_key(peer_public, "initiating relay identity public key")
             expected_peer_id = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + peer_public).digest()[:20]
             if not hmac.compare_digest(expected_peer_id, peer_id):
                 raise ValueError("initiating relay identity does not match its public key")
