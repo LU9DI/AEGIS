@@ -471,6 +471,10 @@ async def _authenticate_relay_endpoint(
         target,
         initiator_identity_private_key=initiator_identity_private_key,
         initiator_directory_descriptor=initiator_directory_descriptor,
+        # Peer initiators always send mode-2 (signed issued-at) so the
+        # receiver's replay token can expire; anonymous clients stay
+        # mode 0 with no timestamp.
+        issued_at=int(time.time()) if initiator_identity_private_key is not None else None,
     )
     writer.write(frame(hello))
     await writer.drain()
@@ -709,7 +713,7 @@ class RelayNode:
         signature_start = descriptor_start + descriptor_length + (8 if mode == 2 else 0)
         if descriptor_length > LINK_DESCRIPTOR_MAX_BYTES or signature_start + LINK_SIGNATURE_BYTES != len(hello):
             raise ValueError("link-authentication descriptor length is invalid")
-        descriptor_bytes = hello[descriptor_start:signature_start]
+        descriptor_bytes = hello[descriptor_start:descriptor_start + descriptor_length]
         peer_signature = hello[signature_start:]
         if not hmac.compare_digest(target_id, self.identity_digest):
             raise ValueError("link-authentication hello names a different target relay")
