@@ -15,10 +15,35 @@ from typing import Iterable
 from .model import ExperimentConfig, ExperimentResult, NetworkProfile
 
 
+# Fail-closed bounds for caller-supplied flows, mirroring the model caps:
+# _add_burst iterates duration/bin_ms chunks, so a huge payload combined
+# with a negative start_ms loops effectively forever before reaching the
+# observation series, and NaN/negative values silently corrupt timings.
+# Caps are generous vs generated flows (start < duration <= 1 day,
+# payload clamped to 8_000..3_000_000).
+MAX_FLOW_START_MS = 86_400_000.0
+MAX_FLOW_PAYLOAD_BYTES = 1_000_000_000
+
+
 @dataclass(frozen=True, slots=True)
 class Flow:
     start_ms: float
     payload_bytes: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.start_ms, bool) or not isinstance(self.start_ms, (int, float)):
+            raise ValueError("flow start_ms must be a finite number")
+        try:
+            finite = math.isfinite(float(self.start_ms))
+        except OverflowError:
+            finite = False
+        if not finite or not 0 <= self.start_ms <= MAX_FLOW_START_MS:
+            raise ValueError(f"flow start_ms must be within 0..{MAX_FLOW_START_MS:g}")
+        if isinstance(self.payload_bytes, bool) or not isinstance(self.payload_bytes, int):
+            raise ValueError("flow payload_bytes must be an integer")
+        if not 1 <= self.payload_bytes <= MAX_FLOW_PAYLOAD_BYTES:
+            raise ValueError(
+                f"flow payload_bytes must be within 1..{MAX_FLOW_PAYLOAD_BYTES}")
 
 
 def generate_workload(config: ExperimentConfig) -> list[Flow]:

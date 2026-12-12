@@ -8,7 +8,7 @@ from anonlab.model import ExperimentConfig, Hop, NetworkProfile
 from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
-from anonlab.simulator import generate_workload, run_suite, simulate_profile
+from anonlab.simulator import Flow, generate_workload, run_suite, simulate_profile
 
 
 class SimulatorTests(unittest.TestCase):
@@ -138,6 +138,23 @@ class HopProfileBoundsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 make()
         self.assertEqual(NetworkProfile(name="p", hops=(hop,)).bottleneck_mbps, 10)
+    def test_invalid_flows_fail_closed(self) -> None:
+        # Huge payload + negative start made _add_burst iterate
+        # duration/bin_ms chunks effectively forever; NaN/negative
+        # values were silently accepted into timings.
+        for bad_start in (math.nan, math.inf, -1.0, -1e15, 86_400_000.1, True, "0", 10**400):
+            with self.subTest(start_ms=repr(bad_start)):
+                with self.assertRaises(ValueError):
+                    Flow(start_ms=bad_start, payload_bytes=1_000)
+        for bad_payload in (0, -5, 1_000_000_001, 10**18, True, 1.5, "1000"):
+            with self.subTest(payload_bytes=repr(bad_payload)):
+                with self.assertRaises(ValueError):
+                    Flow(start_ms=0.0, payload_bytes=bad_payload)
+        # Boundaries and generated-flow values stay accepted.
+        Flow(start_ms=0.0, payload_bytes=1)
+        Flow(start_ms=86_400_000.0, payload_bytes=1_000_000_000)
+        Flow(start_ms=1_000.0, payload_bytes=160_000)
+
 
 if __name__ == "__main__":
     unittest.main()
