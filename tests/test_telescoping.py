@@ -34,6 +34,7 @@ try:
         LINK_HELLO,
         LINK_SERVER_DOMAIN,
         _link_hello,
+        _authenticate_relay_endpoint,
     )
     from anonlab.ntor_experiment import client_finish, client_start
     from anonlab.onion_protocol import seal
@@ -1382,3 +1383,41 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PeerHelloMode2WiringTest(unittest.IsolatedAsyncioTestCase):
+    async def test_peer_initiator_sends_mode2_hello(self) -> None:
+        target_identity = Ed25519PrivateKey.generate()
+        target_public = target_identity.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        digest = __import__("hashlib").sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + target_public).digest()[:20]
+        target = RelayNode(digest, X25519PrivateKey.generate(),
+                           identity_private_key=target_identity)
+        target.port = 9
+        captured = {}
+
+        async def handle(reader, writer):
+            hello = await read_frame(reader)
+            captured["hello"] = hello
+            sig = target_identity.sign(LINK_SERVER_DOMAIN + hello + digest)
+            writer.write(frame(LINK_AUTH + sig))
+            await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        target.port = port
+        descriptor = target.descriptor
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            await _authenticate_relay_endpoint(
+                reader, writer, descriptor,
+                initiator_identity_private_key=Ed25519PrivateKey.generate())
+            writer.close()
+        finally:
+            server.close()
+            await server.wait_closed()
+        hello = captured["hello"]
+        self.assertTrue(hello.startswith(LINK_HELLO))
+        self.assertEqual(hello[len(LINK_HELLO)], 2)
