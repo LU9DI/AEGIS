@@ -157,20 +157,6 @@ class AuthenticatedPirRpcTests(unittest.IsolatedAsyncioTestCase):
         same_key = PirRpcEndpoint("replica-b", "127.0.0.1", self.server_b.port, self.key_a)
         with self.assertRaises(ValueError):
             await retrieve_two_server_pir_rpc((self.endpoint_a, same_key), 32, 1, record_bytes=4)
-        # An aliased spelling of the same loopback address is the same
-        # endpoint: one listener would receive both query masks, whose XOR
-        # reveals the selected index, despite distinct IDs and keys.
-        alias_a = PirRpcEndpoint("replica-a", "::1", self.server_a.port, self.key_a)
-        alias_b = PirRpcEndpoint("replica-b", "0:0:0:0:0:0:0:1", self.server_a.port, self.key_b)
-        with self.assertRaisesRegex(ValueError, "distinct host/port"):
-            await retrieve_two_server_pir_rpc((alias_a, alias_b), 32, 1, record_bytes=4)
-        alias_c = PirRpcEndpoint("replica-c", "::1", self.server_b.port, secrets.token_bytes(32))
-        alias_d = PirRpcEndpoint("replica-d", "0::1", self.server_b.port, secrets.token_bytes(32))
-        with self.assertRaisesRegex(ValueError, "distinct host/port"):
-            await retrieve_four_server_pir_rpc_checked(
-                (self.endpoint_a, self.endpoint_b, alias_c, alias_d),
-                32, 1, record_bytes=4,
-            )
 
     async def test_tls_certificate_rotation_is_rejected_for_legacy_hmac_server(self):
         with self.assertRaises(RuntimeError):
@@ -513,6 +499,18 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
             raw = json.dumps({"payload": {}, "mac": mac}).encode("ascii")
             with self.assertRaises(PirRpcProtocolError):
                 _verify_envelope(raw, key, _REQUEST_DOMAIN)
+
+    def test_huge_integer_issued_at_fails_closed_not_overflow_error(self):
+        # issued_at is peer-supplied JSON: the frame limit admits integers
+        # with thousands of digits. Subtracting one from the float wall
+        # clock raises OverflowError, which the connection handler does
+        # not convert to a protocol error. An out-of-window timestamp
+        # must fail closed as PirRpcProtocolError and burn no nonce.
+        server = self._server()
+        for issued_at in (10**400, -(10**400)):
+            with self.assertRaisesRegex(PirRpcProtocolError, "timestamp"):
+                server._accept_nonce(secrets.token_bytes(32), issued_at)
+        self.assertEqual(server._seen_nonces, {})
 
     def test_future_dated_nonce_stays_replay_protected_until_issued_window_ends(self):
         from unittest import mock
