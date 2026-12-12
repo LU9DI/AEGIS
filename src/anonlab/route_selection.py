@@ -21,9 +21,18 @@ _FIBRE_KM_PER_MS = 200.0  # approximate propagation speed in fibre, not a route 
 
 
 def _finite_number(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a finite number")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        # A several-hundred-digit JSON integer parses fine but cannot
+        # convert to float; math.isfinite raises OverflowError for it,
+        # escaping the ValueError contract callers (and main) rely on.
+        raise ValueError(f"{name} must be a finite number") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    return number
 
 
 @dataclass(frozen=True, slots=True)

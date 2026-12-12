@@ -106,6 +106,17 @@ MAX_SCHEDULER_DRAIN_COMMANDS = 32
 MAX_SCHEDULER_TRACE_ITEMS = 8192
 
 
+def _is_finite_number(value: object) -> bool:
+    """Finite as a float; huge ints overflow float conversion (OverflowError
+    from math.isfinite) and must fail closed as invalid, not crash."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
 def relay_id_for(identity_digest: bytes) -> str:
     if not isinstance(identity_digest, bytes) or len(identity_digest) != 20:
         raise ValueError("relay identity digest must contain exactly 20 bytes")
@@ -1864,10 +1875,7 @@ class TelescopingClient:
             ("idle_timeout_seconds", idle_timeout_seconds),
             ("max_lifetime_seconds", max_lifetime_seconds),
         ):
-            if (
-                not isinstance(value, (int, float)) or isinstance(value, bool)
-                or not math.isfinite(value) or value <= 0
-            ):
+            if not _is_finite_number(value) or value <= 0:
                 raise ValueError(f"{name} must be a finite positive number")
         if not isinstance(max_active_streams, int) or isinstance(max_active_streams, bool) or not 1 <= max_active_streams <= 4096:
             raise ValueError("max_active_streams must be within 1..4096")
@@ -1878,9 +1886,7 @@ class TelescopingClient:
         ):
             raise ValueError(f"window_update_batch_bytes must be within 1..{MAX_STREAM_WINDOW_BYTES}")
         if (
-            not isinstance(window_update_max_delay_seconds, (int, float))
-            or isinstance(window_update_max_delay_seconds, bool)
-            or not math.isfinite(window_update_max_delay_seconds)
+            not _is_finite_number(window_update_max_delay_seconds)
             or not 0 < window_update_max_delay_seconds <= 1.0
         ):
             raise ValueError("window_update_max_delay_seconds must be finite and within (0, 1.0]")

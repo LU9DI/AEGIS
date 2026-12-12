@@ -84,8 +84,10 @@ async def run_mixed_workload_benchmark(
     if (
         not isinstance(window_update_max_delay_seconds, (int, float))
         or isinstance(window_update_max_delay_seconds, bool)
-        or not math.isfinite(window_update_max_delay_seconds)
+        # Range before isfinite: math.isfinite(huge int) raises
+        # OverflowError instead of failing this ValueError check.
         or not 0 < window_update_max_delay_seconds <= 1.0
+        or not math.isfinite(window_update_max_delay_seconds)
     ):
         raise ValueError("window_update_max_delay_seconds must be finite and within (0, 1.0]")
     if not isinstance(seed, int) or isinstance(seed, bool):
@@ -433,8 +435,10 @@ async def run_mixed_scheduler_comparison(
     if (
         not isinstance(window_update_max_delay_seconds, (int, float))
         or isinstance(window_update_max_delay_seconds, bool)
-        or not math.isfinite(window_update_max_delay_seconds)
+        # Range before isfinite: math.isfinite(huge int) raises
+        # OverflowError instead of failing this ValueError check.
         or not 0 < window_update_max_delay_seconds <= 1.0
+        or not math.isfinite(window_update_max_delay_seconds)
     ):
         raise ValueError("window_update_max_delay_seconds must be finite and within (0, 1.0]")
     rows: list[dict[str, Any]] = []

@@ -95,5 +95,12 @@ class MixedWorkloadBenchmarkTests(unittest.IsolatedAsyncioTestCase):
             await run_mixed_workload_benchmark(profile=DEFAULT_PROFILES["loopback"], bulk_bytes=10)
         with self.assertRaisesRegex(ValueError, "request_bytes"):
             await run_mixed_workload_benchmark(profile=DEFAULT_PROFILES["loopback"], request_bytes=2)
+        with self.assertRaisesRegex(ValueError, "window_update_max_delay_seconds"):
+            await run_mixed_workload_benchmark(
+                profile=DEFAULT_PROFILES["loopback"],
+                window_update_max_delay_seconds=10**400)
+        with self.assertRaisesRegex(ValueError, "window_update_max_delay_seconds"):
+            await run_mixed_scheduler_comparison(
+                profile_name="loopback", window_update_max_delay_seconds=10**400)
         with self.assertRaisesRegex(ValueError, "trials"):
             await run_mixed_scheduler_comparison(profile_name="loopback", trials=0)

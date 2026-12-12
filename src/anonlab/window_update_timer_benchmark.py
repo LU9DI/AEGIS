@@ -42,13 +42,23 @@ def _median(values: Sequence[float]) -> float | None:
     return float(statistics.median(values)) if values else None
 
 
+def _is_finite_number(value: object) -> bool:
+    """Finite as a float; huge ints overflow float conversion (OverflowError
+    from math.isfinite) and must fail closed as invalid, not crash."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
 def _validate_timer_values(timer_values_ms: Sequence[float]) -> tuple[float, ...]:
     if not isinstance(timer_values_ms, (tuple, list)) or not timer_values_ms:
         raise ValueError("timer_values_ms must be a non-empty list or tuple")
     normalized: list[float] = []
     for value in timer_values_ms:
-        if (not isinstance(value, (int, float)) or isinstance(value, bool)
-                or not math.isfinite(value) or not 0.1 <= float(value) <= 100.0):
+        if not _is_finite_number(value) or not 0.1 <= float(value) <= 100.0:
             raise ValueError("each timer value must be finite and within 0.1..100 ms")
         value = float(value)
         if value in normalized:
@@ -61,14 +71,12 @@ def _validate_timer_values(timer_values_ms: Sequence[float]) -> tuple[float, ...
 
 def summarize_timer_sensitivity(runs: list[dict[str, Any]], control_timer_ms: float = CONTROL_TIMER_MS) -> dict[str, Any]:
     """Summarize each timer value with medians and paired per-trial deltas."""
-    if (not isinstance(control_timer_ms, (int, float)) or isinstance(control_timer_ms, bool)
-            or not math.isfinite(control_timer_ms) or not 0.1 <= control_timer_ms <= 100.0):
+    if not _is_finite_number(control_timer_ms) or not 0.1 <= control_timer_ms <= 100.0:
         raise ValueError("control_timer_ms must be finite and within 0.1..100 ms")
     by_timer: dict[float, list[dict[str, Any]]] = {}
     for row in runs:
         value = row.get("window_update_max_delay_ms")
-        if (not isinstance(value, (int, float)) or isinstance(value, bool)
-                or not math.isfinite(value)):
+        if not _is_finite_number(value):
             raise ValueError("each run must have a finite window_update_max_delay_ms")
         by_timer.setdefault(float(value), []).append(row)
     control_key = float(control_timer_ms)
