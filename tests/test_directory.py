@@ -988,6 +988,38 @@ class SignedDirectoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "small-order|non-canonical"):
                     self.verifier.verify_descriptor(signed, now=self.now + 1)
 
+    def test_low_order_or_noncanonical_onion_key_rejected(self) -> None:
+        # A low-order X25519 onion key yields a known/all-zero shared
+        # secret (or a handshake that can only fail), so a certified
+        # descriptor carrying one is at best circuit DoS. A non-canonical
+        # alias with the masked top bit set computes the *same* shared
+        # secret as the honest key while comparing unequal as bytes,
+        # evading the duplicate-onion-key circuit check. Both must be
+        # refused at creation and verification.
+        prime = 2**255 - 19
+        honest = raw_x25519_public(self.onion_private)
+        aliases = [honest[:31] + bytes([honest[31] | 0x80])]
+        bad_keys = [
+            bytes(32),
+            bytes([1]) + bytes(31),
+            (prime - 1).to_bytes(32, "little"),
+            bytes.fromhex(
+                "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+            ),
+            *aliases,
+        ]
+        for onion_key in bad_keys:
+            with self.subTest(onion_key=onion_key.hex()):
+                with self.assertRaisesRegex(ValueError, "onion_public_key.*(low-order|non-canonical)"):
+                    create_relay_descriptor(
+                        self.identity_private, onion_key, "127.0.0.1", 9001,
+                        now=self.now, valid_for_seconds=3600, sequence=2,
+                    )
+                tampered = copy.deepcopy(self.descriptor)
+                tampered["onion_public_key"] = onion_key.hex()
+                with self.assertRaisesRegex(ValueError, "onion_public_key.*(low-order|non-canonical)"):
+                    self.verifier.verify_descriptor(tampered, now=self.now + 1)
+
     def test_small_order_or_noncanonical_authority_key_rejected(self) -> None:
         prime = 2**255 - 19
         noncanonical = (prime + 1).to_bytes(32, "little")  # y = p+1 aliases y=1

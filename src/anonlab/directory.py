@@ -41,6 +41,10 @@ try:
         Ed25519PrivateKey,
         Ed25519PublicKey,
     )
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+        X25519PublicKey,
+    )
 except ImportError as exc:  # pragma: no cover - optional research dependency
     raise RuntimeError(
         "The signed-directory experiment requires: "
@@ -157,6 +161,40 @@ def _validate_ed25519_public_key(public_key: bytes, label: str) -> None:
         raise ValueError(f"{label} is a small-order Ed25519 public key")
 
 
+# Fixed probe scalar for the low-order check below; its value is not a
+# secret and the derived output is discarded after the all-zero test.
+_X25519_PROBE_PRIVATE_KEY = X25519PrivateKey.from_private_bytes(bytes([1]) * 32)
+
+
+def _validate_x25519_public_key(public_key: bytes, label: str) -> None:
+    """Reject low-order and non-canonical X25519 (onion) public keys.
+
+    A low-order onion key makes every X25519 exchange produce the
+    all-zero/known shared secret (OpenSSL refuses it), so a certified
+    descriptor carrying one can only fail circuit construction -- or,
+    with a consumer that skips the all-zero check, silently key the
+    hop with a secret anyone knows. Non-canonical encodings are just
+    as bad: X25519 masks the top bit and reduces ``u`` modulo ``p``,
+    so an alias computes the same shared secret as the honest key
+    while comparing unequal as bytes, evading the duplicate-onion-key
+    circuit check. Require the canonical encoding (top bit clear,
+    ``u < p``) and a non-degenerate probe exchange; honestly generated
+    keys are prime-order and always pass.
+    """
+    if not isinstance(public_key, bytes) or len(public_key) != ONION_PUBLIC_KEY_BYTES:
+        raise ValueError(f"{label} must be exactly 32 bytes")
+    if public_key[31] & 0x80 or int.from_bytes(public_key, "little") >= _ED25519_PRIME:
+        raise ValueError(f"{label} is a non-canonical X25519 public key")
+    try:
+        shared = _X25519_PROBE_PRIVATE_KEY.exchange(
+            X25519PublicKey.from_public_bytes(public_key)
+        )
+    except ValueError as exc:
+        raise ValueError(f"{label} is a low-order X25519 public key") from exc
+    if not any(shared):
+        raise ValueError(f"{label} is a low-order X25519 public key")
+
+
 def _hex_field(value: Any, label: str, pattern: re.Pattern[str]) -> bytes:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise ValueError(f"{label} must be canonical lowercase hexadecimal")
@@ -212,7 +250,8 @@ def _descriptor_body(descriptor: Mapping[str, Any]) -> dict[str, Any]:
     _validate_ed25519_public_key(identity_public, "identity_public_key")
     if not hmac.compare_digest(relay_identity_digest(identity_public).hex(), relay_id):
         raise ValueError("relay_id does not match identity_public_key")
-    _hex_field(body["onion_public_key"], "onion_public_key", _HEX_32)
+    onion_public = _hex_field(body["onion_public_key"], "onion_public_key", _HEX_32)
+    _validate_x25519_public_key(onion_public, "onion_public_key")
     _validate_endpoint(body["host"], body["port"])
     for name in ("not_before", "expires_at", "sequence"):
         value = body[name]
