@@ -30,7 +30,9 @@ except ImportError as exc:  # pragma: no cover - depends on optional extra
 from .directory import (
     _acquire_state_file_lock,
     _persist_state_file,
+    _public_bytes,
     _release_state_file_lock,
+    _validate_ed25519_public_key,
     _validate_state_parent,
 )
 
@@ -116,6 +118,18 @@ def verify_snapshot_manifest(
                          manifest.created_at, manifest.record_count, manifest.merkle_root)
         if not isinstance(manifest.signature, bytes) or len(manifest.signature) != 64:
             raise ManifestError("invalid Ed25519 signature length")
+        # A small-order/non-canonical authority key must never reach
+        # verification: cofactored Ed25519 accepts R=[S]B for arbitrary S
+        # when [k]A vanishes, so anyone could forge a high-sequence
+        # manifest (no private key needed), poison the anti-rollback
+        # checkpoint, and pin clients to an attacker-chosen snapshot.
+        # Same check the directory applies to identity/authority keys.
+        try:
+            _validate_ed25519_public_key(
+                _public_bytes(public_key), "manifest authority public key"
+            )
+        except ValueError as exc:
+            raise ManifestError(str(exc)) from exc
         public_key.verify(manifest.signature, _MANIFEST_DOMAIN + _canonical(manifest.payload()))
     except InvalidSignature as exc:
         raise ManifestError("snapshot manifest signature verification failed") from exc
