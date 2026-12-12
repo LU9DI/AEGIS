@@ -190,6 +190,51 @@ class OnionPrototypeTests(unittest.TestCase):
         self.assertEqual(len(result["results"]["transfer_trials"]), 2)
         self.assertGreater(result["results"]["payload_goodput_mbps_median"], 0)
 
+    def test_build_request_rejects_type_confused_ports_and_payload(self) -> None:
+        key, cid = b"k" * 32, b"c" * 16
+        for ports, dest, payload in (
+            ([12001.5], 12002, b"x"),   # float must not truncate to 12001
+            ([True], 12002, b"x"),      # bool must not become port 1
+            (["12001"], 12002, b"x"),
+            ([12001], 12002.9, b"x"),
+            ([12001], True, b"x"),
+            ([12001], 12002, "x"),
+            ([12001], 12002, bytearray(b"x")),
+        ):
+            with self.subTest(ports=ports, dest=dest, payload=type(payload)):
+                with self.assertRaises(ValueError):
+                    build_request(payload, ports, [key], dest, circuit_id=cid)
+
+    def test_build_request_bounds_hops_and_rejects_shared_hop_identity(self) -> None:
+        cid = b"c" * 16
+        keys = [bytes([i]) * 32 for i in range(6)]
+        with self.assertRaisesRegex(ValueError, "hops"):
+            build_request(b"x", list(range(12001, 12007)), keys, 12010, circuit_id=cid)
+        with self.assertRaisesRegex(ValueError, "share an onion key"):
+            build_request(b"x", [12001, 12002], [keys[0], keys[0]], 12003, circuit_id=cid)
+        with self.assertRaisesRegex(ValueError, "repeat a relay endpoint"):
+            build_request(b"x", [12001, 12001], keys[:2], 12003, circuit_id=cid)
+        # Five distinct hops remain valid.
+        packet = build_request(b"x", list(range(12001, 12006)), keys[:5], 12010, circuit_id=cid)
+        self.assertEqual(parse_request_layer(keys[0], "relay-1", packet)["next_port"], 12002)
+
+    def test_strict_types_fail_closed_across_public_api(self) -> None:
+        key, cid = b"k" * 32, b"c" * 16
+        for bad in ("5", 2.5, True, 0, -1):
+            with self.subTest(max_circuits=bad), self.assertRaises(ValueError):
+                CircuitReplayGuard(max_circuits=bad)
+        for fn in (
+            lambda: seal("k" * 32, b"x", b"a"),
+            lambda: seal(key, "x", b"a"),
+            lambda: seal(key, b"x", "a"),
+            lambda: open_sealed(key, "x" * 40, b"a"),
+            lambda: frame("x"),
+            lambda: parse_request_layer(key, 123, b"x" * 40),
+            lambda: wrap_response(key, "relay-1", "x", circuit_id=cid, sequence=0),
+        ):
+            with self.assertRaises(ValueError):
+                fn()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,9 @@ TAG_BYTES = 16
 CIRCUIT_ID_BYTES = 16
 MAX_SEQUENCE = (1 << 64) - 1
 MAX_FRAME_BYTES = 16 * 1024 * 1024
+# Same circuit-length bound as telescoping.MAX_HOPS: an unbounded hop list
+# lets a caller force unbounded nested-AEAD work/memory from a tiny payload.
+MAX_HOPS = 5
 # Encrypted request header: version(1), flags(1), next_port(2), payload_len(4),
 # circuit_id(16), sequence(8). Sequence and identifier remain hidden by AEAD.
 _REQUEST_HEADER = struct.Struct("!BBHI16sQ")
@@ -42,8 +45,8 @@ class CircuitReplayGuard:
     """
 
     def __init__(self, max_circuits: int = 100_000) -> None:
-        if max_circuits < 1:
-            raise ValueError("max_circuits must be positive")
+        if not isinstance(max_circuits, int) or isinstance(max_circuits, bool) or max_circuits < 1:
+            raise ValueError("max_circuits must be a positive integer")
         self._max_circuits = max_circuits
         self._seen: set[bytes] = set()
 
@@ -61,8 +64,28 @@ class CircuitReplayGuard:
         return len(self._seen)
 
 
+def _require_bytes(name: str, value: object) -> bytes:
+    if not isinstance(value, bytes):
+        raise ValueError(f"{name} must be bytes")
+    return value
+
+
+def _require_key(key: object) -> bytes:
+    key = _require_bytes("key", key)
+    if len(key) != 32:
+        raise ValueError("ChaCha20-Poly1305 keys must contain exactly 32 bytes")
+    return key
+
+
+def _require_port(name: str, port: object) -> int:
+    # bool/float must not silently truncate into a different relay port.
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise ValueError(f"{name} must be an integer TCP port in 1..65535")
+    return port
+
+
 def _aad(direction: bytes, relay_id: str) -> bytes:
-    if not relay_id or len(relay_id) > 80 or not relay_id.isascii():
+    if not isinstance(relay_id, str) or not relay_id or len(relay_id) > 80 or not relay_id.isascii():
         raise ValueError("relay_id must be 1..80 ASCII characters")
     return direction + relay_id.encode("ascii")
 
@@ -75,21 +98,24 @@ def _validate_circuit_fields(circuit_id: bytes, sequence: int) -> None:
 
 
 def seal(key: bytes, plaintext: bytes, associated_data: bytes) -> bytes:
-    if len(key) != 32:
-        raise ValueError("ChaCha20-Poly1305 keys must contain exactly 32 bytes")
+    key = _require_key(key)
+    _require_bytes("plaintext", plaintext)
+    _require_bytes("associated_data", associated_data)
     nonce = os.urandom(NONCE_BYTES)
     return nonce + ChaCha20Poly1305(key).encrypt(nonce, plaintext, associated_data)
 
 
 def open_sealed(key: bytes, envelope: bytes, associated_data: bytes) -> bytes:
-    if len(key) != 32:
-        raise ValueError("ChaCha20-Poly1305 keys must contain exactly 32 bytes")
+    key = _require_key(key)
+    _require_bytes("envelope", envelope)
+    _require_bytes("associated_data", associated_data)
     if len(envelope) < NONCE_BYTES + TAG_BYTES:
         raise ValueError("encrypted envelope is too short")
     return ChaCha20Poly1305(key).decrypt(envelope[:NONCE_BYTES], envelope[NONCE_BYTES:], associated_data)
 
 
 def frame(payload: bytes) -> bytes:
+    _require_bytes("payload", payload)
     if len(payload) > MAX_FRAME_BYTES:
         raise ValueError(f"frame exceeds maximum of {MAX_FRAME_BYTES} bytes")
     return struct.pack("!I", len(payload)) + payload
@@ -130,17 +156,27 @@ def build_request(
     sequence: int = 0,
 ) -> bytes:
     """Create nested binary layers; relays authenticate/decrypt only their own layer."""
+    _require_bytes("payload", payload)
+    if not isinstance(relay_ports, (list, tuple)) or not isinstance(keys, (list, tuple)):
+        raise ValueError("relay_ports and keys must be lists or tuples")
     if not relay_ports or len(relay_ports) != len(keys):
         raise ValueError("relay_ports and keys must have the same non-zero length")
-    if any(not 1 <= port <= 65535 for port in relay_ports):
-        raise ValueError("relay port outside the TCP port range")
-    if not 1 <= destination_port <= 65535:
-        raise ValueError("destination port outside the TCP port range")
-    if any(len(key) != 32 for key in keys):
-        raise ValueError("every relay key must contain 32 bytes")
+    if len(relay_ports) > MAX_HOPS:
+        raise ValueError(f"circuit exceeds maximum of {MAX_HOPS} hops")
+    ports = [_require_port("relay port", port) for port in relay_ports]
+    if len(set(ports)) != len(ports):
+        raise ValueError("circuit must not repeat a relay endpoint across hops")
+    destination_port = _require_port("destination_port", destination_port)
+    checked_keys = [_require_key(key) for key in keys]
+    if len(set(checked_keys)) != len(checked_keys):
+        raise ValueError("circuit must not share an onion key across hops")
+    relay_ports, keys = ports, checked_keys
     _validate_circuit_fields(circuit_id, sequence)
-    if len(payload) > MAX_FRAME_BYTES:
-        raise ValueError(f"payload exceeds maximum of {MAX_FRAME_BYTES} bytes")
+    # The nested envelope must fit the frame bound relays enforce on read;
+    # each hop adds header + nonce + tag overhead.
+    overhead = len(relay_ports) * (_REQUEST_HEADER.size + NONCE_BYTES + TAG_BYTES)
+    if len(payload) + overhead > MAX_FRAME_BYTES:
+        raise ValueError(f"payload exceeds maximum of {MAX_FRAME_BYTES} bytes once wrapped")
 
     inner = payload
     for index in range(len(relay_ports) - 1, -1, -1):
@@ -160,6 +196,7 @@ def wrap_response(
     sequence: int,
 ) -> bytes:
     _validate_circuit_fields(circuit_id, sequence)
+    _require_bytes("payload", payload)
     if len(payload) > MAX_FRAME_BYTES:
         raise ValueError(f"response exceeds maximum of {MAX_FRAME_BYTES} bytes")
     header = _RESPONSE_HEADER.pack(VERSION, circuit_id, sequence, len(payload))
