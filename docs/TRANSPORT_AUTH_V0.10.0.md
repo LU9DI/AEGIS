@@ -59,3 +59,17 @@ no timestamp or server challenge, so expiring them would reopen peer
 impersonation by replay. Adding a timestamp/challenge to the hello (and
 durable replay state across restarts) remains an open protocol decision;
 transport confidentiality and WAN deployment are still not provided.
+
+## Update 2026-12-12 — durable PIR replay state (issue #30, opt-in)
+
+`AuthenticatedPirRpcServer(replay_state_path=...)` persists admitted
+PIR nonces in an append-only 0600 file opened `O_NOFOLLOW`. Admission
+holds an exclusive `flock` across reload-check-append-`fsync`, so
+overlapping old/new processes cannot both admit one nonce, and a crash
+after admission still rejects its replay after restart. Corrupt or
+symlinked state fails closed at startup; capacity and file size stay
+bounded by the configured replay capacity, expired entries compact
+under the same lock. Limits, honestly: expiry is persisted wall time,
+so host/backup clock rollback can reopen a window until wall expiry;
+same-UID attackers who can rewrite the state file are out of scope
+(protect the directory); default remains in-memory only.

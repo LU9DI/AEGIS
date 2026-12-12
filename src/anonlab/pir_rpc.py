@@ -17,11 +17,13 @@ import asyncio
 import base64
 from collections import OrderedDict
 from dataclasses import dataclass, field
+import fcntl
 import hashlib
 import hmac
 import ipaddress
 import json
 import math
+import os
 from pathlib import Path
 import secrets
 import ssl
@@ -242,6 +244,94 @@ def required_replay_cache_capacity(max_requests_per_second: float, request_burst
     return request_burst + math.ceil(max_requests_per_second * NONCE_RETENTION_SECONDS - 1e-9) + 1
 
 
+class _DurableReplayState:
+    """Append-only durable nonce log (issue #30), opt-in.
+
+    One ``<nonce-hex> <wall-expiry>`` line per admitted nonce. Admission
+    is serialized across processes with an exclusive flock held across
+    reload-check-append-fsync, so overlapping old/new servers cannot both
+    admit the same nonce. The file is opened O_NOFOLLOW with mode 0600;
+    a symlinked or corrupt state fails closed at startup. Expiry is by
+    persisted wall expiry: host/backup rollback can resurrect entries
+    only until their wall expiry, and rolling the host clock back past
+    an expiry reopens that window -- durable state does not fix an
+    untrusted host clock, it only survives process restarts.
+    """
+
+    def __init__(self, path: Path, capacity: int) -> None:
+        self._path = path
+        self._capacity = capacity
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        except OSError as exc:
+            raise ValueError(f"replay_state_path is not usable: {exc}") from exc
+        self._fd = fd
+        try:
+            os.fchmod(fd, 0o600)
+            self.load()
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def load(self) -> dict[bytes, float]:
+        fcntl.flock(self._fd, fcntl.LOCK_EX)
+        try:
+            return self._load_locked()
+        finally:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+
+    def _load_locked(self) -> dict[bytes, float]:
+        size = os.fstat(self._fd).st_size
+        if size > self._capacity * 96:
+            raise ValueError("replay state file exceeds bounded size")
+        os.lseek(self._fd, 0, os.SEEK_SET)
+        raw = b""
+        while len(raw) < size:
+            chunk = os.read(self._fd, size - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+        entries: dict[bytes, float] = {}
+        for line in raw.splitlines():
+            parts = line.split(b" ")
+            if len(parts) != 2:
+                raise ValueError("replay state file is corrupt")
+            try:
+                nonce = bytes.fromhex(parts[0].decode("ascii"))
+                expiry = float(parts[1])
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise ValueError("replay state file is corrupt") from exc
+            if len(nonce) != NONCE_BYTES or not math.isfinite(expiry):
+                raise ValueError("replay state file is corrupt")
+            entries[nonce] = max(expiry, entries.get(nonce, expiry))
+        if len(entries) > self._capacity:
+            raise ValueError("replay state exceeds configured capacity")
+        return entries
+
+    def accept(self, nonce: bytes, wall_expiry: float, now: float) -> None:
+        fcntl.flock(self._fd, fcntl.LOCK_EX)
+        try:
+            entries = self._load_locked()
+            live = {n: e for n, e in entries.items() if e >= now}
+            if nonce in live:
+                raise PirRpcProtocolError("request replay detected")
+            if len(live) >= self._capacity:
+                raise PirRpcProtocolError("replay cache is full; failing closed")
+            line = f"{nonce.hex()} {wall_expiry:.3f}\n".encode("ascii")
+            if len(entries) > 2 * self._capacity or len(live) < len(entries):
+                # Compact expired history under the same lock.
+                os.lseek(self._fd, 0, os.SEEK_SET)
+                os.ftruncate(self._fd, 0)
+                for n, e in live.items():
+                    os.write(self._fd, f"{n.hex()} {e:.3f}\n".encode("ascii"))
+            else:
+                os.lseek(self._fd, 0, os.SEEK_END)
+            os.write(self._fd, line)
+            os.fsync(self._fd)
+        finally:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+
+
 class AuthenticatedPirRpcServer:
     """One RPC endpoint over a fixed replicated database.
 
@@ -264,6 +354,7 @@ class AuthenticatedPirRpcServer:
         request_timeout_seconds: float = RPC_READ_TIMEOUT_SECONDS,
         max_requests_per_second: float = DEFAULT_MAX_REQUESTS_PER_SECOND,
         request_burst: int = DEFAULT_REQUEST_BURST,
+        replay_state_path: str | Path | None = None,
     ) -> None:
         _validate_server_id(server_id)
         if shared_key is not None:
@@ -331,6 +422,18 @@ class AuthenticatedPirRpcServer:
         self._replay_capacity = replay_cache_capacity
         # nonce -> (wall-clock expiry, monotonic retention deadline)
         self._seen_nonces: OrderedDict[bytes, tuple[float, float]] = OrderedDict()
+        self._durable_replay: _DurableReplayState | None = None
+        if replay_state_path is not None:
+            self._durable_replay = _DurableReplayState(
+                Path(replay_state_path), replay_cache_capacity)
+            wall_now = time.time()
+            monotonic_now = time.monotonic()
+            for nonce, wall_expiry in self._durable_replay.load().items():
+                if wall_expiry >= wall_now:
+                    self._seen_nonces[nonce] = (
+                        wall_expiry,
+                        monotonic_now + max(0.0, wall_expiry - wall_now),
+                    )
         self._wall_clock_high_water: float | None = None
         self._active_connections = 0
         self._rate_limiter = _GlobalTokenBucket(float(max_requests_per_second), request_burst)
@@ -487,6 +590,10 @@ class AuthenticatedPirRpcServer:
         if len(self._seen_nonces) >= self._replay_capacity:
             raise PirRpcProtocolError("replay cache is full; failing closed")
         wall_expiry = issued_at + MAX_CLOCK_SKEW_SECONDS
+        if self._durable_replay is not None:
+            # Atomic across processes and fsynced before admission; a
+            # crash after this point still rejects the replay on restart.
+            self._durable_replay.accept(nonce, float(wall_expiry), now)
         monotonic_deadline = monotonic_now + max(0.0, wall_expiry - now)
         self._seen_nonces[nonce] = (wall_expiry, monotonic_deadline)
 
