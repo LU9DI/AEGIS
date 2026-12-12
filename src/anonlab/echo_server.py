@@ -15,6 +15,9 @@ def _require_port(port: int, label: str) -> None:
         raise ValueError(f"{label} must be within 0..65535")
 
 MAX_ACTIVE_CONNECTIONS = 128
+# Idle connections must not hold one of the capped slots forever
+# (slowloris); the onion relay already bounds frame reads at 60 s.
+IDLE_TIMEOUT_S = 60.0
 _active_connections = 0
 
 
@@ -33,12 +36,12 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) ->
 async def _handle_capped(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     try:
         while True:
-            data = await reader.read(64 * 1024)
+            data = await asyncio.wait_for(reader.read(64 * 1024), timeout=IDLE_TIMEOUT_S)
             if not data:
                 break
             writer.write(data)
             await writer.drain()
-    except (ConnectionError, OSError):
+    except (ConnectionError, OSError, TimeoutError):
         pass
     finally:
         writer.close()
