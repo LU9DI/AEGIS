@@ -55,12 +55,38 @@ def test_wrong_side_sibling_does_not_verify():
     assert not verify_inclusion(snapshot.root, InclusionProof(True, 2, b"A", proof.siblings))
 
 
+def test_build_rejects_coerced_and_oversized_records():
+    # bytes(5) / iterating a bytes object would silently commit to fabricated
+    # zero-filled records instead of the caller's data.
+    for bad in (b"abc", [5], ["record"], [bytearray(b"a")], None):
+        with pytest.raises(ValueError):
+            AuthenticatedSnapshot.build(bad)
+    with pytest.raises(ValueError):
+        AuthenticatedSnapshot.build([b"x" * (1024 * 1024 + 1)])
+    consumed = 0
+    def endless():
+        nonlocal consumed
+        while True:
+            consumed += 1
+            yield b"r"
+    with pytest.raises(ValueError):
+        AuthenticatedSnapshot.build(endless())
+    assert consumed <= 65_537
+
+
+def test_proof_and_verify_reject_out_of_bounds_claims():
+    snapshot = AuthenticatedSnapshot.build([b"a", b"b"])
+    with pytest.raises((IndexError, ValueError)):
+        snapshot.proof(True)
+    proof = snapshot.proof(0)
+    assert not verify_inclusion(snapshot.root, replace(proof, record=b"x" * (1024 * 1024 + 1)))
+    assert not verify_inclusion(snapshot.root, replace(proof, record_count=65_537))
+
+
 def test_huge_record_count_proof_is_rejected_without_iterative_halving():
-    # record_count is untrusted proof metadata. Computing the expected
-    # depth by repeatedly halving it is quadratic in its bit length, so
-    # a compact huge integer (1 << 120_000) burned seconds of CPU before
-    # the sibling-count check could reject the proof. Depth must be
-    # derived in O(bit length) and the proof fail closed immediately.
+    # record_count is untrusted proof metadata: a compact huge integer
+    # (1 << 120_000) must fail closed immediately (bounded record_count),
+    # never burn CPU in depth computation before rejection.
     import time
 
     proof = InclusionProof(0, 1 << 120_000, b"x", ())

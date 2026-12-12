@@ -675,6 +675,23 @@ async def _query_endpoint(
     return answer, snapshot_sha256
 
 
+def _canonical_endpoint_address(endpoint: PirRpcEndpoint) -> tuple[str, int]:
+    """Canonical (host, port) for endpoint-distinctness checks.
+
+    Comparing the raw host strings lets an aliased spelling of the same
+    address (``::1`` vs ``0:0:0:0:0:0:0:1``, or an IPv4-mapped IPv6
+    form) pass as a "distinct" PIR endpoint, so one listener could
+    receive both query masks -- whose XOR reveals the selected index --
+    despite distinct server IDs and keys. Compare the parsed address
+    instead; honestly distinct endpoints are unaffected.
+    """
+    address = ipaddress.ip_address(endpoint.host)
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address.compressed, endpoint.port
+
+
 def _is_loopback_host(host: str) -> bool:
     """Return False for DNS names and malformed literals; never trust them as loopback."""
     try:
@@ -731,7 +748,7 @@ async def retrieve_two_server_pir_rpc(
         )
     if a.server_id == b.server_id:
         raise ValueError("PIR endpoints must have distinct server IDs")
-    if (a.host, a.port) == (b.host, b.port):
+    if _canonical_endpoint_address(a) == _canonical_endpoint_address(b):
         raise ValueError("PIR endpoints must use distinct host/port pairs")
     if a.shared_key is not None and b.shared_key is not None and hmac.compare_digest(a.shared_key, b.shared_key):
         raise ValueError("PIR endpoints must use distinct pre-shared keys")
@@ -791,7 +808,7 @@ async def retrieve_four_server_pir_rpc_checked(
         raise ValueError("exactly four PirRpcEndpoint entries are required")
     if len({endpoint.server_id for endpoint in endpoints}) != 4:
         raise ValueError("all four PIR endpoints must have distinct server IDs")
-    if len({(endpoint.host, endpoint.port) for endpoint in endpoints}) != 4:
+    if len({_canonical_endpoint_address(endpoint) for endpoint in endpoints}) != 4:
         raise ValueError("all four PIR endpoints must use distinct host/port pairs")
     keys = [endpoint.shared_key for endpoint in endpoints if endpoint.shared_key is not None]
     if len(keys) != len(set(keys)):
