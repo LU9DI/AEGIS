@@ -367,3 +367,28 @@ class RoutePolicyBoundsTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 RoutePolicy(**kwargs)
         self.assertEqual(RoutePolicy(pinned_guard_id="g").max_same_asn, 1)
+
+
+class RouteSelectionWorkBoundsTests(unittest.TestCase):
+    def test_candidate_and_link_bounds_fail_closed(self):
+        client = Endpoint("client", -23.55, -46.63)
+        destination = Endpoint("destination", 40.71, -74.01)
+        policy = RoutePolicy(pinned_guard_id="guard-1")
+        many = [relay(f"r{i}", {"middle"}) for i in range(513)]
+        with self.assertRaisesRegex(ValueError, "candidates exceed"):
+            select_route(candidates=many, client=client, destination=destination,
+                         link_rtts_ms=None, policy=policy)
+        guard = relay("guard-1", {"guard", "middle"}, confirmed=True)
+        exit_node = relay("exit-1", {"exit", "middle"})
+        with self.assertRaisesRegex(ValueError, "link RTT"):
+            select_route(candidates=[guard, exit_node], client=client,
+                         destination=destination,
+                         link_rtts_ms={("client", "guard-1"): 1e308}, policy=policy)
+
+    def test_relay_candidate_shape_bounds(self):
+        with self.assertRaises(ValueError):
+            relay("r", "guard")
+        with self.assertRaises(ValueError):
+            relay("r", {"middle"}, bw=1e308)
+        with self.assertRaises(ValueError):
+            relay("x" * 201, {"middle"})

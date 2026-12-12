@@ -22,6 +22,14 @@ _FIBRE_KM_PER_MS = 200.0  # approximate propagation speed in fibre, not a route 
 # hostile file cannot exhaust memory/CPU in the JSON parser. 1 MiB is
 # orders of magnitude above any plausible relay topology.
 MAX_TOPOLOGY_JSON_BYTES = 1 << 20
+# Selection enumerates middle x exit pairs; bound the combinatorics so a
+# large (but size-legal) topology cannot force unbounded CPU/memory.
+MAX_ROUTE_CANDIDATES = 512
+MAX_ROUTE_PAIRS = 250_000
+MAX_LINK_MEASUREMENTS = 100_000
+MAX_LINK_RTT_MS = 60_000.0
+MAX_RELAY_BANDWIDTH_MBPS = 1_000_000.0
+MAX_ID_CHARS = 200
 
 
 def _finite_number(value: Any, name: str) -> float:
@@ -73,8 +81,10 @@ class RelayCandidate:
     confirmed_guard: bool = False
 
     def __post_init__(self) -> None:
-        if not isinstance(self.relay_id, str) or not self.relay_id.strip():
-            raise ValueError("relay_id must be non-empty")
+        if not isinstance(self.relay_id, str) or not self.relay_id.strip() or len(self.relay_id) > MAX_ID_CHARS:
+            raise ValueError("relay_id must be non-empty text within the configured length")
+        if isinstance(self.roles, (str, bytes)) or not hasattr(self.roles, "__iter__"):
+            raise ValueError("roles must contain only guard, middle, and/or exit")
         roles = frozenset(self.roles)
         if not roles or not roles <= _ROLES:
             raise ValueError("roles must contain only guard, middle, and/or exit")
@@ -86,8 +96,8 @@ class RelayCandidate:
         fail = _finite_number(self.failure_rate, "failure_rate")
         if not -90 <= lat <= 90 or not -180 <= lon <= 180:
             raise ValueError("relay coordinates are out of range")
-        if bw <= 0:
-            raise ValueError("bandwidth_mbps must be > 0")
+        if not 0 < bw <= MAX_RELAY_BANDWIDTH_MBPS:
+            raise ValueError(f"bandwidth_mbps must be within (0, {MAX_RELAY_BANDWIDTH_MBPS:g}]")
         if not 0 <= util <= 1 or not 0 <= fail <= 1:
             raise ValueError("utilization and failure_rate must be within [0, 1]")
         for name in ("running", "confirmed_guard"):
@@ -281,18 +291,22 @@ def select_route(
     with a conservative penalty. ASN/family/subnet diversity are hard constraints.
     The result is local planning metadata, not a zero-knowledge route proof.
     """
+    if len(candidates) > MAX_ROUTE_CANDIDATES:
+        raise ValueError(f"candidates exceed the configured limit of {MAX_ROUTE_CANDIDATES}")
     ids = [node.relay_id for node in candidates]
     if len(ids) != len(set(ids)):
         raise ValueError("relay IDs must be unique")
     if client.endpoint_id == destination.endpoint_id or any(n.relay_id in {client.endpoint_id, destination.endpoint_id} for n in candidates):
         raise ValueError("endpoint IDs must be distinct from relay IDs")
     links = link_rtts_ms or {}
+    if len(links) > MAX_LINK_MEASUREMENTS:
+        raise ValueError(f"link measurements exceed the configured limit of {MAX_LINK_MEASUREMENTS}")
     for key, value in links.items():
         if not isinstance(key, tuple) or len(key) != 2 or not all(isinstance(part, str) and part for part in key):
             raise ValueError("link measurement keys must be (source_id, target_id) tuples")
         number = _finite_number(value, "link RTT")
-        if number < 0:
-            raise ValueError("link RTT must be >= 0")
+        if not 0 <= number <= MAX_LINK_RTT_MS:
+            raise ValueError(f"link RTT must be within 0..{MAX_LINK_RTT_MS:g}")
     usable = [n for n in candidates if n.running and n.bandwidth_mbps >= policy.min_bandwidth_mbps]
     guard_matches = [n for n in usable if n.relay_id == policy.pinned_guard_id and "guard" in n.roles and n.confirmed_guard]
     if not guard_matches:
@@ -300,6 +314,8 @@ def select_route(
     guard = guard_matches[0]
     middles = [n for n in usable if n.relay_id != guard.relay_id and "middle" in n.roles]
     exits = [n for n in usable if n.relay_id not in {guard.relay_id} and "exit" in n.roles]
+    if len(middles) * len(exits) > MAX_ROUTE_PAIRS:
+        raise ValueError("middle/exit combinations exceed the configured limit")
     plans: list[RoutePlan] = []
     for middle, exit_node in itertools.product(middles, exits):
         path = (guard, middle, exit_node)
