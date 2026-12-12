@@ -127,3 +127,61 @@ class LoopbackOnlyServerHardeningTests(unittest.TestCase):
             asyncio.run(asyncio.wait_for(relay.run_server("127.0.0.1", 0, "192.0.2.1", 9), 0.5))
         with self.assertRaises(ValueError):
             asyncio.run(asyncio.wait_for(onion_relay.run_server("0.0.0.0", 0, "relay-1", b"k" * 32, 9, True), 0.5))
+
+    def test_echo_server_drops_idle_connections(self):
+        import asyncio
+        from anonlab import echo_server
+
+        async def scenario():
+            original = echo_server.IDLE_TIMEOUT_S
+            echo_server.IDLE_TIMEOUT_S = 0.2
+            try:
+                server = await asyncio.start_server(echo_server._handle, "127.0.0.1", 0)
+                port = server.sockets[0].getsockname()[1]
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    writer.write(b"ping")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 2), b"ping")
+                    # Idle now: server must close instead of holding the slot.
+                    self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+                    writer.close()
+                finally:
+                    server.close()
+                    await server.wait_closed()
+            finally:
+                echo_server.IDLE_TIMEOUT_S = original
+
+        asyncio.run(scenario())
+
+    def test_relay_drops_idle_connections(self):
+        import asyncio
+        from anonlab import echo_server, relay
+
+        async def scenario():
+            original = relay.IDLE_TIMEOUT_S
+            relay.IDLE_TIMEOUT_S = 0.2
+            try:
+                upstream = await asyncio.start_server(echo_server._handle, "127.0.0.1", 0)
+                upstream_port = upstream.sockets[0].getsockname()[1]
+                server = await asyncio.start_server(
+                    lambda r, w: relay._handle(r, w, "127.0.0.1", upstream_port),
+                    "127.0.0.1", 0,
+                )
+                port = server.sockets[0].getsockname()[1]
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    writer.write(b"ping")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 2), b"ping")
+                    self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+                    writer.close()
+                finally:
+                    server.close()
+                    upstream.close()
+                    await server.wait_closed()
+                    await upstream.wait_closed()
+            finally:
+                relay.IDLE_TIMEOUT_S = original
+
+        asyncio.run(scenario())
