@@ -507,7 +507,9 @@ def _read_state_file(path: Path, label: str) -> dict[str, Any]:
 
     try:
         state = json.loads(raw.decode("ascii"), object_pairs_hook=strict_object)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        # The size limit admits nesting beyond the parser's recursion
+        # limit; hostile/corrupt state is malformed, not a loader crash.
         raise ValueError(f"{label} is malformed") from exc
     if not isinstance(state, dict):
         raise ValueError(f"{label} is malformed")
@@ -1617,13 +1619,13 @@ def descriptor_from_json(encoded: str) -> dict[str, Any]:
 
     try:
         value = json.loads(encoded, object_pairs_hook=strict_object)
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
         raise ValueError("descriptor JSON is malformed") from exc
     if not isinstance(value, dict):
         raise ValueError("descriptor JSON must contain an object")
     # Round-trip through canonical encoding to reject NaN and unsupported values.
     try:
         _canonical(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("descriptor JSON contains invalid JSON values") from exc
     return value
