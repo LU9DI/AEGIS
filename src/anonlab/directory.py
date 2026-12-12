@@ -252,6 +252,16 @@ def _descriptor_body(descriptor: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("relay_id does not match identity_public_key")
     onion_public = _hex_field(body["onion_public_key"], "onion_public_key", _HEX_32)
     _validate_x25519_public_key(onion_public, "onion_public_key")
+    if hmac.compare_digest(identity_public, onion_public):
+        # One keypair must never serve as both the Ed25519 identity
+        # (signing) and the X25519 onion key (key agreement): cross-
+        # protocol reuse of Curve25519 key material breaks the role
+        # separation the descriptor format assumes, and a converted
+        # private key would compromise both roles at once.
+        raise ValueError(
+            "onion_public_key must differ from identity_public_key "
+            "(cross-protocol key reuse)"
+        )
     _validate_endpoint(body["host"], body["port"])
     for name in ("not_before", "expires_at", "sequence"):
         value = body[name]
@@ -267,6 +277,26 @@ def _descriptor_body(descriptor: Mapping[str, Any]) -> dict[str, Any]:
         max_lifetime=MAX_DESCRIPTOR_LIFETIME_SECONDS,
     )
     return body
+
+
+def _reject_authority_key_reuse(
+    body: Mapping[str, Any], authority_public_key: bytes
+) -> None:
+    """Refuse descriptors that reuse the authority key in a relay role.
+
+    If a relay identity equals the authority key, the relay operator
+    holds the authority private key and can forge certifications and
+    revocations for any relay; if the onion key equals it, the same
+    key material serves signing and key-agreement roles. Operator
+    key-reuse mistakes must fail closed at issuance and at client
+    verification, not silently collapse the trust-anchor separation.
+    """
+    for field in ("identity_public_key", "onion_public_key"):
+        if hmac.compare_digest(bytes.fromhex(body[field]), authority_public_key):
+            raise ValueError(
+                f"{field} must differ from the directory authority "
+                "public key (key-role separation)"
+            )
 
 
 def _descriptor_relay_signed_payload(descriptor: Mapping[str, Any]) -> bytes:
@@ -822,6 +852,7 @@ class DirectoryAuthority:
         if set(relay_signed_descriptor) != _UNSIGNED_DESCRIPTOR_KEYS:
             raise ValueError("expected a relay-signed descriptor without authority_signature")
         body = _descriptor_body(relay_signed_descriptor)
+        _reject_authority_key_reuse(body, self.public_key_bytes)
         current = _now_seconds(now)
         _validate_times(
             body["not_before"], body["expires_at"], current,
@@ -1502,6 +1533,7 @@ class DirectoryVerifier:
             if set(descriptor) != _SIGNED_DESCRIPTOR_KEYS:
                 raise ValueError("descriptor must include exactly the relay and authority signatures")
             body = _descriptor_body(descriptor)
+            _reject_authority_key_reuse(body, self._authority_public_key)
             current = _now_seconds(now)
             _validate_times(
                 body["not_before"], body["expires_at"], current,

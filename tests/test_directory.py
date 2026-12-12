@@ -1028,6 +1028,94 @@ class SignedDirectoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "small-order|non-canonical"):
                     DirectoryVerifier(key)
 
+    def _manually_certify(self, authority, unsigned: dict) -> dict:
+        # Sign as the authority would, bypassing certify()'s own checks,
+        # to prove client verification refuses the descriptor on its own
+        # (e.g. certified before the check existed, or by other tooling).
+        from anonlab.directory import _AUTHORITY_DOMAIN, _canonical
+
+        signature = authority.private_key.sign(
+            _AUTHORITY_DOMAIN + _canonical(unsigned)
+        ).hex()
+        return {**unsigned, "authority_signature": signature}
+
+    def test_onion_key_equal_to_identity_key_rejected(self) -> None:
+        # Cross-protocol Curve25519 reuse: the same key material must
+        # not serve as Ed25519 identity (signing) and X25519 onion key
+        # (agreement). Refused at creation, certification, verification.
+        # Only about half of random Ed25519 keys are canonical X25519
+        # encodings; draw identities until the reuse check is the one
+        # that fires (bounded, as in the authority-onion test below).
+        for _ in range(64):
+            identity = Ed25519PrivateKey.generate()
+            identity_public = identity.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+            try:
+                create_relay_descriptor(
+                    identity, identity_public, "127.0.0.1", 9001,
+                    now=self.now,
+                )
+            except ValueError as exc:
+                if "cross-protocol key reuse" in str(exc):
+                    break
+                if "non-canonical" in str(exc) or "low-order" in str(exc):
+                    continue
+                raise
+            self.fail("descriptor with onion key == identity key was created")
+        else:
+            self.fail("no canonical-X25519 identity key drawn in 64 tries")
+        unsigned = create_relay_descriptor(
+            identity, raw_x25519_public(self.onion_private),
+            "127.0.0.1", 9001, now=self.now,
+        )
+        signed = self.authority.certify(unsigned, now=self.now)
+        tampered = copy.deepcopy(signed)
+        tampered["onion_public_key"] = identity_public.hex()
+        with self.assertRaisesRegex(ValueError, "cross-protocol key reuse"):
+            self.verifier.verify_descriptor(tampered, now=self.now + 1)
+
+    def test_identity_key_equal_to_authority_key_rejected(self) -> None:
+        # A relay whose identity is the authority key holds the trust
+        # anchor's private key and could forge certifications and
+        # revocations for any relay. Issuance and verification refuse.
+        unsigned = create_relay_descriptor(
+            self.authority.private_key,
+            raw_x25519_public(self.onion_private),
+            "127.0.0.1", 9001, now=self.now,
+        )
+        with self.assertRaisesRegex(ValueError, "key-role separation"):
+            self.authority.certify(unsigned, now=self.now)
+        signed = self._manually_certify(self.authority, unsigned)
+        with self.assertRaisesRegex(ValueError, "key-role separation"):
+            self.verifier.verify_descriptor(signed, now=self.now + 1)
+
+    def test_onion_key_equal_to_authority_key_rejected(self) -> None:
+        # Same separation for the onion role. Only about half of random
+        # Ed25519 keys are canonical X25519 encodings, so draw fresh
+        # authorities until one is (bounded; failure to draw is a test
+        # failure, not a silent skip).
+        for _ in range(64):
+            authority = DirectoryAuthority.generate()
+            try:
+                unsigned = create_relay_descriptor(
+                    self.identity_private, authority.public_key_bytes,
+                    "127.0.0.1", 9001, now=self.now,
+                )
+            except ValueError as exc:
+                if "non-canonical" in str(exc) or "low-order" in str(exc):
+                    continue
+                raise
+            break
+        else:
+            self.fail("no canonical-X25519 authority key drawn in 64 tries")
+        with self.assertRaisesRegex(ValueError, "key-role separation"):
+            authority.certify(unsigned, now=self.now)
+        signed = self._manually_certify(authority, unsigned)
+        verifier = DirectoryVerifier(authority.public_key_bytes)
+        with self.assertRaisesRegex(ValueError, "key-role separation"):
+            verifier.verify_descriptor(signed, now=self.now + 1)
+
 
 if __name__ == "__main__":
     unittest.main()
