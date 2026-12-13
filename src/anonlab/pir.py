@@ -83,12 +83,20 @@ def create_queries(record_count: int, index: int, *, _mask_value_for_testing: in
 
     `_mask_value_for_testing` is intentionally underscored and exists only for
     exhaustive tests. Production calls use a cryptographically secure RNG.
+
+    Mask invariant (from experiments/pir_leakage_probe.py, pre-registered):
+    every non-uniform or dependent mask family leaked the index/linkage
+    above random (fixed/biased/correlated/parity/low/high weight, reuse).
+    The production mask is therefore drawn fresh per query, jointly uniform
+    over all 2**record_count masks via secrets.randbits -- no conditioning
+    on weight/parity/bits, no reuse across queries. No privacy claim beyond
+    the two-server non-collusion model in the module docstring.
     """
     length = _query_len(record_count)
     if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < record_count:
         raise ValueError("index is outside the database")
     if _mask_value_for_testing is None:
-        mask = int.from_bytes(secrets.token_bytes(length), "little") & ((1 << record_count) - 1)
+        mask = secrets.randbits(record_count)  # jointly uniform, fresh per query
     else:
         mask = _mask_value_for_testing
     query_a, query_b = _pack_queries_from_mask(record_count, index, mask)
