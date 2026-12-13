@@ -18,7 +18,7 @@ class TwoServerPirTests(unittest.TestCase):
         records = tuple(bytes([i, i ^ 0x55, i ^ 0xAA, 255 - i]) for i in range(32))
         a, b = PirReferenceServer(records), PirReferenceServer(records)
         for index, expected in enumerate(records):
-            transfer = retrieve_two_server_pir(a, b, index, rng=random.Random(index))
+            transfer = retrieve_two_server_pir(a, b, index, rng=random.Random(index), allow_insecure_rng_for_testing=True)
             self.assertEqual(transfer.record, expected)
             self.assertEqual(transfer.query_bytes_per_server, 4)
             self.assertEqual(transfer.response_bytes_per_server, len(expected))
@@ -29,7 +29,7 @@ class TwoServerPirTests(unittest.TestCase):
         per_target_a = []
         per_target_b = []
         for target in range(n):
-            pairs = [make_query_pair(n, target, rng=FakeMaskRng(mask)) for mask in range(1 << n)]
+            pairs = [make_query_pair(n, target, rng=FakeMaskRng(mask), allow_insecure_rng_for_testing=True) for mask in range(1 << n)]
             per_target_a.append(Counter(a for a, _ in pairs))
             per_target_b.append(Counter(b for _, b in pairs))
         for counts in per_target_a[1:]:
@@ -42,14 +42,14 @@ class TwoServerPirTests(unittest.TestCase):
     def test_collusion_recovers_one_hot_target_mask(self):
         n = 13
         target = 9
-        q_a, q_b = make_query_pair(n, target, rng=random.Random(7))
+        q_a, q_b = make_query_pair(n, target, rng=random.Random(7), allow_insecure_rng_for_testing=True)
         xor = bytes(a ^ b for a, b in zip(q_a, q_b, strict=True))
         self.assertEqual(xor, (1 << target).to_bytes((n + 7) // 8, "little"))
 
     def test_query_lengths_and_responses_are_fixed_for_all_indices(self):
         records = tuple(bytes([idx]) * 64 for idx in range(11))
         a, b = PirReferenceServer(records), PirReferenceServer(records)
-        observations = [retrieve_two_server_pir(a, b, index, rng=random.Random(index)) for index in range(11)]
+        observations = [retrieve_two_server_pir(a, b, index, rng=random.Random(index), allow_insecure_rng_for_testing=True) for index in range(11)]
         self.assertEqual({r.query_bytes_per_server for r in observations}, {2})
         self.assertEqual({r.response_bytes_per_server for r in observations}, {64})
 
@@ -139,6 +139,22 @@ class DistinctReplicaHardeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct"):
             retrieve_two_server_pir(server, server, 0)
 
+    def test_predictable_rng_rejected_on_production_path(self):
+        # Pre-registered: seeded RNG gave linkage 12/12 and known-seed
+        # index recovery 12/12 at n=12; production path must refuse it.
+        class EvilSystemRandom(random.SystemRandom):
+            def randbytes(self, n): return bytes(n)
+        for bad in (random.Random(42), EvilSystemRandom(), FakeMaskRng(0)):
+            with self.subTest(rng=type(bad).__name__), self.assertRaisesRegex(ValueError, "SystemRandom"):
+                make_query_pair(12, 3, rng=bad)
+        with self.assertRaises(ValueError):
+            make_query_pair(12, 3, rng=random.Random(1), allow_insecure_rng_for_testing=1)
+        qa, qb = make_query_pair(12, 3, rng=random.SystemRandom())
+        self.assertEqual(int.from_bytes(bytes(a ^ b for a, b in zip(qa, qb)), "little"), 1 << 3)
+        a = PirReferenceServer([b"aa", b"bb"]); b = PirReferenceServer([b"aa", b"bb"])
+        with self.assertRaisesRegex(ValueError, "SystemRandom"):
+            retrieve_two_server_pir(a, b, 0, rng=random.Random(0))
+
     def test_rng_output_is_validated_fail_closed(self):
         class ShortRng:
             def randbytes(self, n):
@@ -150,7 +166,7 @@ class DistinctReplicaHardeningTests(unittest.TestCase):
 
         for bad in (ShortRng(), TextRng()):
             with self.subTest(rng=type(bad).__name__), self.assertRaises(ValueError):
-                make_query_pair(16, 3, rng=bad)
+                make_query_pair(16, 3, rng=bad, allow_insecure_rng_for_testing=True)
 
 
 class PirDemoDatabaseCapTests(unittest.TestCase):

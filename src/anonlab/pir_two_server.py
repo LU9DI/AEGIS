@@ -29,12 +29,28 @@ def make_query_pair(
     target_index: int,
     *,
     rng: random.Random | random.SystemRandom | None = None,
+    allow_insecure_rng_for_testing: bool = False,
 ) -> tuple[bytes, bytes]:
     """Create two fixed-size queries whose XOR is the target's one-hot mask.
 
-    With no injected RNG, use the OS-backed SystemRandom. The optional RNG is
-    useful for reproducible tests only and must not be used for secret queries.
+    Pre-registered failure criterion (probe before this guard): FAIL if a
+    seeded/predictable RNG is accepted on the production path -- measured
+    repeat-query linkage 12/12 and known-seed index recovery 12/12 at n=12
+    (random: 2**-12 linkage, 1/12 index guess), because q_b XOR the known
+    mask is the one-hot target. Fail closed: only an exact OS-backed
+    SystemRandom (no subclass overriding randbytes) is accepted unless the
+    caller explicitly opts into insecure testing RNGs. The RPC path passes
+    no RNG and always uses fresh SystemRandom masks. No privacy/ZK claim
+    beyond the two-server non-collusion model.
     """
+    if not isinstance(allow_insecure_rng_for_testing, bool):
+        raise ValueError("allow_insecure_rng_for_testing must be a bool")
+    if rng is not None and type(rng) is not random.SystemRandom \
+            and not allow_insecure_rng_for_testing:
+        raise ValueError(
+            "rng must be an exact SystemRandom; seeded/predictable RNGs leak "
+            "the index (pass allow_insecure_rng_for_testing=True only in tests)"
+        )
     mask_size = _mask_size(item_count)
     if not isinstance(target_index, int) or isinstance(target_index, bool) or not 0 <= target_index < item_count:
         raise ValueError("target_index must be within the database")
@@ -123,6 +139,7 @@ def retrieve_two_server_pir(
     target_index: int,
     *,
     rng: random.Random | random.SystemRandom | None = None,
+    allow_insecure_rng_for_testing: bool = False,
 ) -> PirTransfer:
     """Retrieve a record from two replicated, non-colluding servers.
 
@@ -136,7 +153,8 @@ def retrieve_two_server_pir(
         raise ValueError("PIR replicas must be distinct servers")
     if server_a.item_count != server_b.item_count or server_a.record_bytes != server_b.record_bytes:
         raise ValueError("PIR replicas must have the same shape")
-    query_a, query_b = make_query_pair(server_a.item_count, target_index, rng=rng)
+    query_a, query_b = make_query_pair(server_a.item_count, target_index, rng=rng,
+                    allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
     response_a = server_a.answer(query_a)
     response_b = server_b.answer(query_b)
     record = bytes(a ^ b for a, b in zip(response_a, response_b, strict=True))

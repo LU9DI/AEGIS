@@ -41,7 +41,8 @@ def main(argv=None) -> None:
     server_a = PirReferenceServer(records)
     server_b = PirReferenceServer(records)
     rng = random.Random(args.seed) if args.seed is not None else None
-    transfer = retrieve_two_server_pir(server_a, server_b, args.index, rng=rng)
+    transfer = retrieve_two_server_pir(server_a, server_b, args.index, rng=rng,
+                            allow_insecure_rng_for_testing=args.seed is not None)
     expected_digest = hashlib.sha256(records[args.index]).hexdigest()
     obtained_digest = hashlib.sha256(transfer.record).hexdigest()
     payload = {
