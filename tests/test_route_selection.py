@@ -406,3 +406,12 @@ class RouteSelectionWorkBoundsTests(unittest.TestCase):
             relay("r", {"middle"}, bw=1e308)
         with self.assertRaises(ValueError):
             relay("x" * 201, {"middle"})
+
+class RouteOutputSymlinkTests(unittest.TestCase):
+    def test_output_symlink_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            victim = Path(tmp) / "victim.txt"; victim.write_text("keep", encoding="utf-8")
+            link = Path(tmp) / "plan.json"; link.symlink_to(victim)
+            with self.assertRaises(SystemExit):
+                main(["--output", str(link)])
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep")

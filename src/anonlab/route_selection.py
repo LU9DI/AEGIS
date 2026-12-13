@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 import itertools
 import json
+import os
 import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -505,7 +506,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         result["metadata"] = {"component": "AEGIS route scoring prototype", "version": __version__, "input_source": "json" if args.input else "synthetic_demo"}
         encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.output:
-            args.output.write_text(encoded, encoding="utf-8")
+            # O_NOFOLLOW: a pre-planted symlink must not truncate its
+            # target with plan JSON (mirrors cli._write_output).
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(args.output, flags, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(encoded)
         else:
             print(encoded, end="")
         return 0
