@@ -457,5 +457,36 @@ def even_parity_two_query_linkage_probe(record_count: int = 8) -> dict:
         "warning": "Fresh even-parity masks, two queries only; reuse/collusion/timing/network metadata not covered.",
     }
 
+def odd_parity_mask_probe(record_count: int = 12) -> dict:
+    """Fresh mask uniform over odd-parity strings only (affine coset).
+
+    Pre-registered: FAIL if best deterministic index guess from full
+    server_b query beats 1/n exact over exhaustive (index, odd mask);
+    ABORT if independent control != 1/n. No privacy claim.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 3:
+        raise ValueError("record_count must be an int >= 3")
+    def best(masks) -> Fraction:
+        joint: Counter = Counter()
+        for i in range(n):
+            for m in masks:
+                joint[(create_queries(n, i, _mask_value_for_testing=m).server_b, i)] += 1
+        by: dict = {}
+        for (q, i), c in joint.items(): by.setdefault(q, Counter())[i] += c
+        return Fraction(sum(max(c.values()) for c in by.values()), sum(joint.values()))
+    control = best(range(1 << n))
+    if control != Fraction(1, n): raise RuntimeError("abort: control not 1/n")
+    masks = [m for m in range(1 << n) if bin(m).count("1") % 2 == 1]
+    result = best(masks)
+    return {"record_count": n, "cases": n * len(masks),
+        "mask_support_size": len(masks), "mask_jointly_uniform": False,
+        "independent_mask_best_guess_accuracy_exact": str(control),
+        "odd_parity_best_guess_accuracy_exact": str(result),
+        "random_accuracy": 1 / n,
+        "odd_parity_leakage_detected": result > Fraction(1, n),
+        "privacy_claim": False,
+        "warning": "Odd-parity mask, single query only; reuse/collusion/timing not covered."}
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe()); print(odd_parity_mask_probe())
