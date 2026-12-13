@@ -488,5 +488,46 @@ def odd_parity_mask_probe(record_count: int = 12) -> dict:
         "privacy_claim": False,
         "warning": "Odd-parity mask, single query only; reuse/collusion/timing not covered."}
 
+def odd_parity_two_query_linkage_probe(record_count: int = 8) -> dict:
+    """Two queries, fresh odd-parity mask each; same/different guess.
+
+    Pre-registered: FAIL if balanced accuracy beats 1/2 exact over
+    exhaustive (i1,i2,mask1,mask2); ABORT if independent control != 1/2.
+    No privacy claim.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 3:
+        raise ValueError("record_count must be an int >= 3")
+    def balanced(masks) -> Fraction:
+        joint: Counter = Counter()
+        for i1 in range(n):
+            for m1 in masks:
+                q1 = create_queries(n, i1, _mask_value_for_testing=m1).server_b
+                for i2 in range(n):
+                    for m2 in masks:
+                        q2 = create_queries(n, i2, _mask_value_for_testing=m2).server_b
+                        joint[((q1, q2), i1 == i2)] += 1
+        by: dict = {}
+        for (obs, same), c in joint.items(): by.setdefault(obs, Counter())[same] += c
+        totals: Counter = Counter()
+        for (_, same), c in joint.items(): totals[same] += c
+        correct: Counter = Counter()
+        for counts in by.values():
+            guess = counts[True] >= counts[False]
+            correct[guess] += counts[guess]
+        return (Fraction(correct[True], totals[True])
+                + Fraction(correct[False], totals[False])) / 2
+    control = balanced(range(1 << n))
+    if control != Fraction(1, 2): raise RuntimeError("abort: control not 1/2")
+    masks = [m for m in range(1 << n) if bin(m).count("1") % 2 == 1]
+    result = balanced(masks)
+    return {"record_count": n, "cases": n * n * len(masks) ** 2,
+        "independent_mask_balanced_accuracy_exact": str(control),
+        "odd_parity_balanced_accuracy_exact": str(result),
+        "random_balanced_accuracy": 0.5,
+        "linkage_leakage_detected": result > Fraction(1, 2),
+        "privacy_claim": False,
+        "warning": "Fresh odd-parity masks, two queries only; reuse/collusion/timing not covered."}
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe()); print(odd_parity_mask_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe()); print(odd_parity_mask_probe()); print(odd_parity_two_query_linkage_probe())
