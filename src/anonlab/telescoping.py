@@ -356,6 +356,16 @@ class LinkReplayGuard:
             raise ValueError("clock must return a finite time")
         return float(raw)
 
+    @staticmethod
+    def _expiry(now: float, retention_seconds: float) -> float:
+        # A finite but huge clock (near float max) plus retention
+        # overflows to inf: the token would never expire and the
+        # guard would fill permanently. Fail closed before claiming.
+        expiry = now + retention_seconds
+        if not math.isfinite(expiry):
+            raise ValueError("clock must return a finite time")
+        return expiry
+
     def _prune_anonymous(self, now: float) -> None:
         while self._anonymous_seen:
             nonce, expiry = next(iter(self._anonymous_seen.items()))
@@ -389,7 +399,8 @@ class LinkReplayGuard:
                 raise ValueError("replayed link-authentication nonce")
             if len(self._anonymous_seen) >= self._max_anonymous_authentications:
                 raise ValueError("link authentication replay guard is full; fail closed")
-            self._anonymous_seen[nonce] = now + self._anonymous_retention_seconds
+            self._anonymous_seen[nonce] = self._expiry(
+                now, self._anonymous_retention_seconds)
             return
         now = self._now()
         for tok, exp in list(self._peer_expiry.items()):
@@ -400,9 +411,11 @@ class LinkReplayGuard:
             raise ValueError("replayed link-authentication nonce")
         if len(self._seen) >= self._max_authentications:
             raise ValueError("link authentication replay guard is full; fail closed")
+        expiry = (self._expiry(now, float(peer_retention_seconds))
+                  if peer_retention_seconds is not None else None)
         self._seen.add(token)
-        if peer_retention_seconds is not None:
-            self._peer_expiry[token] = now + float(peer_retention_seconds)
+        if expiry is not None:
+            self._peer_expiry[token] = expiry
 
 
 def _ed25519_raw_public(key: Ed25519PublicKey) -> bytes:
