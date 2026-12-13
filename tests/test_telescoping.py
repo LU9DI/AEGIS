@@ -1422,6 +1422,32 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LinkReplayGuard(anonymous_retention_seconds=10 ** 400)
 
+    def test_huge_clock_expiry_overflow_rejected_without_claiming(self):
+        # Finite clock near float max + retention overflows expiry to
+        # inf; the token would never expire. Fail closed, claim nothing.
+        from anonlab.telescoping import LinkReplayGuard
+        guard = LinkReplayGuard(clock=lambda: 1.7976931348623157e308)
+        with self.assertRaises(ValueError):
+            guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        self.assertEqual(len(guard), 0)
+        with self.assertRaises(ValueError):
+            guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60)
+        self.assertEqual(len(guard), 0)
+
+    def test_huge_magnitude_clock_expiry_must_advance(self):
+        # Retention below float spacing at huge clock magnitudes
+        # rounds expiry back to now: token pruned immediately and
+        # the same nonce replays. Fail closed, claim nothing.
+        from anonlab.telescoping import LinkReplayGuard
+        for clock_value in (1e308, -1e308):
+            guard = LinkReplayGuard(clock=lambda v=clock_value: v)
+            with self.assertRaises(ValueError):
+                guard.claim(bytes(20), b"a" * 32, anonymous=True)
+            self.assertEqual(len(guard), 0)
+            with self.assertRaises(ValueError):
+                guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=60)
+            self.assertEqual(len(guard), 0)
+
     def test_peer_retention_rejected_for_anonymous_without_claiming(self):
         from anonlab.telescoping import LinkReplayGuard
         guard = LinkReplayGuard()
