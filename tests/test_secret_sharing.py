@@ -225,3 +225,19 @@ class ReorderedReconstructionTests(unittest.TestCase):
             (bytes(16),) + b.chunks[1:], b.chunk_size)
         with self.assertRaises(ValueError):
             reconstruct_payload_reordered(a, corrupt, manifest)
+
+    def test_malformed_manifest_digests_fail_closed_value_error(self):
+        from dataclasses import replace
+        from anonlab.secret_sharing import reconstruct_payload_reordered
+        a, b, manifest = split_payload(b"hello world hello!", chunk_size=4)
+        bad = [
+            replace(manifest, chunk_sha256=(123,) * manifest.chunk_count),
+            replace(manifest, chunk_sha256="x" * manifest.chunk_count),
+            replace(manifest, chunk_sha256=("Z" * 64,) * manifest.chunk_count),
+            replace(manifest, chunk_count=float(manifest.chunk_count)),
+            replace(manifest, chunk_count=True),
+        ]
+        for item in bad:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError):
+                    reconstruct_payload_reordered(a, b, item)
