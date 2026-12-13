@@ -178,5 +178,20 @@ class TwoServerPIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.biased_bit_mask_probe(12, True, 4)
 
+        # Fresh, marginally unbiased, but pair-correlated bits: the unequal
+        # pair identifies the index's pair, so best guess is exactly 1/2
+        # vs 1/12 control -- unbiased marginals do not suffice.
+        corr = mod.correlated_pair_mask_probe(12)
+        self.assertEqual(corr["cases"], 12 * 64)
+        self.assertAlmostEqual(corr["independent_mask_best_guess_accuracy"], 1 / 12)
+        self.assertEqual(corr["correlated_pair_best_guess_accuracy_exact"], "1/2")
+        self.assertTrue(corr["correlated_pair_leakage_detected"])
+        self.assertTrue(corr["independent_mask_assumption_required"])
+        self.assertFalse(corr["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.correlated_pair_mask_probe(11)
+        with self.assertRaises(ValueError):
+            mod.correlated_pair_mask_probe(True)
+
 if __name__ == "__main__":
     unittest.main()
