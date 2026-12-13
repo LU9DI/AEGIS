@@ -30,6 +30,9 @@ class JainFairnessIndexTests(unittest.TestCase):
             _parse_stream_counts("1,1")
         with self.assertRaises(Exception):
             _parse_stream_counts("33")
+        for raw in ("1,,2", "1,", "+1", "1_0"):
+            with self.assertRaises(Exception):
+                _parse_stream_counts(raw)
 
 
 class FairnessMatrixTests(unittest.IsolatedAsyncioTestCase):
