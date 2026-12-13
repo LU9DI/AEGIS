@@ -408,5 +408,54 @@ def even_parity_mask_probe(record_count: int = 12) -> dict:
         "warning": "Even-parity mask, single query only; other mask families/reuse/collusion/timing/network metadata not covered.",
     }
 
+def even_parity_two_query_linkage_probe(record_count: int = 8) -> dict:
+    """Two queries, fresh even-parity mask each; guess same vs different index.
+
+    Pre-registered: FAIL if balanced accuracy of the best deterministic
+    same/different guess from both full server_b queries beats 1/2
+    (exact Fraction) over exhaustive (i1,i2,mask1,mask2); ABORT if the
+    independent-mask control is not exactly 1/2 balanced. No privacy claim.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 3:
+        raise ValueError("record_count must be an int >= 3")
+    def balanced(masks) -> Fraction:
+        joint: Counter = Counter()
+        for i1 in range(n):
+            for m1 in masks:
+                q1 = create_queries(n, i1, _mask_value_for_testing=m1).server_b
+                for i2 in range(n):
+                    for m2 in masks:
+                        q2 = create_queries(n, i2, _mask_value_for_testing=m2).server_b
+                        joint[((q1, q2), i1 == i2)] += 1
+        by_obs: dict = {}
+        for (obs, same), c in joint.items():
+            by_obs.setdefault(obs, Counter())[same] += c
+        # Balanced: per-class accuracy of best per-observable guess.
+        totals = Counter()
+        for (_, same), c in joint.items(): totals[same] += c
+        correct = Counter()
+        for counts in by_obs.values():
+            guess = counts[True] >= counts[False]
+            correct[guess] += counts[guess]
+        return (Fraction(correct[True], totals[True])
+                + Fraction(correct[False], totals[False])) / 2
+    control = balanced(range(1 << n))
+    if control != Fraction(1, 2):
+        raise RuntimeError("abort: independent-mask control not 1/2 balanced")
+    parity_masks = [m for m in range(1 << n) if bin(m).count("1") % 2 == 0]
+    result = balanced(parity_masks)
+    return {
+        "record_count": n,
+        "method": "exhaustive two-query (i1,i2,fresh even-parity masks), exact Fraction, both server_b queries",
+        "cases": n * n * len(parity_masks) ** 2,
+        "independent_mask_balanced_accuracy_exact": str(control),
+        "even_parity_balanced_accuracy_exact": str(result),
+        "random_balanced_accuracy": 0.5,
+        "linkage_leakage_detected": result > Fraction(1, 2),
+        "privacy_claim": False,
+        "warning": "Fresh even-parity masks, two queries only; reuse/collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe())
