@@ -209,6 +209,11 @@ class TwoServerPIRTests(unittest.TestCase):
             mod.even_parity_mask_probe(2)
         with self.assertRaises(ValueError):
             mod.even_parity_mask_probe(True)
+        odd = mod.odd_parity_mask_probe(12)
+        self.assertEqual(odd["odd_parity_best_guess_accuracy_exact"], "1/12")
+        self.assertFalse(odd["odd_parity_leakage_detected"])
+        self.assertFalse(odd["privacy_claim"])
+        with self.assertRaises(ValueError): mod.odd_parity_mask_probe(True)
         link = mod.even_parity_two_query_linkage_probe(8)
         self.assertEqual(link["even_parity_balanced_accuracy_exact"], "1/2")
         self.assertFalse(link["linkage_leakage_detected"])
