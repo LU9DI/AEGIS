@@ -701,3 +701,15 @@ class ManifestBindingTests(unittest.IsolatedAsyncioTestCase):
                     expected_merkle_root="0" * 64)
         finally:
             await asyncio.gather(*(s.close() for s in servers))
+
+
+class DurableReplayWriteAllTests(unittest.TestCase):
+    def test_partial_writes_are_looped_and_zero_progress_fails(self):
+        from anonlab.pir_rpc import _write_all
+        chunks = []
+        def partial(fd, data):
+            chunks.append(data[:3]); return min(3, len(data))
+        _write_all(0, b"0123456789", write=partial)
+        self.assertEqual(b"".join(chunks), b"0123456789")
+        with self.assertRaises(OSError):
+            _write_all(0, b"x", write=lambda fd, data: 0)
