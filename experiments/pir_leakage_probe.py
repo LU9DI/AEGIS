@@ -12,6 +12,7 @@ index by XOR -- that is asserted, not hidden.
 from __future__ import annotations
 from collections import Counter
 from itertools import combinations
+from fractions import Fraction
 from math import comb
 from anonlab.pir import answer_query, create_queries
 
@@ -247,5 +248,61 @@ def fixed_weight_mask_probe(record_count: int = 12, mask_weight: int = 6) -> dic
         "warning": "Non-uniform mask only; uniform-mask results do not cover it. Collusion/timing/network metadata not covered.",
     }
 
+def biased_bit_mask_probe(record_count: int = 12, p_numerator: int = 1,
+                          p_denominator: int = 4) -> dict:
+    """Fresh mask with independent biased bits, P(bit=1)=p != 1/2.
+
+    Pre-registered criteria (written before measuring): fixed-weight masks
+    already leak; this checks the subtler non-uniformity where every mask
+    is possible but not equiprobable. FAIL the biased scenario if the best
+    deterministic index guess from the full server_b query beats random
+    1/n (exact Fraction arithmetic, no tolerance) over the exhaustive
+    (index, mask) space weighted by p**w*(1-p)**(n-w). ABORT (raise) if
+    the p=1/2 control does not give exactly 1/n. A failure bounds earlier
+    results: mask bits must be unbiased, not merely fresh/independent.
+    No privacy claim either way.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        raise ValueError("record_count must be an int >= 2")
+    for v in (p_numerator, p_denominator):
+        if not isinstance(v, int) or isinstance(v, bool):
+            raise ValueError("p numerator/denominator must be ints")
+    if p_denominator <= 0 or not 0 < p_numerator < p_denominator:
+        raise ValueError("p must lie in (0, 1)")
+
+    def best_accuracy(p: Fraction) -> Fraction:
+        joint: dict[tuple[bytes, int], Fraction] = {}
+        for i in range(n):
+            for m in range(1 << n):
+                w = bin(m).count("1")
+                q = create_queries(n, i, _mask_value_for_testing=m).server_b
+                joint[(q, i)] = joint.get((q, i), Fraction(0)) + \
+                    p ** w * (1 - p) ** (n - w) / n
+        by_query: dict[bytes, list[Fraction]] = {}
+        for (q, _i), prob in joint.items():
+            by_query.setdefault(q, []).append(prob)
+        return sum(max(v) for v in by_query.values())
+
+    control = best_accuracy(Fraction(1, 2))
+    if control != Fraction(1, n):  # ABORT: broken control
+        raise RuntimeError("abort: unbiased-mask control does not give 1/n")
+    p = Fraction(p_numerator, p_denominator)
+    biased = best_accuracy(p)
+    return {
+        "record_count": n,
+        "mask_bit_probability": str(p),
+        "method": "exhaustive (index, mask) enumeration, exact Fraction weights, full server_b query observable",
+        "cases": n * (1 << n),
+        "unbiased_mask_best_guess_accuracy": float(control),
+        "biased_mask_best_guess_accuracy": float(biased),
+        "biased_mask_best_guess_accuracy_exact": str(biased),
+        "random_accuracy": 1 / n,
+        "biased_mask_leakage_detected": biased > Fraction(1, n),
+        "unbiased_mask_assumption_required": True,
+        "privacy_claim": False,
+        "warning": "Biased-bit mask only; unbiased-mask results do not cover it. Collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe())
