@@ -364,6 +364,11 @@ class LinkReplayGuard:
         expiry = now + retention_seconds
         if not math.isfinite(expiry):
             raise ValueError("clock must return a finite time")
+        if expiry <= now:
+            # At huge clock magnitudes (either sign) the retention is
+            # below float spacing, so expiry rounds back to now and
+            # the token is pruned immediately: replay window zero.
+            raise ValueError("clock must return a finite time")
         return expiry
 
     def _prune_anonymous(self, now: float) -> None:
