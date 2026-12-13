@@ -238,6 +238,11 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertEqual(nlink["nonzero_balanced_accuracy_exact"], "1/2")
         self.assertFalse(nlink["linkage_leakage_detected"])
         self.assertFalse(nlink["privacy_claim"])
+        na = mod.not_all_ones_mask_probe(12)
+        self.assertEqual(na["not_all_ones_mask_best_guess_accuracy_exact"], "1024/12285")
+        self.assertTrue(na["not_all_ones_mask_leakage_detected"])
+        self.assertFalse(na["privacy_claim"])
+        with self.assertRaises(ValueError): mod.not_all_ones_mask_probe(True)
 
 if __name__ == "__main__":
     unittest.main()
