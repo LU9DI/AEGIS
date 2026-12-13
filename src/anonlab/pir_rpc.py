@@ -244,6 +244,18 @@ def required_replay_cache_capacity(max_requests_per_second: float, request_burst
     return request_burst + math.ceil(max_requests_per_second * NONCE_RETENTION_SECONDS - 1e-9) + 1
 
 
+def _write_all(fd: int, data: bytes, write=os.write) -> None:
+    """Loop over partial writes; a truncated replay record would
+    corrupt the durable state (fail-closed on load, but the
+    anti-replay entry is lost). Zero/overshoot progress fails."""
+    off = 0
+    while off < len(data):
+        n = write(fd, data[off:])
+        if not isinstance(n, int) or n <= 0 or n > len(data) - off:
+            raise OSError("replay state write made no progress")
+        off += n
+
+
 class _DurableReplayState:
     """Append-only durable nonce log (issue #30), opt-in.
 
@@ -323,10 +335,10 @@ class _DurableReplayState:
                 os.lseek(self._fd, 0, os.SEEK_SET)
                 os.ftruncate(self._fd, 0)
                 for n, e in live.items():
-                    os.write(self._fd, f"{n.hex()} {e:.3f}\n".encode("ascii"))
+                    _write_all(self._fd, f"{n.hex()} {e:.3f}\n".encode("ascii"))
             else:
                 os.lseek(self._fd, 0, os.SEEK_END)
-            os.write(self._fd, line)
+            _write_all(self._fd, line)
             os.fsync(self._fd)
         finally:
             fcntl.flock(self._fd, fcntl.LOCK_UN)
