@@ -99,3 +99,24 @@ com 0 requests aceitos, query 1 B e resposta 20 B por servidor (total
 0→128/128 amostrado, ao custo de tráfego 2× e superfície de conluio
 dobrada. Comando: `PYTHONPATH=src python3 -m unittest
 tests.test_pir_rpc.ExperimentalRedundantPirTests` (5 testes, ~8 s).
+
+## PIR máscaras compartilhadas 4-de-4 — limiar pré-fixado (2026-12-13, antes de implementar/rodar)
+Correção do vazamento intra-par (#151, vantagem 1,0; pares independentes
+do #153 mantêm o vazamento): um único conjunto de 4 máscaras frescas
+uniformes cuja XOR é a one-hot do índice (3 uniformes independentes,
+4ª derivada), 4 réplicas autenticadas respondem, XOR das 4 respostas +
+tag época+índice + snapshot pinado, abort fail-closed sem registro.
+Álgebra: XOR de qualquer subconjunto ≤3 é uniforme e independente do
+índice (falta ≥1 máscara uniforme); só as 4 juntas recuperam. Tradeoff
+declarado: perde a disponibilidade 1-bizantina do #153 (1 faltosa =>
+abort), mesmo tráfego total (4 servidores). Sem claim ZK/maturidade;
+conluio 4/4 e metadados fora do escopo.
+Limiar, aprovação exige TODOS: honesto n=64, 64/64 índices, query 8 B e
+resposta 20 B por servidor; probe de conluio n=16, 2000 amostras por
+subconjunto (6 pares + 4 trios): recuperação do índice via XOR do
+subconjunto ≤3/2000 por subconjunto, com controle positivo par antigo
+2-servidores recuperando 2000/2000; 1 réplica faltosa em cada posição
+× 4 transformações (flip dado/tag, guess, stale) × 4 índices = abort
+64/64 sem registro; config inválida (id duplicado, autoridade=transporte
+da 4ª, snapshot não pinado) 3/3 rejeitada com 0 requests aceitos.
+Abaixo = reprovado, reportado como tal.
