@@ -846,6 +846,7 @@ class ExperimentalPirIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.epoch, EXP_EPOCH)
             self.assertEqual(result.response_bytes_per_server,
                              len(EXP_DATA[0]) + TAG_BYTES)
+            self.assertEqual(result.query_bytes_per_server, 1)  # ceil(8/8)
             self.assertTrue(result.experimental)
             self.assertFalse(result.is_production_secure)
 
@@ -909,3 +910,119 @@ class ExperimentalPirIntegrationTests(unittest.IsolatedAsyncioTestCase):
                             authority_key=self.authority_key)
 
 
+
+
+# --- EXPERIMENTAL redundant PIR: threshold pre-registered in
+# experiments/IDEAS-INVENTORY-2026-12-11.md before implementation.
+from anonlab.pir_rpc import retrieve_experimental_pir_redundant
+
+
+class ExperimentalRedundantPirTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.authority_key = secrets.token_bytes(32)
+        self.augmented = augment_records(
+            EXP_DATA, epoch=EXP_EPOCH, authority_key=self.authority_key)
+        self.augmented_old = augment_records(
+            OLD_EXP_DATA, epoch=EXP_EPOCH - 1, authority_key=self.authority_key)
+        self.keys = [secrets.token_bytes(32) for _ in range(4)]
+        kw = dict(max_requests_per_second=500.0, request_burst=500)
+        self.servers = [
+            await AuthenticatedPirRpcServer(
+                self.augmented, server_id=f"replica-{i}",
+                shared_key=self.keys[i], **kw).start()
+            for i in range(4)
+        ]
+        self.endpoints = tuple(
+            PirRpcEndpoint(f"replica-{i}", "127.0.0.1",
+                           self.servers[i].port, self.keys[i])
+            for i in range(4))
+        self.pinned = self.servers[0].snapshot_sha256
+        self._orig = [s._reference.answer for s in self.servers]
+
+    async def asyncTearDown(self) -> None:
+        await asyncio.gather(*(s.close() for s in self.servers))
+
+    async def _retrieve(self, target, endpoints=None, **overrides):
+        kw = dict(epoch=EXP_EPOCH, authority_key=self.authority_key,
+                  data_bytes=len(EXP_DATA[0]),
+                  expected_snapshot_sha256=self.pinned, timeout_seconds=2)
+        kw.update(overrides)
+        return await retrieve_experimental_pir_redundant(
+            endpoints or self.endpoints, EXP_N, target, **kw)
+
+    def _tamper(self, pos, delta):
+        if delta is None:
+            self.servers[pos]._reference.answer = self._orig[pos]
+        else:
+            orig = self._orig[pos]
+            self.servers[pos]._reference.answer = lambda q, d=delta, o=orig: bytes(
+                x ^ y for x, y in zip(o(q), d, strict=True))
+
+    def _deltas(self, target):
+        size = len(EXP_DATA[0]) + TAG_BYTES
+        return (
+            (1).to_bytes(size, "little"),                      # flip in data
+            (1 << (size * 8 - 1)).to_bytes(size, "little"),    # flip in tag
+            bytes(x ^ y for x, y in zip(self.augmented[target],
+                  self.augmented[(target + 1) % EXP_N], strict=True)),
+            bytes(x ^ y for x, y in zip(self.augmented[target],
+                  self.augmented_old[target], strict=True)),  # stale epoch
+        )
+
+    async def test_honest_all_indices_both_pairs(self):
+        for target in range(EXP_N):
+            result = await self._retrieve(target)
+            self.assertEqual(result.record, EXP_DATA[target])
+            self.assertEqual(result.pairs_succeeded, 2)
+            self.assertFalse(result.degraded)
+            self.assertEqual(result.response_bytes_per_server,
+                             len(EXP_DATA[0]) + TAG_BYTES)
+            self.assertEqual(result.query_bytes_per_server, 1)  # ceil(8/8)
+            self.assertTrue(result.experimental)
+            self.assertFalse(result.is_production_secure)
+
+    async def test_one_faulty_replica_recovers_128_of_128(self):
+        recovered = 0
+        for pos in range(4):
+            for target in range(EXP_N):
+                for delta in self._deltas(target):
+                    self._tamper(pos, delta)
+                    result = await self._retrieve(target)
+                    self.assertEqual(result.record, EXP_DATA[target])
+                    self.assertEqual(result.pairs_succeeded, 1)
+                    self.assertTrue(result.degraded)
+                    recovered += 1
+            self._tamper(pos, None)
+        self.assertEqual(recovered, 128)
+
+    async def test_two_faulty_one_per_pair_aborts_16_of_16(self):
+        aborted = 0
+        for pos_a, pos_b in ((0, 2), (1, 3)):
+            for target in range(EXP_N):
+                guess = self._deltas(target)[2]
+                self._tamper(pos_a, guess)
+                self._tamper(pos_b, guess)
+                with self.assertRaises(ExperimentalPirAbort):
+                    await self._retrieve(target)
+                aborted += 1
+            self._tamper(pos_a, None)
+            self._tamper(pos_b, None)
+        self.assertEqual(aborted, 16)
+
+    async def test_misconfiguration_sends_no_query(self):
+        before = [s.aggregate_stats["requests_accepted"] for s in self.servers]
+        dup = (self.endpoints[0], self.endpoints[1], self.endpoints[2],
+               PirRpcEndpoint("replica-0", "127.0.0.1",
+                              self.servers[3].port, self.keys[3]))
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, endpoints=dup)
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, authority_key=self.keys[3])
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, expected_snapshot_sha256=None)
+        after = [s.aggregate_stats["requests_accepted"] for s in self.servers]
+        self.assertEqual(before, after)
+
+    def test_no_rng_parameter(self):
+        self.assertNotIn("rng", _inspect.signature(
+            retrieve_experimental_pir_redundant).parameters)

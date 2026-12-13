@@ -91,3 +91,11 @@ configuração inválida (server_id duplicado, chave de autoridade igual
 qualquer query (0 requests aceitos nas 4); bytes query+resposta por
 servidor idênticos aos do componente de 2 servidores (total 2×).
 Qualquer número abaixo = reprovado, reportado como tal.
+Resultado (2026-12-13): APROVADO no limiar pré-fixado — honesto 8/8
+(2/2 pares), recuperação com 1 réplica faltosa 128/128 degraded=True,
+abort com 2 faltosas (uma por par) 16/16, 3/3 configurações inválidas
+com 0 requests aceitos, query 1 B e resposta 20 B por servidor (total
+2× o componente de 2 servidores). Disponibilidade sob 1 bizantina:
+0→128/128 amostrado, ao custo de tráfego 2× e superfície de conluio
+dobrada. Comando: `PYTHONPATH=src python3 -m unittest
+tests.test_pir_rpc.ExperimentalRedundantPirTests` (5 testes, ~8 s).
