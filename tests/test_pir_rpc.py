@@ -730,3 +730,18 @@ class DurableReplayExpiryBoundTests(unittest.TestCase):
             self.assertEqual(state.stat().st_size, 0)
             durable.accept(b"\x01" * 32, 1_060.0, 1_000.0)
             self.assertEqual(len(durable.load()), 1)
+
+
+class DurableReplayExactExpiryTests(unittest.TestCase):
+    def test_sub_millisecond_expiry_persisted_exactly(self):
+        # .3f formatting rounded 1000.0004 down to 1000.000, so after
+        # a restart the nonce expired earlier than admitted.
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            durable = _DurableReplayState(state, 2)
+            durable.accept(b"\x02" * 32, 1000.0004, 1_000.0)
+            self.assertEqual(
+                list(durable.load().values()), [1000.0004])

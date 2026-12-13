@@ -337,13 +337,15 @@ class _DurableReplayState:
                 raise PirRpcProtocolError("request replay detected")
             if len(live) >= self._capacity:
                 raise PirRpcProtocolError("replay cache is full; failing closed")
-            line = f"{nonce.hex()} {wall_expiry:.3f}\n".encode("ascii")
+            # Exact repr, not .3f: rounding the persisted expiry down
+            # reopened the replay window after a restart.
+            line = f"{nonce.hex()} {wall_expiry!r}\n".encode("ascii")
             if len(entries) > 2 * self._capacity or len(live) < len(entries):
                 # Compact expired history under the same lock.
                 os.lseek(self._fd, 0, os.SEEK_SET)
                 os.ftruncate(self._fd, 0)
                 for n, e in live.items():
-                    _write_all(self._fd, f"{n.hex()} {e:.3f}\n".encode("ascii"))
+                    _write_all(self._fd, f"{n.hex()} {e!r}\n".encode("ascii"))
             else:
                 os.lseek(self._fd, 0, os.SEEK_END)
             _write_all(self._fd, line)
