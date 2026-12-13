@@ -55,7 +55,7 @@ conluio 2/4 só é seguro se não for um par PIR inteiro.
 
 ## Componente experimental PIR integrado (2026-12-13, sobre main #151)
 
-`src/anonlab/pir_experimental.py` + `tests/test_pir_experimental.py`:
+seção experimental em `src/anonlab/pir_rpc.py` + testes em `tests/test_pir_rpc.py` (arquivos existentes, inventário CI 42 módulos/26 testes intacto):
 mecanismos aprovados integrados num caminho real sobre o RPC autenticado
 de 2 servidores — máscara fresca uniforme sem parâmetro de RNG exposto
 (#147/#148), tag HMAC época+índice de 16 B com chave de autoridade fora
@@ -67,4 +67,4 @@ abort 3/3 flips de bit amostrados, 8/8 guess-transform, 8/8 stale,
 de qualquer query (0 requests aceitos). Módulo experimental, sem claim
 de maturidade/privacidade/ZK: conluio intra-par segue recuperando o
 índice (#151, vantagem 1,0); cruzado 0,0 naquele probe amostrado não é
-prova. Comando: `PYTHONPATH=src python3 -m unittest tests.test_pir_experimental`.
+prova. Comando: `PYTHONPATH=src python3 -m unittest tests.test_pir_rpc.ExperimentalPirIntegrationTests`.
