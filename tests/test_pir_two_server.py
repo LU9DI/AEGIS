@@ -180,3 +180,12 @@ class PirDemoDatabaseCapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_abort_probe_n8_positive_control():
+    import importlib.util, pathlib
+    p = pathlib.Path(__file__).parent.parent / "experiments/pir_abort_probe.py"
+    spec = importlib.util.spec_from_file_location("pir_abort_probe", p)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    r = m.probe()
+    assert r["control_detected"] is True
+    assert r["verdict"] in ("PASSOU", "FALHOU")
