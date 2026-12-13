@@ -120,3 +120,11 @@ subconjunto ≤3/2000 por subconjunto, com controle positivo par antigo
 64/64 sem registro; config inválida (id duplicado, autoridade=transporte
 da 4ª, snapshot não pinado) 3/3 rejeitada com 0 requests aceitos.
 Abaixo = reprovado, reportado como tal.
+Resultado (2026-12-13): APROVADO — honesto 64/64 (query 8 B, resposta
+20 B/servidor), probe conluio recuperação máxima 0/2000 por subconjunto
+(10 subconjuntos pares/trios) vs controle positivo par antigo 2000/2000,
+abort 1 faltosa 64/64, config inválida 3/3 com 0 requests. Vazamento
+intra-par corrigido neste componente (limiar de conluio 2→3 de 4), ao
+custo da disponibilidade 1-bizantina do #153. Comando: `PYTHONPATH=src
+python3 -m unittest tests.test_pir_rpc.ExperimentalSharedMaskProbeTests
+tests.test_pir_rpc.ExperimentalSharedPirTests` (5 testes, ~2 s).

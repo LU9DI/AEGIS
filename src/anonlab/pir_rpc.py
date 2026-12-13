@@ -1321,3 +1321,163 @@ async def retrieve_experimental_pir_redundant(
         pairs_succeeded=len(successes),
         degraded=len(successes) == 1,
     )
+
+
+# ---------------------------------------------------------------------------
+# EXPERIMENTAL shared-mask PIR component -- fixes the intra-pair leak
+# (#151: XOR of a 2-server pair's masks is the one-hot target, advantage
+# 1.0; the two independent pairs in the redundant component keep it).
+# One set of four fresh uniform masks whose XOR is the one-hot target:
+# three independent uniform masks, the fourth derived. XOR of any subset
+# of <=3 masks is uniform and independent of the index (at least one
+# uniform mask is missing), so collusion of up to 3 of 4 replicas does
+# not recover the index by mask XOR; only all four together do. Same
+# epoch+index tag, pinned snapshot and fail-closed abort as above.
+# Tradeoff vs the redundant component: one faulty replica now aborts
+# (no 1-Byzantine availability), at the same 4-server traffic. No ZK or
+# maturity claim; 4/4 collusion and metadata are out of scope. Threshold
+# pre-registered in experiments/IDEAS-INVENTORY-2026-12-11.md.
+
+def make_experimental_shared_masks(
+    item_count: int, target_index: int, *, server_count: int = 4,
+) -> tuple[bytes, ...]:
+    """Fresh uniform masks (no RNG parameter) whose XOR is one-hot(target).
+
+    Every proper subset XOR is uniform over the valid mask space and
+    independent of ``target_index``; ``server_count >= 3`` is required so
+    this helper can never degenerate into the leaking 2-server pair.
+    """
+    if not isinstance(server_count, int) or isinstance(server_count, bool) \
+            or not 3 <= server_count <= 8:
+        raise ValueError("server_count must be within 3..8")
+    if not isinstance(item_count, int) or isinstance(item_count, bool) \
+            or not 1 <= item_count <= MAX_RECORDS:
+        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
+    if not isinstance(target_index, int) or isinstance(target_index, bool) \
+            or not 0 <= target_index < item_count:
+        raise ValueError("target_index is outside the database")
+    mask_size = (item_count + 7) // 8
+    remainder = item_count % 8
+    excess = ~((1 << remainder) - 1) & 0xFF if remainder else 0
+    masks: list[bytes] = []
+    last = bytearray(mask_size)
+    last[target_index // 8] |= 1 << (target_index % 8)
+    for _ in range(server_count - 1):
+        mask = bytearray(secrets.token_bytes(mask_size))
+        if excess:
+            mask[-1] &= ~excess
+        masks.append(bytes(mask))
+        for i, value in enumerate(mask):
+            last[i] ^= value
+    masks.append(bytes(last))
+    return tuple(masks)
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentalSharedPirTransfer:
+    record: bytes
+    epoch: int
+    server_ids: tuple[str, str, str, str]
+    snapshot_sha256: str
+    query_bytes_per_server: int
+    response_bytes_per_server: int  # includes EXPERIMENTAL_TAG_BYTES
+    collusion_threshold: int = 3  # <=3 of 4 mask XORs reveal no index
+    experimental: bool = True
+    is_production_secure: bool = False
+
+
+async def retrieve_experimental_pir_shared(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalSharedPirTransfer:
+    """Retrieve via 4 shared-mask replicas; abort with no record on any
+    integrity/snapshot failure. All local validation for all four
+    endpoints runs before any query is sent, so a misconfigured call
+    leaks no mask to any replica."""
+    _validate_experimental_epoch(epoch)
+    _validate_experimental_authority_key(authority_key)
+    if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
+        raise ValueError("data_bytes is outside the supported range")
+    if not isinstance(expected_snapshot_sha256, str) \
+            or len(expected_snapshot_sha256) != 64 \
+            or any(c not in "0123456789abcdef" for c in expected_snapshot_sha256):
+        raise ValueError(
+            "expected_snapshot_sha256 (caller-pinned) is mandatory and must "
+            "be a lowercase SHA-256 hex digest")
+    if not isinstance(item_count, int) or isinstance(item_count, bool) \
+            or not 1 <= item_count <= MAX_RECORDS:
+        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
+    if not isinstance(target_index, int) or isinstance(target_index, bool) \
+            or not 0 <= target_index < item_count:
+        raise ValueError("target_index is outside the database")
+    if not isinstance(timeout_seconds, (int, float)) \
+            or isinstance(timeout_seconds, bool) \
+            or not 0.05 <= timeout_seconds <= 60:
+        raise ValueError("timeout_seconds must be within 0.05..60")
+    if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 4 \
+            or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
+        raise ValueError("exactly four PirRpcEndpoint entries are required")
+    if len({e.server_id for e in endpoints}) != 4:
+        raise ValueError("all four PIR endpoints must have distinct server IDs")
+    if len({_canonical_endpoint_address(e) for e in endpoints}) != 4:
+        raise ValueError("all four PIR endpoints must use distinct host/port pairs")
+    if len({e.shared_key is None for e in endpoints}) != 1 \
+            or len({e.ssl_context is None for e in endpoints}) != 1:
+        raise ValueError("all four PIR endpoints must use the same transport mode")
+    keys = [e.shared_key for e in endpoints if e.shared_key is not None]
+    if len(keys) != len(set(keys)):
+        raise ValueError("all PIR endpoints must use distinct pre-shared keys")
+    for endpoint in endpoints:
+        if endpoint.shared_key is not None and hmac.compare_digest(
+                endpoint.shared_key, authority_key):
+            raise ValueError(
+                "authority_key must differ from endpoint transport keys: "
+                "replicas must never hold it")
+        if not _is_loopback_host(endpoint.host):
+            raise PirRpcProtocolError(
+                "remote PIR computation is disabled: TLS and snapshot "
+                "fingerprints do not prove correct computation; "
+                "no unverified-remote override is permitted")
+    masks = make_experimental_shared_masks(item_count, target_index)
+    record_bytes = data_bytes + EXPERIMENTAL_TAG_BYTES
+    results = await asyncio.gather(*(
+        _query_endpoint(endpoint, mask, item_count, record_bytes,
+                        timeout_seconds=float(timeout_seconds))
+        for endpoint, mask in zip(endpoints, masks, strict=True)))
+    snapshots = {snapshot for _, snapshot in results}
+    if len(snapshots) != 1 or not hmac.compare_digest(
+            results[0][1], expected_snapshot_sha256):
+        raise ExperimentalPirAbort(
+            "replica snapshot does not match the caller-pinned fingerprint; "
+            "retrieval aborted, no record returned")
+    combined = bytearray(record_bytes)
+    for answer, _ in results:
+        if len(answer) != record_bytes:
+            raise ExperimentalPirAbort(
+                "replica answer has the wrong length; retrieval aborted, "
+                "no record returned")
+        for i, value in enumerate(answer):
+            combined[i] ^= value
+    data = bytes(combined[:data_bytes])
+    tag = bytes(combined[data_bytes:])
+    if not hmac.compare_digest(
+            tag, _experimental_tag(authority_key, epoch, target_index, data)):
+        raise ExperimentalPirAbort(
+            "PIR answer integrity check failed; retrieval aborted, "
+            "no record returned")
+    return ExperimentalSharedPirTransfer(
+        record=data,
+        epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),  # type: ignore[arg-type]
+        snapshot_sha256=results[0][1],
+        query_bytes_per_server=len(masks[0]),
+        response_bytes_per_server=record_bytes,
+    )

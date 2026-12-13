@@ -1026,3 +1026,148 @@ class ExperimentalRedundantPirTests(unittest.IsolatedAsyncioTestCase):
     def test_no_rng_parameter(self):
         self.assertNotIn("rng", _inspect.signature(
             retrieve_experimental_pir_redundant).parameters)
+
+
+
+# --- EXPERIMENTAL shared-mask PIR: fixes intra-pair leak (#151).
+# Threshold pre-registered in experiments/IDEAS-INVENTORY-2026-12-11.md.
+from itertools import combinations as _combinations
+
+from anonlab.pir_rpc import (
+    make_experimental_shared_masks,
+    retrieve_experimental_pir_shared,
+)
+
+SHARED_N = 64
+SHARED_DATA = tuple(bytes([i, i ^ 0xA5, 255 - i, i ^ 0x3C])
+                    for i in range(SHARED_N))
+SHARED_OLD = tuple(bytes([200 - i, i ^ 0x5A, i, 0xF0 ^ i])
+                   for i in range(SHARED_N))
+
+
+class ExperimentalSharedMaskProbeTests(unittest.TestCase):
+    def test_subset_xor_recovers_no_index_positive_control_old_pair(self):
+        # n=16, 2000 samples/subset; pre-registered bound <=3 recoveries
+        # per subset (uniform subset XOR: expected 2000/65536 ~= 0.03).
+        target, trials = 5, 2000
+        one_hot = (1 << target).to_bytes(2, "little")
+        subsets = [s for r in (2, 3) for s in _combinations(range(4), r)]
+        recovered = {s: 0 for s in subsets}
+        for _ in range(trials):
+            masks = make_experimental_shared_masks(16, target)
+            full = bytes(a ^ b ^ c ^ d for a, b, c, d in zip(*masks))
+            self.assertEqual(full, one_hot)
+            for subset in subsets:
+                combined = bytearray(2)
+                for pos in subset:
+                    for i, value in enumerate(masks[pos]):
+                        combined[i] ^= value
+                if bytes(combined) == one_hot:
+                    recovered[subset] += 1
+        for subset, count in recovered.items():
+            self.assertLessEqual(count, 3, (subset, count))
+        # Positive control: the old 2-server pair XOR is the one-hot.
+        control = 0
+        for _ in range(trials):
+            query_a, query_b = make_query_pair(16, target)
+            if bytes(a ^ b for a, b in zip(query_a, query_b)) == one_hot:
+                control += 1
+        self.assertEqual(control, trials)
+
+    def test_no_rng_and_no_degenerate_pair(self):
+        self.assertNotIn("rng", _inspect.signature(
+            make_experimental_shared_masks).parameters)
+        self.assertNotIn("rng", _inspect.signature(
+            retrieve_experimental_pir_shared).parameters)
+        with self.assertRaises(ValueError):
+            make_experimental_shared_masks(16, 5, server_count=2)
+
+
+class ExperimentalSharedPirTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.authority_key = secrets.token_bytes(32)
+        self.augmented = augment_records(
+            SHARED_DATA, epoch=EXP_EPOCH, authority_key=self.authority_key)
+        self.augmented_old = augment_records(
+            SHARED_OLD, epoch=EXP_EPOCH - 1, authority_key=self.authority_key)
+        self.keys = [secrets.token_bytes(32) for _ in range(4)]
+        kw = dict(max_requests_per_second=500.0, request_burst=500)
+        self.servers = [
+            await AuthenticatedPirRpcServer(
+                self.augmented, server_id=f"shared-{i}",
+                shared_key=self.keys[i], **kw).start()
+            for i in range(4)
+        ]
+        self.endpoints = tuple(
+            PirRpcEndpoint(f"shared-{i}", "127.0.0.1",
+                           self.servers[i].port, self.keys[i])
+            for i in range(4))
+        self.pinned = self.servers[0].snapshot_sha256
+        self._orig = [s._reference.answer for s in self.servers]
+
+    async def asyncTearDown(self) -> None:
+        await asyncio.gather(*(s.close() for s in self.servers))
+
+    async def _retrieve(self, target, endpoints=None, **overrides):
+        kw = dict(epoch=EXP_EPOCH, authority_key=self.authority_key,
+                  data_bytes=len(SHARED_DATA[0]),
+                  expected_snapshot_sha256=self.pinned, timeout_seconds=2)
+        kw.update(overrides)
+        return await retrieve_experimental_pir_shared(
+            endpoints or self.endpoints, SHARED_N, target, **kw)
+
+    def _tamper(self, pos, delta):
+        if delta is None:
+            self.servers[pos]._reference.answer = self._orig[pos]
+        else:
+            orig = self._orig[pos]
+            self.servers[pos]._reference.answer = lambda q, d=delta, o=orig: bytes(
+                x ^ y for x, y in zip(o(q), d, strict=True))
+
+    async def test_honest_all_64_indices(self):
+        for target in range(SHARED_N):
+            result = await self._retrieve(target)
+            self.assertEqual(result.record, SHARED_DATA[target])
+            self.assertEqual(result.query_bytes_per_server, 8)  # ceil(64/8)
+            self.assertEqual(result.response_bytes_per_server,
+                             len(SHARED_DATA[0]) + TAG_BYTES)
+            self.assertEqual(result.collusion_threshold, 3)
+            self.assertTrue(result.experimental)
+            self.assertFalse(result.is_production_secure)
+
+    async def test_one_faulty_replica_aborts_64_of_64(self):
+        size = len(SHARED_DATA[0]) + TAG_BYTES
+        aborted = 0
+        for pos in range(4):
+            for target in (0, 1, 32, 63):
+                deltas = (
+                    (1).to_bytes(size, "little"),
+                    (1 << (size * 8 - 1)).to_bytes(size, "little"),
+                    bytes(x ^ y for x, y in zip(
+                        self.augmented[target],
+                        self.augmented[(target + 1) % SHARED_N], strict=True)),
+                    bytes(x ^ y for x, y in zip(
+                        self.augmented[target], self.augmented_old[target],
+                        strict=True)),
+                )
+                for delta in deltas:
+                    self._tamper(pos, delta)
+                    with self.assertRaises(ExperimentalPirAbort):
+                        await self._retrieve(target)
+                    aborted += 1
+            self._tamper(pos, None)
+        self.assertEqual(aborted, 64)
+
+    async def test_misconfiguration_sends_no_query(self):
+        before = [s.aggregate_stats["requests_accepted"] for s in self.servers]
+        dup = (self.endpoints[0], self.endpoints[1], self.endpoints[2],
+               PirRpcEndpoint("shared-0", "127.0.0.1",
+                              self.servers[3].port, self.keys[3]))
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, endpoints=dup)
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, authority_key=self.keys[3])
+        with self.assertRaises(ValueError):
+            await self._retrieve(1, expected_snapshot_sha256=None)
+        after = [s.aggregate_stats["requests_accepted"] for s in self.servers]
+        self.assertEqual(before, after)
