@@ -75,6 +75,7 @@ from typing import Any, Iterable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from anonlab.cli import write_output_text  # noqa: E402
 from anonlab.secret_sharing import (  # noqa: E402
     SecretShare,
     ShareManifest,
@@ -385,7 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     result = run_faults(FaultConfig(seed=args.seed, trials=args.trials))
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.output is not None:
-        args.output.write_text(text + "\n", encoding="utf-8")
+        write_output_text(args.output, text)
     print(text)
     return 0
 

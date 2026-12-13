@@ -415,3 +415,8 @@ class RouteOutputSymlinkTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 main(["--output", str(link)])
             self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+
+    def test_experiment_outputs_do_not_follow_symlinks(self):
+        experiments = Path(__file__).resolve().parent.parent / "experiments"
+        for path in experiments.glob("*.py"):
+            self.assertNotIn("args.output.write_text", path.read_text(encoding="utf-8"), path.name)
