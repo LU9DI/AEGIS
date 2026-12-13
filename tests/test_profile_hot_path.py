@@ -33,3 +33,13 @@ def test_profile_summary_does_not_capture_payloads_or_locals() -> None:
     assert all(set(row) == {
         "file", "line", "function", "primitive_calls", "calls", "self_seconds", "cumulative_seconds"
     } for row in rows)
+
+
+def test_profile_output_write_refuses_symlink(tmp_path) -> None:
+    import pytest
+    from anonlab.profile_hot_path import _write_text_no_follow
+    target = tmp_path / "target.txt"; target.write_text("keep", encoding="utf-8")
+    link = tmp_path / "out.txt"; link.symlink_to(target)
+    with pytest.raises(OSError):
+        _write_text_no_follow(link, "overwrite")
+    assert target.read_text(encoding="utf-8") == "keep"

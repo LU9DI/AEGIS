@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import cProfile
 import json
+import os
 import pstats
 import platform
 import sys
@@ -38,6 +39,13 @@ _PROFILE_FUNCTIONS = {
     "drain",
     "_drain_helper",
 }
+
+
+def _write_text_no_follow(path: Path, text: str) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o666)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
 
 
 def _profiled_functions(profile: cProfile.Profile) -> list[dict[str, Any]]:
@@ -72,10 +80,13 @@ async def _run_profiled(args: argparse.Namespace) -> dict[str, Any]:
 
     prefix = args.output_prefix
     prefix.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in (".prof", ".txt", ".json"):
+        if Path(str(prefix) + suffix).is_symlink():
+            raise ValueError(f"refusing to follow symlink output: {prefix}{suffix}")
     profile.dump_stats(str(prefix) + ".prof")
     text_buffer = StringIO()
     pstats.Stats(profile, stream=text_buffer).sort_stats("cumulative").print_stats(80)
-    Path(str(prefix) + ".txt").write_text(text_buffer.getvalue(), encoding="utf-8")
+    _write_text_no_follow(Path(str(prefix) + ".txt"), text_buffer.getvalue())
 
     payload = {
         "schema_version": 1,
@@ -99,7 +110,7 @@ async def _run_profiled(args: argparse.Namespace) -> dict[str, Any]:
         "benchmarked_results_with_profiler_overhead": result["results"],
         "profiled_functions": _profiled_functions(profile),
     }
-    Path(str(prefix) + ".json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_text_no_follow(Path(str(prefix) + ".json"), json.dumps(payload, indent=2) + "\n")
     return payload
 
 
