@@ -68,3 +68,26 @@ de qualquer query (0 requests aceitos). Módulo experimental, sem claim
 de maturidade/privacidade/ZK: conluio intra-par segue recuperando o
 índice (#151, vantagem 1,0); cruzado 0,0 naquele probe amostrado não é
 prova. Comando: `PYTHONPATH=src python3 -m unittest tests.test_pir_rpc.ExperimentalPirIntegrationTests`.
+
+## Componente PIR redundante 4 servidores — limiar pré-fixado (2026-12-13, antes de implementar/rodar)
+
+Próximo componente integrado: dois pares PIR experimentais independentes
+(máscara fresca, tag época+índice, abort fail-closed, snapshot pinado)
+em paralelo; retorna o registro se ≥1 par validar a tag, aborta sem
+registro se nenhum validar. Pergunta: disponibilidade sob 1 réplica
+bizantina, que hoje é 0 (abort 100% no componente de 2 servidores),
+sem afrouxar integridade. Custo esperado: tráfego 2×. Limite declarado
+antes: superfície de conluio dobra (2 pares; conluio intra-par de
+qualquer par segue recuperando o índice, #151) — sem claim de
+privacidade/ZK/maturidade.
+Limiar (n=8, dado 4 B, resposta 20 B/servidor), aprovação exige TODOS:
+honesto 8/8 com 2/2 pares e degraded=False; 1 réplica faltosa em cada
+uma das 4 posições × 8 índices × 4 transformações (flip em dado, flip
+em tag, guess-transform, stale-epoch) = recuperação do registro correto
+128/128 com degraded=True; 2 faltosas, uma por par, posições (0,2) e
+(1,3) × 8 índices guess-transform = abort 16/16 sem registro;
+configuração inválida (server_id duplicado, chave de autoridade igual
+à de transporte da 4ª réplica, snapshot não pinado) rejeitada antes de
+qualquer query (0 requests aceitos nas 4); bytes query+resposta por
+servidor idênticos aos do componente de 2 servidores (total 2×).
+Qualquer número abaixo = reprovado, reportado como tal.
