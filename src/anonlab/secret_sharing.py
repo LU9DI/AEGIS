@@ -212,8 +212,15 @@ def reconstruct_payload_reordered(
     Fail-closed: missing digests, unmatched or ambiguous pairs raise.
     The manifest stays client-local; digests never go to a relay.
     """
-    if len(manifest.chunk_sha256) != manifest.chunk_count:
-        raise ValueError("manifest has no per-chunk digests for reordering")
+    if (not isinstance(manifest.chunk_count, int)
+            or isinstance(manifest.chunk_count, bool)
+            or manifest.chunk_count < 0
+            or not isinstance(manifest.chunk_sha256, tuple)
+            or len(manifest.chunk_sha256) != manifest.chunk_count
+            or any(not isinstance(digest, str)
+                   or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                   for digest in manifest.chunk_sha256)):
+        raise ValueError("manifest has no valid per-chunk digests for reordering")
     if len(share_a.chunks) != manifest.chunk_count or \
             len(share_b.chunks) != manifest.chunk_count:
         raise ValueError("share count does not match manifest")
