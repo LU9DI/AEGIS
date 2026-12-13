@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from anonlab.pir import (
     MAX_DATABASE_BYTES,
@@ -97,6 +98,17 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertFalse(result["uses_fhe"])
         self.assertFalse(result["is_networked_demo"])
         self.assertIn("colluding", result["warning"])
+
+    def test_leakage_probe_preregistered_criterion(self):
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "experiments" / "pir_leakage_probe.py"
+        spec = importlib.util.spec_from_file_location("pir_leakage_probe", path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        result = mod.probe(8)
+        self.assertTrue(result["sizes_constant"])
+        self.assertEqual(result["rows_scanned"], [8])
+        self.assertLessEqual(result["best_guess_accuracy"], result["random_accuracy"] + 1e-9)
+        self.assertFalse(result["privacy_claim"])
 
 
 if __name__ == "__main__":
