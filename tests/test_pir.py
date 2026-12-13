@@ -109,6 +109,9 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertEqual(result["rows_scanned"], [8])
         self.assertLessEqual(result["best_guess_accuracy"], result["random_accuracy"] + 1e-9)
         self.assertFalse(result["privacy_claim"])
+        self.assertLessEqual(result["server_b_best_guess_accuracy"], result["random_accuracy"] + 1e-9)
+        # Popcounts alone do not identify index even colluding; full XOR does.
+        self.assertLess(result["colluding_popcount_accuracy"], 1.0)
 
 
 if __name__ == "__main__":
