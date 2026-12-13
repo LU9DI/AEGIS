@@ -42,3 +42,13 @@ Research record only; nothing here changes production behavior.
   touch `src/`, so they deserve their own PRs, not a research harness.
 - PR #34 baseline: review/merge decision (adds `scripts/` + workflow).
 - RTT-validation policy decision (item 1 follow-up) — user decision pending.
+
+## Brief6 distinguisher 2-de-4 (2026-12-13, n=64, 2000 amostras/classe/par)
+
+`experiments/pir_collusion_distinguisher_probe.py`: mesmo vs índices
+distintos, vantagem com IC95 Newcombe, vazamento iff IC exclui 0.
+Intra-par AB/CD: vantagem 1,0, IC [0,997289; 1,0] — VAZAMENTO.
+Cruzados AC/AD/BC/BD: vantagem 0,0, IC [-0,001917; 0,001917] — sem
+vazamento detectado. Controle positivo (reuso de máscara, BD, mesmo
+nº amostras): vantagem 1,0, detectado. Sem claim de privacidade/ZK:
+conluio 2/4 só é seguro se não for um par PIR inteiro.
