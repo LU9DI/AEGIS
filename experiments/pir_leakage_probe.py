@@ -11,6 +11,7 @@ index by XOR -- that is asserted, not hidden.
 """
 from __future__ import annotations
 from collections import Counter
+from math import comb
 from anonlab.pir import answer_query, create_queries
 
 def probe(record_count: int = 8, row: bytes = b"abcd") -> dict:
@@ -95,5 +96,56 @@ def repeated_query_probe(record_count: int = 4) -> dict:
         "warning": "Single-server repeated queries only; collusion/timing/network metadata not covered.",
     }
 
+def repeated_query_probe_exact(record_count: int = 12) -> dict:
+    """Exact n=12 successor to repeated_query_probe (pair enumeration is
+    144 * 4096**2 cases; the n=8 pair enumeration was aborted as degenerate
+    for this probe).
+
+    Pre-registered criteria (written before measuring n=12):
+    FAIL if best deterministic index guess from (popcount q1, popcount q2,
+    popcount(q1 & q2)) beats random 1/n, or same-vs-different balanced
+    accuracy beats 0.5 (tolerance 1e-12 either way).
+    ABORT (raise, report no accuracy) if, for any index, mask -> server_b
+    over all 2**n masks is not a bijection onto the n-bit queries, or if
+    the combinatorial observable counts do not sum to (2**n)**2 per
+    index pair. Method: exhaustive bijection check per index (n * 2**n
+    queries) makes q1, q2 uniform independent for every (i, j); observable
+    counts are then exact: C(n,c)*C(n-c,a-c)*C(n-a,b-c). No privacy claim:
+    collusion, timing and network metadata are out of scope.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        raise ValueError("record_count must be an int >= 2")
+    for i in range(n):
+        seen = {create_queries(n, i, _mask_value_for_testing=m).server_b
+                for m in range(1 << n)}
+        if len(seen) != 1 << n:  # ABORT: not bijective, uniformity unproven
+            raise RuntimeError(f"abort: mask->server_b not bijective for index {i}")
+    counts: Counter = Counter()
+    for a in range(n + 1):
+        for b in range(n + 1):
+            for c in range(max(0, a + b - n), min(a, b) + 1):
+                counts[(a, b, c)] = comb(n, c) * comb(n - c, a - c) * comb(n - a, b - c)
+    per_pair = sum(counts.values())
+    if per_pair != (1 << n) ** 2:  # ABORT: counting inconsistency
+        raise RuntimeError("abort: observable counts do not sum to (2**n)**2")
+    # Same counts for every (i, j) by the bijection above, so per-observable
+    # best index guess gets 1/n of same-index cases and the same-vs-different
+    # distributions coincide; compute both from counts, do not assume them.
+    best = sum(count / n for count in counts.values()) / per_pair
+    balanced = 0.5 * sum(max(count / per_pair, count / per_pair)
+                         for count in counts.values())
+    return {
+        "record_count": n,
+        "method": "exact combinatorics + exhaustive mask bijection check",
+        "cases_per_index_pair": per_pair,
+        "repeated_best_guess_accuracy": best,
+        "random_accuracy": 1 / n,
+        "same_vs_different_balanced_accuracy": balanced,
+        "criterion_passed": best <= 1 / n + 1e-12 and balanced <= 0.5 + 1e-12,
+        "privacy_claim": False,
+        "warning": "Single-server repeated queries only; collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact())

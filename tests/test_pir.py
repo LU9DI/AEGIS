@@ -119,6 +119,21 @@ class TwoServerPIRTests(unittest.TestCase):
                              repeated["random_accuracy"] + 1e-9)
         self.assertLessEqual(repeated["same_vs_different_balanced_accuracy"], 0.5 + 1e-9)
         self.assertFalse(repeated["privacy_claim"])
+        # Exact method must reproduce the brute-force n=4 result, then n=12.
+        exact4 = mod.repeated_query_probe_exact(4)
+        self.assertAlmostEqual(exact4["repeated_best_guess_accuracy"],
+                               repeated["repeated_best_guess_accuracy"])
+        self.assertAlmostEqual(exact4["same_vs_different_balanced_accuracy"],
+                               repeated["same_vs_different_balanced_accuracy"])
+        exact12 = mod.repeated_query_probe_exact(12)
+        self.assertEqual(exact12["cases_per_index_pair"], 4096 ** 2)
+        self.assertLessEqual(exact12["repeated_best_guess_accuracy"],
+                             exact12["random_accuracy"] + 1e-12)
+        self.assertLessEqual(exact12["same_vs_different_balanced_accuracy"], 0.5 + 1e-12)
+        self.assertTrue(exact12["criterion_passed"])
+        self.assertFalse(exact12["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.repeated_query_probe_exact(1)
 
 
 if __name__ == "__main__":
