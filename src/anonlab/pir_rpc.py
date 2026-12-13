@@ -41,6 +41,10 @@ MAX_CLOCK_SKEW_SECONDS = 60
 # nonce until issued_at + skew, i.e. up to two skew windows after admission.
 NONCE_RETENTION_SECONDS = 2 * MAX_CLOCK_SKEW_SECONDS
 MAX_SEEN_NONCES = 65_536
+# Persisted wall expiries are bounded so a record always fits the
+# bounded-load line budget (96 bytes/entry): an expiry like 1e308
+# formatted to ~380 bytes and bricked the state file on next load.
+MAX_WALL_EXPIRY = 253_402_300_799.0  # 9999-12-31T23:59:59Z
 MAX_ACTIVE_RPC_CONNECTIONS = 128
 RPC_READ_TIMEOUT_SECONDS = 5.0
 DEFAULT_MAX_REQUESTS_PER_SECOND = 100.0
@@ -313,7 +317,8 @@ class _DurableReplayState:
                 expiry = float(parts[1])
             except (ValueError, UnicodeDecodeError) as exc:
                 raise ValueError("replay state file is corrupt") from exc
-            if len(nonce) != NONCE_BYTES or not math.isfinite(expiry):
+            if len(nonce) != NONCE_BYTES or not math.isfinite(expiry) \
+                    or not 0.0 <= expiry <= MAX_WALL_EXPIRY:
                 raise ValueError("replay state file is corrupt")
             entries[nonce] = max(expiry, entries.get(nonce, expiry))
         if len(entries) > self._capacity:
@@ -321,6 +326,9 @@ class _DurableReplayState:
         return entries
 
     def accept(self, nonce: bytes, wall_expiry: float, now: float) -> None:
+        if not math.isfinite(wall_expiry) \
+                or not 0.0 <= wall_expiry <= MAX_WALL_EXPIRY:
+            raise ValueError("wall_expiry out of persistable range")
         fcntl.flock(self._fd, fcntl.LOCK_EX)
         try:
             entries = self._load_locked()

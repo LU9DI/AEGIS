@@ -713,3 +713,20 @@ class DurableReplayWriteAllTests(unittest.TestCase):
         self.assertEqual(b"".join(chunks), b"0123456789")
         with self.assertRaises(OSError):
             _write_all(0, b"x", write=lambda fd, data: 0)
+
+
+class DurableReplayExpiryBoundTests(unittest.TestCase):
+    def test_huge_expiry_rejected_before_writing(self):
+        # 1e308 formatted to a ~380-byte line, exceeding the bounded
+        # load budget and bricking the state file on next load.
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            durable = _DurableReplayState(state, 2)
+            with self.assertRaises(ValueError):
+                durable.accept(b"\x01" * 32, 1e308, 1_000.0)
+            self.assertEqual(state.stat().st_size, 0)
+            durable.accept(b"\x01" * 32, 1_060.0, 1_000.0)
+            self.assertEqual(len(durable.load()), 1)
