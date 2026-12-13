@@ -455,6 +455,12 @@ def evaluate_backend_conformance(
             statement, snapshot_sequence=snapshot_sequence + 1),
         "wrong_nonce": _replace(statement, request_nonce=bytes([1]) * REQUEST_NONCE_BYTES),
         "wrong_answer_digest": _replace(statement, answer_digest=bytes(32)),
+        "wrong_query_digest": _replace(
+            statement, query_mask_digest=bytes(32)),
+        "wrong_record_count": _replace(
+            statement, record_count=len(rows) + 1),
+        "wrong_record_bytes": _replace(
+            statement, record_bytes=width + 1),
     }
     for name, forged in tampered.items():
         try:

@@ -59,7 +59,8 @@ Known gaps this preparation exposes, all open protocol decisions:
   canonical encoding (exact length/domain/version, fields re-validated),
   the parser a future wire format needs.
 - `evaluate_backend_conformance`: measures any candidate backend
-  against the tamper matrix (wrong root/sequence/nonce/answer digest,
+  against the tamper matrix (wrong root/sequence/nonce/answer digest/query digest/
+  record count/record bytes,
   truncated/oversized/empty proof) and reports proof size and
   prove/verify time. The current backend reports `unavailable`
   honestly; a test-only HMAC backend proves the harness detects
