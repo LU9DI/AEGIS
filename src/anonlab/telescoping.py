@@ -319,9 +319,7 @@ class LinkReplayGuard:
                     f"{name} must be an integer in [1, {LINK_MAX_AUTHENTICATIONS}]"
                 )
         if (
-            not isinstance(anonymous_retention_seconds, (int, float))
-            or isinstance(anonymous_retention_seconds, bool)
-            or not math.isfinite(anonymous_retention_seconds)
+            not _is_finite_number(anonymous_retention_seconds)
             or not 1.0 <= anonymous_retention_seconds <= 86_400.0
         ):
             raise ValueError("anonymous_retention_seconds must be within 1..86400")
@@ -352,13 +350,11 @@ class LinkReplayGuard:
         # before claiming anything.
         raw = self._clock()
         # bool/str clocks float() would silently coerce (True -> 1.0)
-        # poison expiry arithmetic just like NaN; reject non-numeric.
-        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        # poison expiry arithmetic just like NaN; huge ints overflow
+        # float conversion. Reject all non-finite, before claiming.
+        if not _is_finite_number(raw):
             raise ValueError("clock must return a finite time")
-        now = float(raw)
-        if not math.isfinite(now):
-            raise ValueError("clock must return a finite time")
-        return now
+        return float(raw)
 
     def _prune_anonymous(self, now: float) -> None:
         while self._anonymous_seen:
@@ -375,9 +371,7 @@ class LinkReplayGuard:
         if not isinstance(anonymous, bool):
             raise ValueError("anonymous must be a bool")
         if peer_retention_seconds is not None and (
-            not isinstance(peer_retention_seconds, (int, float))
-            or isinstance(peer_retention_seconds, bool)
-            or not math.isfinite(peer_retention_seconds)
+            not _is_finite_number(peer_retention_seconds)
             or not 1.0 <= peer_retention_seconds <= 86_400.0
         ):
             raise ValueError("peer_retention_seconds must be within 1..86400")
