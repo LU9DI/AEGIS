@@ -350,7 +350,12 @@ class LinkReplayGuard:
         # A clock returning NaN/inf would poison every expiry (never
         # pruned, guard fills and fails closed for everyone); reject
         # before claiming anything.
-        now = float(self._clock())
+        raw = self._clock()
+        # bool/str clocks float() would silently coerce (True -> 1.0)
+        # poison expiry arithmetic just like NaN; reject non-numeric.
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError("clock must return a finite time")
+        now = float(raw)
         if not math.isfinite(now):
             raise ValueError("clock must return a finite time")
         return now
