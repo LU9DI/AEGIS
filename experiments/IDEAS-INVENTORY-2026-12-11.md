@@ -52,3 +52,19 @@ Cruzados AC/AD/BC/BD: vantagem 0,0, IC [-0,001917; 0,001917] — sem
 vazamento detectado. Controle positivo (reuso de máscara, BD, mesmo
 nº amostras): vantagem 1,0, detectado. Sem claim de privacidade/ZK:
 conluio 2/4 só é seguro se não for um par PIR inteiro.
+
+## Componente experimental PIR integrado (2026-12-13, sobre main #151)
+
+`src/anonlab/pir_experimental.py` + `tests/test_pir_experimental.py`:
+mecanismos aprovados integrados num caminho real sobre o RPC autenticado
+de 2 servidores — máscara fresca uniforme sem parâmetro de RNG exposto
+(#147/#148), tag HMAC época+índice de 16 B com chave de autoridade fora
+das réplicas e distinta das chaves de transporte (#150), abort
+fail-closed sem retornar registro e snapshot pinado obrigatório (#149).
+Números do teste de integração (n=8, resposta 4→20 B): honesto 8/8;
+abort 3/3 flips de bit amostrados, 8/8 guess-transform, 8/8 stale,
+2/2 época/chave erradas; 3/3 configurações inválidas rejeitadas antes
+de qualquer query (0 requests aceitos). Módulo experimental, sem claim
+de maturidade/privacidade/ZK: conluio intra-par segue recuperando o
+índice (#151, vantagem 1,0); cruzado 0,0 naquele probe amostrado não é
+prova. Comando: `PYTHONPATH=src python3 -m unittest tests.test_pir_experimental`.
