@@ -52,3 +52,16 @@ Known gaps this preparation exposes, all open protocol decisions:
 3. The RPC wire format carries no statement or proof field; adding one is
    a protocol-version decision. Remote PIR stays disabled and loopback
    answers stay unverified until a real backend passes the gate.
+
+## Conformance gate added 2026-12-12 (still no proof system)
+
+- `PirAnswerStatement.from_canonical_bytes`: strict inverse of the
+  canonical encoding (exact length/domain/version, fields re-validated),
+  the parser a future wire format needs.
+- `evaluate_backend_conformance`: measures any candidate backend
+  against the tamper matrix (wrong root/sequence/nonce/answer digest,
+  truncated/oversized/empty proof) and reports proof size and
+  prove/verify time. The current backend reports `unavailable`
+  honestly; a test-only HMAC backend proves the harness detects
+  tampering. No construction is selected, no ZK/STARK exists, and
+  nothing here is wired into RPC.
