@@ -52,6 +52,7 @@ from typing import Any, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from anonlab.cli import write_output_text  # noqa: E402
 from anonlab.route_selection import (  # noqa: E402
     Endpoint,
     RelayCandidate,
@@ -159,7 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = run()
     text = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
-        args.output.write_text(text + "\n", encoding="utf-8")
+        write_output_text(args.output, text)
     print(text)
     return 0
 

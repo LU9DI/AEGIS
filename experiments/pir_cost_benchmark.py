@@ -60,6 +60,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from anonlab.cli import write_output_text  # noqa: E402
 from anonlab.pir_two_server import PirReferenceServer, retrieve_two_server_pir  # noqa: E402
 
 # Analytic plain-fetch model constants (stated, not measured):
@@ -238,7 +239,7 @@ def main() -> int:
     result = run_benchmark(CostConfig(repeats=args.repeats))
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.output:
-        args.output.write_text(text + "\n", encoding="utf-8")
+        write_output_text(args.output, text)
     print(json.dumps(result["summary"], indent=2, sort_keys=True))
     return 0
 

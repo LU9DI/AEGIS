@@ -57,6 +57,7 @@ from typing import Any, Mapping, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from anonlab.cli import write_output_text  # noqa: E402
 from anonlab.route_selection import (  # noqa: E402
     Endpoint,
     RelayCandidate,
@@ -273,7 +274,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed, topologies=args.topologies, clients_per_topology=args.clients))
     encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:
-        args.output.write_text(encoded, encoding="utf-8")
+        write_output_text(args.output, encoded.removesuffix("\n"))
     print(encoded, end="")
     return 0
 
