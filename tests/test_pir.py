@@ -254,5 +254,10 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertFalse(iw["privacy_claim"])
         with self.assertRaises(ValueError): mod.interior_weight_mask_probe(True)
 
+        iwlink = mod.interior_weight_two_query_linkage_probe(8)
+        self.assertEqual(iwlink["interior_weight_balanced_accuracy_exact"], "1/2")
+        self.assertFalse(iwlink["linkage_leakage_detected"])
+        self.assertFalse(iwlink["privacy_claim"])
+
 if __name__ == "__main__":
     unittest.main()
