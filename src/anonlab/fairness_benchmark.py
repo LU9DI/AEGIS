@@ -26,10 +26,12 @@ def _median(values: list[float]) -> float:
 
 
 def _parse_stream_counts(value: str) -> list[int]:
-    try:
-        counts = [int(piece.strip()) for piece in value.split(",") if piece.strip()]
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("stream counts must be comma-separated integers") from exc
+    pieces = [piece.strip() for piece in value.split(",")]
+    # Strict ASCII decimal: int() would accept "+1", "1_0", non-ASCII
+    # digits, and empty pieces ("1,,2") were silently dropped.
+    if any(not piece.isascii() or not piece.isdigit() for piece in pieces):
+        raise argparse.ArgumentTypeError("stream counts must be comma-separated integers")
+    counts = [int(piece) for piece in pieces]
     if not counts or any(count < 1 or count > 32 for count in counts):
         raise argparse.ArgumentTypeError("stream counts must be between 1 and 32")
     if len(set(counts)) != len(counts):
