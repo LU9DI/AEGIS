@@ -146,6 +146,20 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertFalse(reuse["privacy_claim"])
         with self.assertRaises(ValueError):
             mod.mask_reuse_probe(True)
+        # Fresh but fixed-weight mask: full-query observable must leak
+        # (1/7 at n=12, w=6) while the uniform-mask control stays 1/12.
+        fixed = mod.fixed_weight_mask_probe(12, 6)
+        self.assertEqual(fixed["uniform_mask_cases"], 12 * 4096)
+        self.assertAlmostEqual(fixed["uniform_mask_best_guess_accuracy"], 1 / 12)
+        self.assertEqual(fixed["fixed_weight_cases"], 12 * 924)
+        self.assertAlmostEqual(fixed["fixed_weight_best_guess_accuracy"], 1 / 7)
+        self.assertTrue(fixed["fixed_weight_leakage_detected"])
+        self.assertTrue(fixed["uniform_mask_assumption_required"])
+        self.assertFalse(fixed["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.fixed_weight_mask_probe(12, 13)
+        with self.assertRaises(ValueError):
+            mod.fixed_weight_mask_probe(12, True)
 
 
 if __name__ == "__main__":

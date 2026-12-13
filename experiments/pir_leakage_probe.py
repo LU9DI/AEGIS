@@ -11,6 +11,7 @@ index by XOR -- that is asserted, not hidden.
 """
 from __future__ import annotations
 from collections import Counter
+from itertools import combinations
 from math import comb
 from anonlab.pir import answer_query, create_queries
 
@@ -195,5 +196,56 @@ def mask_reuse_probe(record_count: int = 12) -> dict:
         "warning": "Mask reuse only; fresh-mask result does not cover it. Collusion/timing/network metadata not covered.",
     }
 
+def fixed_weight_mask_probe(record_count: int = 12, mask_weight: int = 6) -> dict:
+    """Fresh mask drawn uniformly from fixed-weight masks (non-uniform mask).
+
+    Pre-registered criteria (written before measuring): earlier probes used
+    popcount observables and uniform masks; a server actually sees the full
+    query. FAIL the fixed-weight scenario if the best deterministic index
+    guess from the full server_b query beats random 1/n (tolerance 1e-12)
+    over the exhaustive (index, weight-w mask) space. ABORT (raise) if the
+    uniform-mask control over all 2**n masks does not give exactly 1/n,
+    since then the comparison itself is broken. A failure bounds the
+    earlier results: they require a uniform mask, not merely a fresh one.
+    No privacy claim either way.
+    """
+    n, w = record_count, mask_weight
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        raise ValueError("record_count must be an int >= 2")
+    if not isinstance(w, int) or isinstance(w, bool) or not 0 <= w <= n:
+        raise ValueError("mask_weight must be an int in [0, record_count]")
+
+    def best_accuracy(masks) -> tuple[float, int]:
+        joint: Counter = Counter()
+        for i in range(n):
+            for m in masks:
+                q = create_queries(n, i, _mask_value_for_testing=m).server_b
+                joint[(q, i)] += 1
+        by_query: dict[bytes, Counter] = {}
+        for (q, i), c in joint.items():
+            by_query.setdefault(q, Counter())[i] += c
+        total = sum(joint.values())
+        return sum(max(c.values()) for c in by_query.values()) / total, total
+
+    uniform_accuracy, uniform_cases = best_accuracy(range(1 << n))
+    if abs(uniform_accuracy - 1 / n) > 1e-12:  # ABORT: broken control
+        raise RuntimeError("abort: uniform-mask control does not give 1/n")
+    fixed_masks = [sum(1 << b for b in bits) for bits in combinations(range(n), w)]
+    fixed_accuracy, fixed_cases = best_accuracy(fixed_masks)
+    return {
+        "record_count": n,
+        "mask_weight": w,
+        "method": "exhaustive (index, mask) enumeration, full server_b query observable",
+        "uniform_mask_cases": uniform_cases,
+        "uniform_mask_best_guess_accuracy": uniform_accuracy,
+        "fixed_weight_cases": fixed_cases,
+        "fixed_weight_best_guess_accuracy": fixed_accuracy,
+        "random_accuracy": 1 / n,
+        "fixed_weight_leakage_detected": fixed_accuracy > 1 / n + 1e-12,
+        "uniform_mask_assumption_required": True,
+        "privacy_claim": False,
+        "warning": "Non-uniform mask only; uniform-mask results do not cover it. Collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe())
