@@ -28,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _write_output(path: Path, rendered: str) -> None:
+def write_output_text(path: Path, rendered: str) -> None:
     """Write the report without following a symlink at the target.
 
     A pre-planted symlink would otherwise truncate whatever file it
@@ -49,6 +49,9 @@ def _write_output(path: Path, rendered: str) -> None:
     finally:
         if fd >= 0:
             os.close(fd)
+
+
+_write_output = write_output_text
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -85,7 +88,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(rendered)
     if args.output:
         try:
-            _write_output(args.output, rendered)
+            write_output_text(args.output, rendered)
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 

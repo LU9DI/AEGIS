@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import pathlib
 import unittest
 from dataclasses import replace
 
@@ -259,3 +260,17 @@ class SimulatorCliHardeningTests(unittest.TestCase):
             good = Path(tmp) / "good.json"
             _write_output(good, "{}")
             self.assertEqual(good.read_text(encoding="utf-8"), "{}\n")
+
+
+class BenchmarkOutputHardeningTests(unittest.TestCase):
+    def test_no_benchmark_or_demo_writes_output_via_symlink(self):
+        # Every --output site must go through cli.write_output_text
+        # (O_NOFOLLOW); a bare write_text would truncate a symlink target.
+        import anonlab
+
+        root = pathlib.Path(anonlab.__file__).parent
+        offenders = [
+            f.name for f in root.glob("*.py")
+            if "args.output.write_text" in f.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(offenders, [])
