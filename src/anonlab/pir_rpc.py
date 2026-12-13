@@ -326,6 +326,11 @@ class _DurableReplayState:
         return entries
 
     def accept(self, nonce: bytes, wall_expiry: float, now: float) -> None:
+        # Validate before writing: a wrong-length nonce used to be
+        # appended and then bricked the state file as "corrupt" on
+        # every later load.
+        if type(nonce) is not bytes or len(nonce) != NONCE_BYTES:
+            raise ValueError("nonce must be 32 bytes")
         if not math.isfinite(wall_expiry) \
                 or not 0.0 <= wall_expiry <= MAX_WALL_EXPIRY:
             raise ValueError("wall_expiry out of persistable range")

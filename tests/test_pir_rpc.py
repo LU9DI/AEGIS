@@ -745,3 +745,19 @@ class DurableReplayExactExpiryTests(unittest.TestCase):
             durable.accept(b"\x02" * 32, 1000.0004, 1_000.0)
             self.assertEqual(
                 list(durable.load().values()), [1000.0004])
+
+
+class DurableReplayNonceValidationTests(unittest.TestCase):
+    def test_bad_nonce_rejected_without_bricking_state(self):
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            durable = _DurableReplayState(state, 2)
+            for bad in (b"\x01" * 31, b"\x01" * 33, "x" * 32, None):
+                with self.assertRaises(ValueError):
+                    durable.accept(bad, 2_000.0, 1_000.0)
+            self.assertEqual(state.stat().st_size, 0)
+            durable.accept(b"\x01" * 32, 2_000.0, 1_000.0)
+            self.assertEqual(len(durable.load()), 1)
