@@ -193,5 +193,22 @@ class TwoServerPIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.correlated_pair_mask_probe(True)
 
+        # Even-parity mask: pairwise independent, support half the space,
+        # yet full-query best guess stays exactly 1/12 -- joint uniformity
+        # is not necessary for this single-query observable.
+        parity = mod.even_parity_mask_probe(12)
+        self.assertEqual(parity["cases"], 12 * 2048)
+        self.assertEqual(parity["mask_support_size"], 2048)
+        self.assertFalse(parity["mask_jointly_uniform"])
+        self.assertAlmostEqual(parity["independent_mask_best_guess_accuracy"], 1 / 12)
+        self.assertEqual(parity["even_parity_best_guess_accuracy_exact"], "1/12")
+        self.assertFalse(parity["even_parity_leakage_detected"])
+        self.assertFalse(parity["joint_uniformity_necessary_for_this_observable"])
+        self.assertFalse(parity["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.even_parity_mask_probe(2)
+        with self.assertRaises(ValueError):
+            mod.even_parity_mask_probe(True)
+
 if __name__ == "__main__":
     unittest.main()
