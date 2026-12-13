@@ -209,6 +209,10 @@ class TwoServerPIRTests(unittest.TestCase):
             mod.even_parity_mask_probe(2)
         with self.assertRaises(ValueError):
             mod.even_parity_mask_probe(True)
+        link = mod.even_parity_two_query_linkage_probe(8)
+        self.assertEqual(link["even_parity_balanced_accuracy_exact"], "1/2")
+        self.assertFalse(link["linkage_leakage_detected"])
+        self.assertFalse(link["privacy_claim"])
 
 if __name__ == "__main__":
     unittest.main()
