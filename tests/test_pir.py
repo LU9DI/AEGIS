@@ -243,6 +243,10 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertTrue(na["not_all_ones_mask_leakage_detected"])
         self.assertFalse(na["privacy_claim"])
         with self.assertRaises(ValueError): mod.not_all_ones_mask_probe(True)
+        nalink = mod.not_all_ones_two_query_linkage_probe(8)
+        self.assertEqual(nalink["not_all_ones_balanced_accuracy_exact"], "1/2")
+        self.assertFalse(nalink["linkage_leakage_detected"])
+        self.assertFalse(nalink["privacy_claim"])
 
 if __name__ == "__main__":
     unittest.main()
