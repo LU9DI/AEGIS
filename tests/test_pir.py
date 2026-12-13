@@ -134,6 +134,18 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertFalse(exact12["privacy_claim"])
         with self.assertRaises(ValueError):
             mod.repeated_query_probe_exact(1)
+        # Mask reuse (fresh-mask violation) must be detected as linkage:
+        # same-vs-different separates perfectly, index guess stays random.
+        reuse = mod.mask_reuse_probe(12)
+        self.assertEqual(reuse["cases"], 144 * 4096)
+        self.assertEqual(reuse["same_vs_different_balanced_accuracy"], 1.0)
+        self.assertLessEqual(reuse["repeated_best_guess_accuracy"],
+                             reuse["random_accuracy"] + 1e-12)
+        self.assertTrue(reuse["reuse_linkage_detected"])
+        self.assertTrue(reuse["fresh_mask_assumption_required"])
+        self.assertFalse(reuse["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.mask_reuse_probe(True)
 
 
 if __name__ == "__main__":

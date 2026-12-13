@@ -147,5 +147,53 @@ def repeated_query_probe_exact(record_count: int = 12) -> dict:
         "warning": "Single-server repeated queries only; collusion/timing/network metadata not covered.",
     }
 
+def mask_reuse_probe(record_count: int = 12) -> dict:
+    """Repeated queries to server B reusing ONE mask (fresh-mask violation).
+
+    Pre-registered criteria (written before measuring): the repeated-query
+    result above assumes independent masks. FAIL the reuse scenario if the
+    same observable (popcount q1, popcount q2, popcount(q1 & q2)) lets a
+    same-vs-different classifier beat balanced accuracy 0.5, or the best
+    index guess beats random 1/n (tolerance 1e-12), over the exhaustive
+    (i, j, reused mask) space. A failure here bounds the earlier result:
+    it does not cover mask reuse. No privacy claim either way.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        raise ValueError("record_count must be an int >= 2")
+    same: Counter = Counter(); diff: Counter = Counter(); joint: Counter = Counter()
+    for i in range(n):
+        for j in range(n):
+            for m in range(1 << n):
+                q1 = int.from_bytes(create_queries(
+                    n, i, _mask_value_for_testing=m).server_b, "little")
+                q2 = int.from_bytes(create_queries(
+                    n, j, _mask_value_for_testing=m).server_b, "little")
+                o = (bin(q1).count("1"), bin(q2).count("1"),
+                     bin(q1 & q2).count("1"))
+                if i == j:
+                    same[o] += 1; joint[(o, i)] += 1
+                else:
+                    diff[o] += 1
+    by_obs: dict[tuple, Counter] = {}
+    for (o, i), c in joint.items():
+        by_obs.setdefault(o, Counter())[i] += c
+    total_same, total_diff = sum(same.values()), sum(diff.values())
+    best = sum(max(c.values()) for c in by_obs.values()) / total_same
+    balanced = 0.5 * sum(max(same[o] / total_same, diff[o] / total_diff)
+                         for o in set(same) | set(diff))
+    return {
+        "record_count": n,
+        "method": "exhaustive (index pair, reused mask) enumeration",
+        "cases": total_same + total_diff,
+        "repeated_best_guess_accuracy": best,
+        "random_accuracy": 1 / n,
+        "same_vs_different_balanced_accuracy": balanced,
+        "reuse_linkage_detected": balanced > 0.5 + 1e-12,
+        "fresh_mask_assumption_required": True,
+        "privacy_claim": False,
+        "warning": "Mask reuse only; fresh-mask result does not cover it. Collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe())
