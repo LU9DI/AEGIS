@@ -1,6 +1,8 @@
 """TLS transport demonstration for two-server XOR PIR over local TCP listeners."""
 from __future__ import annotations
 
+from .cli import write_output_text
+
 import argparse
 import asyncio
 import hashlib
@@ -145,8 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rendered = json.dumps(result, indent=2, sort_keys=True)
     print(rendered)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        write_output_text(args.output, rendered)
     return 0
 
 
