@@ -1407,6 +1407,21 @@ class LinkReplayGuardQuotaTests(unittest.TestCase):
                 guard.claim(bytes(20), b"a" * 32, anonymous=True)
             self.assertEqual(len(guard), 0)
 
+    def test_huge_int_inputs_rejected_without_claiming(self):
+        # Huge ints overflow float conversion (OverflowError); the
+        # guard must fail closed with ValueError, claiming nothing.
+        from anonlab.telescoping import LinkReplayGuard
+        guard = LinkReplayGuard(clock=lambda: 10 ** 400)
+        with self.assertRaises(ValueError):
+            guard.claim(bytes(20), b"a" * 32, anonymous=True)
+        self.assertEqual(len(guard), 0)
+        guard = LinkReplayGuard()
+        with self.assertRaises(ValueError):
+            guard.claim(b"p" * 20, b"a" * 32, peer_retention_seconds=10 ** 400)
+        self.assertEqual(len(guard), 0)
+        with self.assertRaises(ValueError):
+            LinkReplayGuard(anonymous_retention_seconds=10 ** 400)
+
     def test_peer_retention_rejected_for_anonymous_without_claiming(self):
         from anonlab.telescoping import LinkReplayGuard
         guard = LinkReplayGuard()
