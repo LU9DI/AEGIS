@@ -281,5 +281,22 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertTrue(lwlink["linkage_leakage_detected"])
         self.assertFalse(lwlink["privacy_claim"])
 
+    def test_production_mask_fresh_jointly_uniform(self):
+        # Pre-registered: FAIL if production path reuses a mask, conditions
+        # it, or draws other than record_count fresh uniform bits per query.
+        from unittest import mock
+        import anonlab.pir as pir
+        calls = []
+        seq = iter(range(8))  # exhaustive masks for n=3
+        def fake_randbits(n):
+            calls.append(n); return next(seq)
+        with mock.patch.object(pir.secrets, "randbits", fake_randbits):
+            pairs = [pir.create_queries(3, 1) for _ in range(8)]
+        self.assertEqual(calls, [3] * 8)  # fresh draw, exactly n bits, per query
+        self.assertEqual({p.server_a for p in pairs},
+                         {bytes([m]) for m in range(8)})  # full uniform support
+        self.assertTrue(all(p.server_b == bytes([int.from_bytes(p.server_a, "little") ^ 0b010])
+                            for p in pairs))
+
 if __name__ == "__main__":
     unittest.main()
