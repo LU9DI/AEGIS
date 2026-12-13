@@ -761,3 +761,18 @@ class DurableReplayNonceValidationTests(unittest.TestCase):
             self.assertEqual(state.stat().st_size, 0)
             durable.accept(b"\x01" * 32, 2_000.0, 1_000.0)
             self.assertEqual(len(durable.load()), 1)
+
+
+def test_answer_integrity_probe_positive_control():
+    # Pre-registered: augmented epoch+index-bound tag must detect 100% of
+    # tampering (160/160 bit flips, 64/64 guess, 64/64 stale) with 0/8
+    # false rejections on the real RPC path; baseline accepts corruption.
+    import importlib.util
+    from pathlib import Path
+    p = Path(__file__).parent.parent / "experiments/pir_answer_integrity_probe.py"
+    spec = importlib.util.spec_from_file_location("pir_answer_integrity_probe", p)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    r = m.probe()
+    assert r["control_detected"] is True
+    assert r["baseline_accepted_corrupt"] == "8/8"
+    assert r["verdict"] == "PASSOU", r
