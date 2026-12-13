@@ -1197,3 +1197,127 @@ async def retrieve_experimental_pir(
         query_bytes_per_server=transfer.query_bytes_per_server,
         response_bytes_per_server=transfer.response_bytes_per_server,
     )
+
+
+# ---------------------------------------------------------------------------
+# EXPERIMENTAL redundant PIR component -- same limits as above, plus:
+# two independent experimental pairs in parallel; the record is returned
+# iff at least one pair reconstructs data whose epoch+index tag verifies
+# (a faulty pair cannot forge that tag without the authority key), and
+# retrieval aborts with no record when neither pair verifies. This buys
+# availability under one Byzantine replica (or one whole faulty pair) at
+# exactly 2x traffic. It doubles the collusion surface: intra-pair
+# collusion in EITHER pair recovers the index (#151). No privacy, ZK, or
+# maturity claim. Threshold pre-registered in
+# experiments/IDEAS-INVENTORY-2026-12-11.md before implementation.
+
+@dataclass(frozen=True, slots=True)
+class ExperimentalRedundantPirTransfer:
+    record: bytes
+    epoch: int
+    server_ids: tuple[str, str, str, str]
+    snapshot_sha256: str
+    query_bytes_per_server: int
+    response_bytes_per_server: int  # includes EXPERIMENTAL_TAG_BYTES
+    pairs_succeeded: int  # 1 (degraded) or 2
+    degraded: bool
+    experimental: bool = True
+    is_production_secure: bool = False
+
+
+async def retrieve_experimental_pir_redundant(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalRedundantPirTransfer:
+    """Retrieve via two independent experimental pairs; abort if neither
+    pair's tag verifies. All local validation for all four endpoints runs
+    before any query is sent, so a misconfigured call leaks no mask."""
+    _validate_experimental_epoch(epoch)
+    _validate_experimental_authority_key(authority_key)
+    if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
+        raise ValueError("data_bytes is outside the supported range")
+    if not isinstance(expected_snapshot_sha256, str) \
+            or len(expected_snapshot_sha256) != 64 \
+            or any(c not in "0123456789abcdef" for c in expected_snapshot_sha256):
+        raise ValueError(
+            "expected_snapshot_sha256 (caller-pinned) is mandatory and must "
+            "be a lowercase SHA-256 hex digest")
+    if not isinstance(item_count, int) or isinstance(item_count, bool) \
+            or not 1 <= item_count <= MAX_RECORDS:
+        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
+    if not isinstance(target_index, int) or isinstance(target_index, bool) \
+            or not 0 <= target_index < item_count:
+        raise ValueError("target_index is outside the database")
+    if not isinstance(timeout_seconds, (int, float)) \
+            or isinstance(timeout_seconds, bool) \
+            or not 0.05 <= timeout_seconds <= 60:
+        raise ValueError("timeout_seconds must be within 0.05..60")
+    if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 4 \
+            or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
+        raise ValueError("exactly four PirRpcEndpoint entries are required")
+    if len({e.server_id for e in endpoints}) != 4:
+        raise ValueError("all four PIR endpoints must have distinct server IDs")
+    if len({_canonical_endpoint_address(e) for e in endpoints}) != 4:
+        raise ValueError("all four PIR endpoints must use distinct host/port pairs")
+    if len({e.shared_key is None for e in endpoints}) != 1 \
+            or len({e.ssl_context is None for e in endpoints}) != 1:
+        raise ValueError("all four PIR endpoints must use the same transport mode")
+    keys = [e.shared_key for e in endpoints if e.shared_key is not None]
+    if len(keys) != len(set(keys)):
+        raise ValueError("all PIR endpoints must use distinct pre-shared keys")
+    for endpoint in endpoints:
+        if endpoint.shared_key is not None and hmac.compare_digest(
+                endpoint.shared_key, authority_key):
+            raise ValueError(
+                "authority_key must differ from endpoint transport keys: "
+                "replicas must never hold it")
+        if not _is_loopback_host(endpoint.host):
+            raise PirRpcProtocolError(
+                "remote PIR computation is disabled: TLS and snapshot "
+                "fingerprints do not prove correct computation; "
+                "no unverified-remote override is permitted")
+    kw = dict(epoch=epoch, authority_key=authority_key, data_bytes=data_bytes,
+              expected_snapshot_sha256=expected_snapshot_sha256,
+              timeout_seconds=timeout_seconds)
+    results = await asyncio.gather(
+        retrieve_experimental_pir(endpoints[:2], item_count, target_index, **kw),
+        retrieve_experimental_pir(endpoints[2:], item_count, target_index, **kw),
+        return_exceptions=True,
+    )
+    for result in results:
+        if isinstance(result, asyncio.CancelledError):
+            raise result
+    successes = [r for r in results if isinstance(r, ExperimentalPirTransfer)]
+    if not successes:
+        kinds = ", ".join(type(r).__name__ for r in results)
+        raise ExperimentalPirAbort(
+            "neither PIR pair passed integrity verification "
+            f"({kinds}); retrieval aborted, no record returned")
+    first = successes[0]
+    if len(successes) == 2 and not (
+            hmac.compare_digest(successes[0].record, successes[1].record)
+            and hmac.compare_digest(successes[0].snapshot_sha256,
+                                    successes[1].snapshot_sha256)):
+        # Unreachable under a single pinned snapshot + tag unless the
+        # authority tagged two datasets for one epoch+index; fail closed.
+        raise ExperimentalPirAbort(
+            "independent PIR pairs verified different records; "
+            "retrieval aborted, no record returned")
+    return ExperimentalRedundantPirTransfer(
+        record=first.record,
+        epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),  # type: ignore[arg-type]
+        snapshot_sha256=first.snapshot_sha256,
+        query_bytes_per_server=first.query_bytes_per_server,
+        response_bytes_per_server=first.response_bytes_per_server,
+        pairs_succeeded=len(successes),
+        degraded=len(successes) == 1,
+    )
