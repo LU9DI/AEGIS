@@ -266,8 +266,8 @@ def test_backend_conformance_harness_catches_tampering():
     import hmac as hmac_module
 
     from anonlab.pir_commitment import (
-        AnswerProofBackend, check_answer_relation_reference,
-        evaluate_backend_conformance,
+        AnswerProofBackend, PirAnswerStatement,
+        check_answer_relation_reference, evaluate_backend_conformance,
     )
 
     class HmacTestBackend(AnswerProofBackend):
@@ -275,6 +275,8 @@ def test_backend_conformance_harness_catches_tampering():
         _key = b"test-only-key"
 
         def prove(self, statement, records, query_mask, answer):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
             if not check_answer_relation_reference(
                     statement, records, query_mask, answer):
                 raise ValueError("relation does not hold")
@@ -282,6 +284,18 @@ def test_backend_conformance_harness_catches_tampering():
                 self._key, statement.digest(), hashlib.sha256).digest()
 
         def verify(self, statement, proof):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
+            # Re-validate fields: forged version bypasses dataclass init.
+            PirAnswerStatement(
+                merkle_root=statement.merkle_root,
+                snapshot_sequence=statement.snapshot_sequence,
+                record_count=statement.record_count,
+                record_bytes=statement.record_bytes,
+                query_mask_digest=statement.query_mask_digest,
+                answer_digest=statement.answer_digest,
+                request_nonce=statement.request_nonce,
+                version=statement.version)
             if not isinstance(proof, bytes) or len(proof) > self.max_proof_bytes:
                 raise ValueError("proof size")
             expected = hmac_module.new(
@@ -291,8 +305,669 @@ def test_backend_conformance_harness_catches_tampering():
 
     records, _, _, _ = _statement_fixture()
     report = evaluate_backend_conformance(
-        HmacTestBackend(), records, bytes([0b101]))
+        HmacTestBackend(), records, bytes([0b101]),
+        snapshot_sequence=7)
     assert report["honest"] is True
     assert report["proof_bytes"] == 32
+    assert report["tamper_rejected"]["prove_forged_sequence"] is True
+    assert report["tamper_rejected"]["prove_forged_root"] is True
+    assert report["tamper_rejected"]["prove_forged_nonce"] is True
+    assert report["tamper_rejected"]["prove_forged_digest"] is True
+    assert report["tamper_rejected"]["prove_forged_count"] is True
+    assert report["tamper_rejected"]["prove_forged_query"] is True
+    assert report["tamper_rejected"]["prove_forged_width"] is True
+    assert report["tamper_rejected"]["prove_forged_version"] is True
+    assert report["tamper_rejected"]["replay_forged_version"] is True
+    assert report["tamper_rejected"]["prove_duck_statement"] is True
+    assert report["tamper_rejected"]["prove_answer_bytearray"] is True
+    assert report["tamper_rejected"]["prove_mask_bytearray"] is True
+    assert report["tamper_rejected"]["prove_records_bytearray"] is True
+    assert report["tamper_rejected"]["prove_row_bytearray"] is True
+    assert report["tamper_rejected"]["prove_answer_memoryview"] is True
+    assert report["tamper_rejected"]["prove_mask_memoryview"] is True
+    assert report["tamper_rejected"]["prove_row_memoryview"] is True
+    assert report["tamper_rejected"]["prove_records_tuple"] is True
+    assert report["tamper_rejected"]["prove_answer_list"] is True
+    assert report["tamper_rejected"]["prove_mask_list"] is True
+    assert report["tamper_rejected"]["prove_answer_bytes_subclass"] is True
+    assert report["tamper_rejected"]["prove_mask_bytes_subclass"] is True
+    assert report["tamper_rejected"]["prove_row_bytes_subclass"] is True
+    assert report["tamper_rejected"]["prove_records_list_subclass"] is True
+    assert report["tamper_rejected"]["prove_answer_tuple"] is True
+    assert report["tamper_rejected"]["prove_mask_tuple"] is True
+    assert report["tamper_rejected"]["prove_row_tuple"] is True
+    assert report["tamper_rejected"]["prove_row_list"] is True
+    assert report["tamper_rejected"]["prove_records_generator"] is True
+    assert report["tamper_rejected"]["prove_answer_generator"] is True
+    assert report["tamper_rejected"]["prove_mask_generator"] is True
+    assert report["tamper_rejected"]["prove_row_generator"] is True
+    assert report["tamper_rejected"]["prove_answer_set"] is True
+    assert report["tamper_rejected"]["prove_mask_frozenset"] is True
+    assert report["tamper_rejected"]["prove_row_set"] is True
+    assert report["tamper_rejected"]["prove_records_frozenset"] is True
+    assert report["tamper_rejected"]["prove_answer_dict"] is True
+    assert report["tamper_rejected"]["prove_mask_dict"] is True
+    assert report["tamper_rejected"]["prove_row_dict"] is True
+    assert report["tamper_rejected"]["prove_records_dict"] is True
+    assert report["tamper_rejected"]["prove_answer_deque"] is True
+    assert report["tamper_rejected"]["prove_mask_deque"] is True
+    assert report["tamper_rejected"]["prove_row_deque"] is True
+    assert report["tamper_rejected"]["prove_records_deque"] is True
+    assert report["tamper_rejected"]["prove_answer_array"] is True
+    assert report["tamper_rejected"]["prove_mask_array"] is True
+    assert report["tamper_rejected"]["prove_row_array"] is True
+    assert report["tamper_rejected"]["prove_records_array"] is True
+    assert report["tamper_rejected"]["prove_answer_array_wrapper"] is True
+    assert report["tamper_rejected"]["prove_mask_array_wrapper"] is True
+    assert report["tamper_rejected"]["prove_row_array_wrapper"] is True
+    assert report["tamper_rejected"]["prove_records_array_wrapper"] is True
+    assert report["tamper_rejected"]["prove_answer_userlist"] is True
+    assert report["tamper_rejected"]["prove_mask_userlist"] is True
+    assert report["tamper_rejected"]["prove_row_userlist"] is True
+    assert report["tamper_rejected"]["prove_records_userlist"] is True
+    assert report["tamper_rejected"]["prove_answer_userstring"] is True
+    assert report["tamper_rejected"]["prove_mask_userstring"] is True
+    assert report["tamper_rejected"]["prove_row_userstring"] is True
+    assert report["tamper_rejected"]["prove_records_userstring"] is True
+    assert report["tamper_rejected"]["prove_answer_userdict"] is True
+    assert report["tamper_rejected"]["prove_mask_userdict"] is True
+    assert report["tamper_rejected"]["prove_row_userdict"] is True
+    assert report["tamper_rejected"]["prove_records_userdict"] is True
+    assert report["tamper_rejected"]["prove_answer_ordereddict"] is True
+    assert report["tamper_rejected"]["prove_mask_ordereddict"] is True
+    assert report["tamper_rejected"]["prove_row_ordereddict"] is True
+    assert report["tamper_rejected"]["prove_records_ordereddict"] is True
+    assert report["tamper_rejected"]["prove_answer_counter"] is True
+    assert report["tamper_rejected"]["prove_mask_counter"] is True
+    assert report["tamper_rejected"]["prove_row_counter"] is True
+    assert report["tamper_rejected"]["prove_records_counter"] is True
+    assert report["tamper_rejected"]["prove_answer_defaultdict"] is True
+    assert report["tamper_rejected"]["prove_mask_defaultdict"] is True
+    assert report["tamper_rejected"]["prove_row_defaultdict"] is True
+    assert report["tamper_rejected"]["prove_records_defaultdict"] is True
+    assert report["tamper_rejected"]["prove_answer_chainmap"] is True
+    assert report["tamper_rejected"]["prove_mask_chainmap"] is True
+    assert report["tamper_rejected"]["prove_row_chainmap"] is True
+    assert report["tamper_rejected"]["prove_records_chainmap"] is True
+    assert report["tamper_rejected"]["prove_answer_mappingproxy"] is True
+    assert report["tamper_rejected"]["prove_mask_mappingproxy"] is True
+    assert report["tamper_rejected"]["prove_row_mappingproxy"] is True
+    assert report["tamper_rejected"]["prove_records_mappingproxy"] is True
+    assert report["tamper_rejected"]["prove_answer_weakrefproxy"] is True
+    assert report["tamper_rejected"]["prove_mask_weakrefproxy"] is True
+    assert report["tamper_rejected"]["prove_row_weakrefproxy"] is True
+    assert report["tamper_rejected"]["prove_records_weakrefproxy"] is True
+    assert report["tamper_rejected"]["prove_answer_chain"] is True
+    assert report["tamper_rejected"]["prove_answer_islice"] is True
+    assert report["tamper_rejected"]["prove_answer_map"] is True
+    assert report["tamper_rejected"]["prove_answer_filter"] is True
+    assert report["tamper_rejected"]["prove_answer_iter"] is True
+    assert report["tamper_rejected"]["prove_answer_mmap"] is True
+    assert report["tamper_rejected"]["prove_answer_ctypes"] is True
+    assert report["tamper_rejected"]["prove_answer_bytesio"] is True
+    assert report["tamper_rejected"]["prove_answer_buffered"] is True
+    assert report["tamper_rejected"]["prove_answer_gzip"] is True
+    assert report["tamper_rejected"]["prove_answer_bz2"] is True
+    assert report["tamper_rejected"]["prove_answer_lzma"] is True
+    assert report["tamper_rejected"]["prove_answer_zip"] is True
+    assert report["tamper_rejected"]["prove_answer_tar"] is True
+    assert report["tamper_rejected"]["prove_answer_textio"] is True
+    assert report["tamper_rejected"]["prove_answer_stringio"] is True
+    assert report["tamper_rejected"]["prove_answer_spooled"] is True
+    assert report["tamper_rejected"]["prove_answer_tempfile"] is True
+    assert report["tamper_rejected"]["prove_answer_zlib"] is True
+    assert report["tamper_rejected"]["prove_answer_bz2decomp"] is True
+    assert report["tamper_rejected"]["prove_answer_lzmadecomp"] is True
+    assert report["tamper_rejected"]["prove_answer_memorybio"] is True
+    assert report["tamper_rejected"]["prove_answer_pipe"] is True
+    assert report["tamper_rejected"]["prove_answer_socketpair"] is True
+    assert report["tamper_rejected"]["prove_mask_chain"] is True
+    assert report["tamper_rejected"]["prove_mask_islice"] is True
+    assert report["tamper_rejected"]["prove_mask_map"] is True
+    assert report["tamper_rejected"]["prove_mask_filter"] is True
+    assert report["tamper_rejected"]["prove_mask_iter"] is True
+    assert report["tamper_rejected"]["prove_mask_mmap"] is True
+    assert report["tamper_rejected"]["prove_mask_ctypes"] is True
+    assert report["tamper_rejected"]["prove_mask_bytesio"] is True
+    assert report["tamper_rejected"]["prove_mask_buffered"] is True
+    assert report["tamper_rejected"]["prove_mask_gzip"] is True
+    assert report["tamper_rejected"]["prove_mask_bz2"] is True
+    assert report["tamper_rejected"]["prove_mask_lzma"] is True
+    assert report["tamper_rejected"]["prove_mask_zip"] is True
+    assert report["tamper_rejected"]["prove_mask_tar"] is True
+    assert report["tamper_rejected"]["prove_mask_textio"] is True
+    assert report["tamper_rejected"]["prove_mask_stringio"] is True
+    assert report["tamper_rejected"]["prove_mask_spooled"] is True
+    assert report["tamper_rejected"]["prove_mask_tempfile"] is True
+    assert report["tamper_rejected"]["prove_mask_zlib"] is True
+    assert report["tamper_rejected"]["prove_mask_bz2decomp"] is True
+    assert report["tamper_rejected"]["prove_mask_lzmadecomp"] is True
+    assert report["tamper_rejected"]["prove_mask_memorybio"] is True
+    assert report["tamper_rejected"]["prove_mask_pipe"] is True
+    assert report["tamper_rejected"]["prove_mask_socketpair"] is True
+    assert report["tamper_rejected"]["prove_row_chain"] is True
+    assert report["tamper_rejected"]["prove_row_islice"] is True
+    assert report["tamper_rejected"]["prove_row_map"] is True
+    assert report["tamper_rejected"]["prove_row_filter"] is True
+    assert report["tamper_rejected"]["prove_row_iter"] is True
+    assert report["tamper_rejected"]["prove_row_mmap"] is True
+    assert report["tamper_rejected"]["prove_row_ctypes"] is True
+    assert report["tamper_rejected"]["prove_row_bytesio"] is True
+    assert report["tamper_rejected"]["prove_row_buffered"] is True
+    assert report["tamper_rejected"]["prove_row_gzip"] is True
+    assert report["tamper_rejected"]["prove_row_bz2"] is True
+    assert report["tamper_rejected"]["prove_row_lzma"] is True
+    assert report["tamper_rejected"]["prove_row_zip"] is True
+    assert report["tamper_rejected"]["prove_row_tar"] is True
+    assert report["tamper_rejected"]["prove_row_textio"] is True
+    assert report["tamper_rejected"]["prove_row_stringio"] is True
+    assert report["tamper_rejected"]["prove_row_spooled"] is True
+    assert report["tamper_rejected"]["prove_row_tempfile"] is True
+    assert report["tamper_rejected"]["prove_row_zlib"] is True
+    assert report["tamper_rejected"]["prove_row_bz2decomp"] is True
+    assert report["tamper_rejected"]["prove_row_lzmadecomp"] is True
+    assert report["tamper_rejected"]["prove_row_memorybio"] is True
+    assert report["tamper_rejected"]["prove_row_pipe"] is True
+    assert report["tamper_rejected"]["prove_row_socketpair"] is True
+    assert report["tamper_rejected"]["prove_records_chain"] is True
+    assert report["tamper_rejected"]["prove_records_islice"] is True
+    assert report["tamper_rejected"]["prove_records_map"] is True
+    assert report["tamper_rejected"]["prove_records_filter"] is True
+    assert report["tamper_rejected"]["prove_records_iter"] is True
+    assert report["tamper_rejected"]["prove_records_mmap"] is True
+    assert report["tamper_rejected"]["prove_records_ctypes"] is True
+    assert report["tamper_rejected"]["prove_records_bytesio"] is True
+    assert report["tamper_rejected"]["prove_records_buffered"] is True
+    assert report["tamper_rejected"]["prove_records_gzip"] is True
+    assert report["tamper_rejected"]["prove_records_bz2"] is True
+    assert report["tamper_rejected"]["prove_records_lzma"] is True
+    assert report["tamper_rejected"]["prove_records_zip"] is True
+    assert report["tamper_rejected"]["prove_records_tar"] is True
+    assert report["tamper_rejected"]["prove_records_textio"] is True
+    assert report["tamper_rejected"]["prove_records_stringio"] is True
+    assert report["tamper_rejected"]["prove_records_spooled"] is True
+    assert report["tamper_rejected"]["prove_records_tempfile"] is True
+    assert report["tamper_rejected"]["prove_records_zlib"] is True
+    assert report["tamper_rejected"]["prove_records_bz2decomp"] is True
+    assert report["tamper_rejected"]["prove_records_lzmadecomp"] is True
+    assert report["tamper_rejected"]["prove_records_memorybio"] is True
+    assert report["tamper_rejected"]["prove_records_pipe"] is True
+    assert report["tamper_rejected"]["prove_records_socketpair"] is True
+    assert report["tamper_rejected"]["str_proof"] is True
+    assert report["tamper_rejected"]["none_proof"] is True
+    assert report["tamper_rejected"]["int_proof"] is True
+    assert report["tamper_rejected"]["bool_proof"] is True
+    assert report["tamper_rejected"]["float_proof"] is True
+    assert report["tamper_rejected"]["list_proof"] is True
+    assert report["tamper_rejected"]["tuple_proof"] is True
+    assert report["tamper_rejected"]["dict_proof"] is True
+    assert report["tamper_rejected"]["set_proof"] is True
+    assert report["tamper_rejected"]["replay_different_answer"] is True
+    assert report["tamper_rejected"]["replay_different_mask"] is True
+    assert report["tamper_rejected"]["replay_different_root"] is True
+    assert report["tamper_rejected"]["replay_different_width"] is True
+    assert report["tamper_rejected"]["replay_different_count"] is True
+    assert report["tamper_rejected"]["replay_earlier_snapshot"] is True
     assert all(report["tamper_rejected"].values()), report
     assert report["conforming"] is True
+
+
+def test_backend_conformance_tamper_never_equals_honest():
+    # Regression: fixed forged values (nonce 0x01..., replay 0x02...)
+    # coincided with an honest nonce of the same bytes, turning the
+    # tamper case into an honest verification the gate then reported
+    # as not rejected. Tamper values are now flips of the real field.
+    import hashlib
+    import hmac as hmac_module
+
+    from anonlab.pir_commitment import (
+        REQUEST_NONCE_BYTES, AnswerProofBackend, PirAnswerStatement,
+        check_answer_relation_reference, evaluate_backend_conformance,
+    )
+
+    class HmacTestBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+        _key = b"test-only-key"
+
+        def prove(self, statement, records, query_mask, answer):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
+            if not check_answer_relation_reference(
+                    statement, records, query_mask, answer):
+                raise ValueError("relation does not hold")
+            return hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+
+        def verify(self, statement, proof):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
+            PirAnswerStatement(
+                merkle_root=statement.merkle_root,
+                snapshot_sequence=statement.snapshot_sequence,
+                record_count=statement.record_count,
+                record_bytes=statement.record_bytes,
+                query_mask_digest=statement.query_mask_digest,
+                answer_digest=statement.answer_digest,
+                request_nonce=statement.request_nonce,
+                version=statement.version)
+            if not isinstance(proof, bytes) or len(proof) > self.max_proof_bytes:
+                raise ValueError("proof size")
+            expected = hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+            if not hmac_module.compare_digest(proof, expected):
+                raise ValueError("proof mismatch")
+
+    records, _, _, _ = _statement_fixture()
+    for nonce_byte in (1, 2):
+        report = evaluate_backend_conformance(
+            HmacTestBackend(), records, bytes([0b101]),
+            request_nonce=bytes([nonce_byte]) * REQUEST_NONCE_BYTES)
+        assert report["conforming"] is True, report
+
+
+def test_backend_conformance_enforces_time_budget_and_nonempty_proof():
+    import pytest
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class AcceptAllBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            return b"x" * 32
+
+        def verify(self, statement, proof):
+            return None
+
+    class EmptyProofBackend(AcceptAllBackend):
+        def prove(self, statement, records, query_mask, answer):
+            return b""
+
+    records, _, _, _ = _statement_fixture()
+    # A budget no real prove can meet: reported, never conforming.
+    report = evaluate_backend_conformance(
+        AcceptAllBackend(), records, bytes([0b101]), max_prove_ms=1e-9)
+    assert report["within_budget"] is False
+    assert report["conforming"] is False
+    # An empty honest proof is not a proof, however verify behaves.
+    report = evaluate_backend_conformance(
+        EmptyProofBackend(), records, bytes([0b101]))
+    assert report["honest"] is False
+    assert report["conforming"] is False
+    # Budgets themselves are validated fail-closed.
+    for bad in (0, -1, float("inf"), True, "fast"):
+        with pytest.raises(ValueError):
+            evaluate_backend_conformance(
+                AcceptAllBackend(), records, bytes([0b101]),
+                max_verify_ms=bad)
+
+
+def test_backend_conformance_enforces_proof_byte_budget():
+    import pytest
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class AcceptAllBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            return b"x" * 32
+
+        def verify(self, statement, proof):
+            return None
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        AcceptAllBackend(), records, bytes([0b101]), proof_byte_budget=16)
+    assert report["proof_bytes"] == 32
+    assert report["within_budget"] is False
+    assert report["conforming"] is False
+    for bad in (0, -1, True, 1.5, "small"):
+        with pytest.raises(ValueError):
+            evaluate_backend_conformance(
+                AcceptAllBackend(), records, bytes([0b101]),
+                proof_byte_budget=bad)
+
+
+def test_backend_conformance_cross_backend_replay_rejected():
+    # A proof minted under one key/domain must not verify under
+    # another, in either direction; same-instance cross check is a
+    # caller error, and an unavailable cross backend never fakes it.
+    import hashlib
+    import hmac as hmac_module
+
+    import pytest
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, PirAnswerStatement,
+        check_answer_relation_reference, evaluate_backend_conformance,
+    )
+
+    class KeyedBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self, key):
+            self._key = key
+
+        def prove(self, statement, records, query_mask, answer):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
+            if not check_answer_relation_reference(
+                    statement, records, query_mask, answer):
+                raise ValueError("relation does not hold")
+            return hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+
+        def verify(self, statement, proof):
+            if not isinstance(statement, PirAnswerStatement):
+                raise ValueError("statement type")
+            PirAnswerStatement(
+                merkle_root=statement.merkle_root,
+                snapshot_sequence=statement.snapshot_sequence,
+                record_count=statement.record_count,
+                record_bytes=statement.record_bytes,
+                query_mask_digest=statement.query_mask_digest,
+                answer_digest=statement.answer_digest,
+                request_nonce=statement.request_nonce,
+                version=statement.version)
+            if not isinstance(proof, bytes) or len(proof) > 64:
+                raise ValueError("proof size")
+            expected = hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+            if not hmac_module.compare_digest(proof, expected):
+                raise ValueError("proof mismatch")
+
+    records, _, _, _ = _statement_fixture()
+    main_backend = KeyedBackend(b"domain-a")
+    report = evaluate_backend_conformance(
+        main_backend, records, bytes([0b101]),
+        cross_backend=KeyedBackend(b"domain-b"))
+    assert report["tamper_rejected"]["cross_backend_proof"] is True
+    assert report["conforming"] is True, report
+    # Same key on both sides is not domain separation: gate must say so.
+    report = evaluate_backend_conformance(
+        KeyedBackend(b"domain-a"), records, bytes([0b101]),
+        cross_backend=KeyedBackend(b"domain-a"))
+    assert report["tamper_rejected"]["cross_backend_proof"] is False
+    assert report["conforming"] is False
+    with pytest.raises(ValueError):
+        evaluate_backend_conformance(
+            main_backend, records, bytes([0b101]),
+            cross_backend=main_backend)
+
+
+def test_backend_conformance_verify_return_contract():
+    # verify() -> None, raising on rejection. A backend returning
+    # False instead of raising must not count as honest, and one
+    # returning True for tampered statements must not pass either.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class BoolBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            return b"\x01" * 32
+
+        def verify(self, statement, proof):
+            return False
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        BoolBackend(), records, bytes([0b101]))
+    assert report["honest"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_input_mutation():
+    # A backend mutating records/statement during prove must not
+    # conform, even if its proof verifies honestly.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class MutatingBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            records.append(b"smuggled")
+            return bytes([1]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([1]) * 32:
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        MutatingBackend(), records, bytes([0b101]))
+    assert report["tamper_rejected"]["input_mutation"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_late_input_mutation():
+    # Mutation only during a later (dishonest-prover) prove call must
+    # still fail the gate: the honest-run snapshot alone cannot see it.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class LateMutatingBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self):
+            self.calls = 0
+
+        def prove(self, statement, records, query_mask, answer):
+            self.calls += 1
+            if self.calls > 1:
+                records.append(b"smuggled")
+            return bytes([1]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([1]) * 32:
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        LateMutatingBackend(), records, bytes([0b101]))
+    assert report["tamper_rejected"]["input_mutation"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_verify_repeat():
+    # Stateful verify that accepts once then rejects must not conform.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class FlipFlopBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self):
+            self.calls = 0
+
+        def prove(self, statement, records, query_mask, answer):
+            return bytes([1]) * 32
+
+        def verify(self, statement, proof):
+            self.calls += 1
+            if proof != bytes([1]) * 32 or self.calls > 1:
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        FlipFlopBackend(), records, bytes([0b101]))
+    assert report["honest"] is True
+    assert report["tamper_rejected"]["verify_repeat"] is False
+    assert report["conforming"] is False
+
+def test_backend_conformance_prove_contract_every_call():
+    # prove() returning non-bytes/oversized on dishonest or cross
+    # calls violates the contract even if verify rejects it.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class SloppyProveBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self):
+            self.calls = 0
+
+        def prove(self, statement, records, query_mask, answer):
+            self.calls += 1
+            if self.calls == 1:
+                return bytes([1]) * 32
+            return bytearray(bytes([1]) * 32)
+
+        def verify(self, statement, proof):
+            if proof != bytes([1]) * 32 or not isinstance(proof, bytes):
+                raise ValueError("bad proof")
+
+    class OversizedCrossBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            return bytes([2]) * 65
+
+        def verify(self, statement, proof):
+            raise ValueError("foreign proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        SloppyProveBackend(), records, bytes([0b101]),
+        cross_backend=OversizedCrossBackend())
+    assert report["honest"] is True
+    assert report["tamper_rejected"]["prove_wrong_answer"] is False
+    assert report["tamper_rejected"]["cross_backend_proof"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_prove_repeat():
+    # Stateful prover that mints one honest proof then refuses must
+    # not conform, even though verify is a pure predicate.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class OnceProverBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self):
+            self.calls = 0
+
+        def prove(self, statement, records, query_mask, answer):
+            self.calls += 1
+            if self.calls > 1:
+                raise ValueError("already proved")
+            return bytes([1]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([1]) * 32 or not isinstance(proof, bytes):
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        OnceProverBackend(), records, bytes([0b101]))
+    assert report["honest"] is True
+    assert report["tamper_rejected"]["prove_repeat"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_bound_stable():
+    # Backend whose declared max_proof_bytes changes mid-matrix must
+    # not conform: downstream allocation trusts that bound.
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class ShiftingBoundBackend(AnswerProofBackend):
+        def __init__(self):
+            self.calls = 0
+
+        @property
+        def max_proof_bytes(self):
+            return 64 if self.calls < 2 else 4096
+
+        def prove(self, statement, records, query_mask, answer):
+            self.calls += 1
+            return bytes([1]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([1]) * 32 or not isinstance(proof, bytes):
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        ShiftingBoundBackend(), records, bytes([0b101]))
+    assert report["honest"] is True
+    assert report["tamper_rejected"]["bound_stable"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_verify_budget_covers_tamper_calls():
+    # Fast on honest proofs, slow on forged ones: the verify budget
+    # must bound every matrix call, not only the honest timing.
+    import time as time_module
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class SlowTamperBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def prove(self, statement, records, query_mask, answer):
+            return bytes([7]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([7]) * 32 or not isinstance(proof, bytes):
+                time_module.sleep(0.02)
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        SlowTamperBackend(), records, bytes([0b101]), max_verify_ms=5.0)
+    assert report["honest"] is True
+    assert report["verify_max_ms"] >= 20.0
+    assert report["within_budget"] is False
+    assert report["conforming"] is False
+
+
+def test_backend_conformance_prove_budget_covers_repeat_calls():
+    # Fast on the first prove, slow afterwards: the prove budget
+    # must bound every prove() call, not only the honest timing.
+    import time as time_module
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    class SlowRepeatBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+
+        def __init__(self):
+            self.calls = 0
+
+        def prove(self, statement, records, query_mask, answer):
+            self.calls += 1
+            if self.calls > 1:
+                time_module.sleep(0.02)
+            return bytes([7]) * 32
+
+        def verify(self, statement, proof):
+            if proof != bytes([7]) * 32 or not isinstance(proof, bytes):
+                raise ValueError("bad proof")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        SlowRepeatBackend(), records, bytes([0b101]), max_prove_ms=5.0)
+    assert report["honest"] is True
+    assert report["prove_max_ms"] >= 20.0
+    assert report["within_budget"] is False
+    assert report["conforming"] is False
