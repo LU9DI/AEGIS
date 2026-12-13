@@ -141,7 +141,7 @@ class DistinctReplicaHardeningTests(unittest.TestCase):
 
     def test_predictable_rng_rejected_on_production_path(self):
         # Pre-registered: seeded RNG gave linkage 12/12 and known-seed
-        # index recovery 12/12 at n=12; production path must refuse it.
+        # index recovery 12/12 at n=12; production path must refuse it (fail closed).
         class EvilSystemRandom(random.SystemRandom):
             def randbytes(self, n): return bytes(n)
         for bad in (random.Random(42), EvilSystemRandom(), FakeMaskRng(0)):
