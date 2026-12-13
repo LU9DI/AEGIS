@@ -112,6 +112,13 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertLessEqual(result["server_b_best_guess_accuracy"], result["random_accuracy"] + 1e-9)
         # Popcounts alone do not identify index even colluding; full XOR does.
         self.assertLess(result["colluding_popcount_accuracy"], 1.0)
+        # Repeated queries to server B: intersection observable must not
+        # beat random index guessing nor link same-vs-different above 0.5.
+        repeated = mod.repeated_query_probe(4)
+        self.assertLessEqual(repeated["repeated_best_guess_accuracy"],
+                             repeated["random_accuracy"] + 1e-9)
+        self.assertLessEqual(repeated["same_vs_different_balanced_accuracy"], 0.5 + 1e-9)
+        self.assertFalse(repeated["privacy_claim"])
 
 
 if __name__ == "__main__":
