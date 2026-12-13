@@ -871,7 +871,30 @@ def extreme_weight_two_query_linkage_probe(record_count: int = 8) -> dict:
         "privacy_claim": False,
         "warning": "Fresh extreme-weight masks, two queries only; reuse/collusion/timing not covered."}
 
+def low_weight_mask_probe(record_count: int = 12) -> dict:
+    """Fresh mask conditioned weight <= 1 (zero or unit mask only).
+
+    Pre-registered: FAIL if best index guess beats 1/n exact; ABORT if
+    control != 1/n. Server sees e_i or e_i^e_j, so leakage is expected.
+    No privacy claim.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 3:
+        raise ValueError("record_count must be an int >= 3")
+    control = _best_guess(n, range(1 << n))
+    if control != Fraction(1, n): raise RuntimeError("abort: control not 1/n")
+    masks = [0] + [1 << b for b in range(n)]
+    result = _best_guess(n, masks)
+    return {"record_count": n, "cases": n * len(masks),
+        "mask_support_size": len(masks), "mask_jointly_uniform": False,
+        "independent_mask_best_guess_accuracy_exact": str(control),
+        "low_weight_mask_best_guess_accuracy_exact": str(result),
+        "random_accuracy": 1 / n,
+        "low_weight_mask_leakage_detected": result > Fraction(1, n),
+        "privacy_claim": False,
+        "warning": "Low-weight mask, single query only; reuse/collusion/timing not covered."}
+
 if __name__ == "__main__":
 
 
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe()); print(odd_parity_mask_probe()); print(odd_parity_two_query_linkage_probe()); print(fixed_bit_mask_probe()); print(fixed_bit_two_query_linkage_probe()); print(nonzero_mask_probe()); print(nonzero_two_query_linkage_probe()); print(not_all_ones_mask_probe()); print(not_all_ones_two_query_linkage_probe()); print(interior_weight_mask_probe()); print(interior_weight_two_query_linkage_probe()); print(extreme_weight_mask_probe()); print(extreme_weight_two_query_linkage_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe()); print(even_parity_two_query_linkage_probe()); print(odd_parity_mask_probe()); print(odd_parity_two_query_linkage_probe()); print(fixed_bit_mask_probe()); print(fixed_bit_two_query_linkage_probe()); print(nonzero_mask_probe()); print(nonzero_two_query_linkage_probe()); print(not_all_ones_mask_probe()); print(not_all_ones_two_query_linkage_probe()); print(interior_weight_mask_probe()); print(interior_weight_two_query_linkage_probe()); print(extreme_weight_mask_probe()); print(extreme_weight_two_query_linkage_probe()); print(low_weight_mask_probe())
