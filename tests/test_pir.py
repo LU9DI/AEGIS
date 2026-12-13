@@ -161,6 +161,22 @@ class TwoServerPIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.fixed_weight_mask_probe(12, True)
 
+        # Fresh independent but biased bits (p=1/4): every mask possible,
+        # yet full-query guess must leak exactly 2038103/8388608 > 1/12,
+        # while the p=1/2 control stays exactly 1/12.
+        biased = mod.biased_bit_mask_probe(12, 1, 4)
+        self.assertEqual(biased["cases"], 12 * 4096)
+        self.assertAlmostEqual(biased["unbiased_mask_best_guess_accuracy"], 1 / 12)
+        self.assertEqual(biased["biased_mask_best_guess_accuracy_exact"],
+                         "2038103/8388608")
+        self.assertGreater(biased["biased_mask_best_guess_accuracy"], 1 / 12)
+        self.assertTrue(biased["biased_mask_leakage_detected"])
+        self.assertTrue(biased["unbiased_mask_assumption_required"])
+        self.assertFalse(biased["privacy_claim"])
+        with self.assertRaises(ValueError):
+            mod.biased_bit_mask_probe(12, 1, 1)
+        with self.assertRaises(ValueError):
+            mod.biased_bit_mask_probe(12, True, 4)
 
 if __name__ == "__main__":
     unittest.main()
