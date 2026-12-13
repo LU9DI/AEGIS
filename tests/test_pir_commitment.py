@@ -227,3 +227,72 @@ def test_no_proof_backend_accepts_anything_yet():
         backend.verify(statement, b"")
     with pytest.raises(ProofBackendUnavailable):
         backend.verify(statement, b"\x00" * 64)
+
+
+def test_statement_canonical_roundtrip_and_strict_parse():
+    from anonlab.pir_commitment import PirAnswerStatement
+
+    _, _, _, statement = _statement_fixture()
+    raw = statement.canonical_bytes()
+    assert PirAnswerStatement.from_canonical_bytes(raw) == statement
+    for bad in (raw[:-1], raw + b"\x00", b"X" + raw[1:], "statement", None):
+        with pytest.raises(ValueError):
+            PirAnswerStatement.from_canonical_bytes(bad)
+    # A forged field inside otherwise canonical bytes is re-validated.
+    forged = bytearray(raw)
+    forged[-104:-96] = (0).to_bytes(8, "big")  # record_bytes = 0
+    with pytest.raises(ValueError):
+        PirAnswerStatement.from_canonical_bytes(bytes(forged))
+
+
+def test_backend_conformance_reports_unavailable_honestly():
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, evaluate_backend_conformance,
+    )
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        AnswerProofBackend(), records, bytes([0b101]))
+    assert report["unavailable"] is True
+    assert report["honest"] is False
+    assert report.get("conforming") is not True
+
+
+def test_backend_conformance_harness_catches_tampering():
+    # Test-only HMAC backend (NOT a proof system, never in production
+    # code): it exists to prove the harness itself detects tampering,
+    # so a future real candidate is measured by a working gate.
+    import hashlib
+    import hmac as hmac_module
+
+    from anonlab.pir_commitment import (
+        AnswerProofBackend, check_answer_relation_reference,
+        evaluate_backend_conformance,
+    )
+
+    class HmacTestBackend(AnswerProofBackend):
+        max_proof_bytes = 64
+        _key = b"test-only-key"
+
+        def prove(self, statement, records, query_mask, answer):
+            if not check_answer_relation_reference(
+                    statement, records, query_mask, answer):
+                raise ValueError("relation does not hold")
+            return hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+
+        def verify(self, statement, proof):
+            if not isinstance(proof, bytes) or len(proof) > self.max_proof_bytes:
+                raise ValueError("proof size")
+            expected = hmac_module.new(
+                self._key, statement.digest(), hashlib.sha256).digest()
+            if not hmac_module.compare_digest(proof, expected):
+                raise ValueError("proof mismatch")
+
+    records, _, _, _ = _statement_fixture()
+    report = evaluate_backend_conformance(
+        HmacTestBackend(), records, bytes([0b101]))
+    assert report["honest"] is True
+    assert report["proof_bytes"] == 32
+    assert all(report["tamper_rejected"].values()), report
+    assert report["conforming"] is True

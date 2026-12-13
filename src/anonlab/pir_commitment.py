@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import hmac
+import time
 from typing import Iterable
 
 _HASH = hashlib.sha256
@@ -246,6 +247,36 @@ class PirAnswerStatement:
     def digest(self) -> bytes:
         return _HASH(self.canonical_bytes()).digest()
 
+    @classmethod
+    def from_canonical_bytes(cls, raw: bytes) -> "PirAnswerStatement":
+        """Strict inverse of canonical_bytes, for a future wire format.
+
+        Exact length, exact domain, exact version; every field is then
+        re-validated by the constructor, so a parsed statement can never
+        carry shapes the builder would have refused. Anything else
+        raises ValueError (fail closed, no partial parse).
+        """
+        expected = len(_STATEMENT_DOMAIN) + 2 + 32 + 8 + 8 + 8 + 32 + 32 + REQUEST_NONCE_BYTES
+        if not isinstance(raw, bytes) or len(raw) != expected:
+            raise ValueError("statement must be exactly the canonical length")
+        if not raw.startswith(_STATEMENT_DOMAIN):
+            raise ValueError("statement domain mismatch")
+        offset = len(_STATEMENT_DOMAIN)
+        version = int.from_bytes(raw[offset:offset + 2], "big"); offset += 2
+        root = raw[offset:offset + 32]; offset += 32
+        sequence = int.from_bytes(raw[offset:offset + 8], "big"); offset += 8
+        count = int.from_bytes(raw[offset:offset + 8], "big"); offset += 8
+        width = int.from_bytes(raw[offset:offset + 8], "big"); offset += 8
+        mask_digest = raw[offset:offset + 32]; offset += 32
+        answer_digest = raw[offset:offset + 32]; offset += 32
+        nonce = raw[offset:offset + REQUEST_NONCE_BYTES]
+        return cls(
+            merkle_root=root, snapshot_sequence=sequence,
+            record_count=count, record_bytes=width,
+            query_mask_digest=mask_digest, answer_digest=answer_digest,
+            request_nonce=nonce, version=version,
+        )
+
 
 def build_answer_statement(
     *, merkle_root: bytes, snapshot_sequence: int, record_count: int,
@@ -361,3 +392,86 @@ class AnswerProofBackend:
             "no verifiable-PIR proof backend is integrated; "
             "see docs/AEGIS_V0.27_VERIFIABLE_PIR_DESIGN.md"
         )
+
+
+def evaluate_backend_conformance(
+    backend: AnswerProofBackend, records: Iterable[bytes],
+    query_mask: bytes, *, snapshot_sequence: int = 0,
+    request_nonce: bytes = bytes(REQUEST_NONCE_BYTES),
+) -> dict:
+    """Measure a candidate proof backend against the design tamper matrix.
+
+    This is the gate a future ZK/STARK or verifiable-linear-query
+    construction must pass before any RPC wiring (design s.9): an honest
+    proof verifies, and every tampered statement/proof is rejected by
+    raising. The report carries proof size and prove/verify time so
+    constructions are compared on cost, not claims. With the current
+    fail-closed backend the honest case raises ProofBackendUnavailable
+    and the report says so -- conformance is never faked.
+    """
+    rows = list(records)
+    if not rows or any(not isinstance(r, bytes) for r in rows):
+        raise ValueError("records must be non-empty bytes rows")
+    width = len(rows[0])
+    validate_query_mask(len(rows), query_mask)
+    answer = bytearray(width)
+    for index, row in enumerate(rows):
+        if query_mask[index // 8] & (1 << (index % 8)):
+            for offset, value in enumerate(row):
+                answer[offset] ^= value
+    statement = build_answer_statement(
+        merkle_root=AuthenticatedSnapshot.build(rows).root,
+        snapshot_sequence=snapshot_sequence, record_count=len(rows),
+        record_bytes=width, query_mask=query_mask,
+        answer=bytes(answer), request_nonce=request_nonce,
+    )
+    report: dict = {
+        "backend": type(backend).__name__, "honest": False,
+        "tamper_rejected": {}, "proof_bytes": None,
+        "prove_ms": None, "verify_ms": None, "unavailable": False,
+    }
+    try:
+        started = time.perf_counter()
+        proof = backend.prove(statement, rows, query_mask, bytes(answer))
+        report["prove_ms"] = (time.perf_counter() - started) * 1e3
+    except ProofBackendUnavailable:
+        report["unavailable"] = True
+        return report
+    if not isinstance(proof, bytes) or len(proof) > backend.max_proof_bytes:
+        report["tamper_rejected"]["oversized_proof"] = False
+        return report
+    report["proof_bytes"] = len(proof)
+    started = time.perf_counter()
+    try:
+        backend.verify(statement, proof)
+        report["honest"] = True
+    except Exception:
+        report["honest"] = False
+    report["verify_ms"] = (time.perf_counter() - started) * 1e3
+    from dataclasses import replace as _replace
+    tampered = {
+        "wrong_root": _replace(statement, merkle_root=bytes(32)),
+        "wrong_sequence": _replace(
+            statement, snapshot_sequence=snapshot_sequence + 1),
+        "wrong_nonce": _replace(statement, request_nonce=bytes([1]) * REQUEST_NONCE_BYTES),
+        "wrong_answer_digest": _replace(statement, answer_digest=bytes(32)),
+    }
+    for name, forged in tampered.items():
+        try:
+            backend.verify(forged, proof)
+            report["tamper_rejected"][name] = False
+        except Exception:
+            report["tamper_rejected"][name] = True
+    for name, bad_proof in (
+        ("truncated_proof", proof[:-1] if proof else b"\x00"),
+        ("oversized_proof", proof + b"\x00" * (backend.max_proof_bytes + 1)),
+        ("empty_proof", b""),
+    ):
+        try:
+            backend.verify(statement, bad_proof)
+            report["tamper_rejected"][name] = False
+        except Exception:
+            report["tamper_rejected"][name] = True
+    report["conforming"] = bool(
+        report["honest"] and all(report["tamper_rejected"].values()))
+    return report
