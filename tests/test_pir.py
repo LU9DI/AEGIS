@@ -259,5 +259,11 @@ class TwoServerPIRTests(unittest.TestCase):
         self.assertFalse(iwlink["linkage_leakage_detected"])
         self.assertFalse(iwlink["privacy_claim"])
 
+        ew = mod.extreme_weight_mask_probe(12)
+        self.assertEqual(ew["extreme_weight_mask_best_guess_accuracy_exact"], "1")
+        self.assertTrue(ew["extreme_weight_mask_leakage_detected"])
+        self.assertFalse(ew["privacy_claim"])
+        with self.assertRaises(ValueError): mod.extreme_weight_mask_probe(True)
+
 if __name__ == "__main__":
     unittest.main()
