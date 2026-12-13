@@ -124,7 +124,8 @@ def measure_pir(item_count: int, record_bytes: int, *, seed: int, repeats: int) 
     for rep in range(repeats):
         start = time.perf_counter()
         transfer = retrieve_two_server_pir(
-            server_a, server_b, target, rng=random.Random(seed + rep)
+            server_a, server_b, target, rng=random.Random(seed + rep),
+            allow_insecure_rng_for_testing=True
         )
         times_ms.append((time.perf_counter() - start) * 1000.0)
         correct += transfer.record == records[target]
