@@ -375,9 +375,31 @@ def _json_string(value: Any, name: str) -> str:
     return value
 
 
+def _reject_unknown(raw: Mapping[str, Any], allowed: frozenset, label: str) -> None:
+    # Fail closed: an unrecognized field must not be silently ignored,
+    # or the plan would run on a topology different from the one presented.
+    unknown = set(raw) - allowed
+    if unknown:
+        raise ValueError(f"{label} has unknown fields: {sorted(unknown)}")
+
+
+_RELAY_FIELDS = frozenset({
+    "relay_id", "roles", "latitude", "longitude", "bandwidth_mbps",
+    "asn_group", "family_id", "subnet_group", "country_code",
+    "utilization", "failure_rate", "running", "confirmed_guard",
+})
+_ENDPOINT_FIELDS = frozenset({"id", "latitude", "longitude"})
+_LINK_FIELDS = frozenset({"source", "target", "rtt_ms"})
+_TOPOLOGY_FIELDS = frozenset({
+    "client", "destination", "pinned_guard_id", "relays",
+    "link_rtts_ms", "policy",
+})
+
+
 def _node_from_json(raw: Mapping[str, Any]) -> RelayCandidate:
     if not isinstance(raw, Mapping):
         raise ValueError("relay entries must be objects")
+    _reject_unknown(raw, _RELAY_FIELDS, "relay entry")
     roles = raw["roles"]
     if not isinstance(roles, list) or not all(isinstance(role, str) for role in roles):
         raise ValueError("roles must be a list of strings")
@@ -396,7 +418,10 @@ def _node_from_json(raw: Mapping[str, Any]) -> RelayCandidate:
 
 def plan_from_json(raw: Mapping[str, Any]) -> RoutePlan:
     try:
+        _reject_unknown(raw, _TOPOLOGY_FIELDS, "topology")
         client_raw, dest_raw = raw["client"], raw["destination"]
+        _reject_unknown(client_raw, _ENDPOINT_FIELDS, "client")
+        _reject_unknown(dest_raw, _ENDPOINT_FIELDS, "destination")
         client = Endpoint(_json_string(client_raw["id"], "client.id"),
                           client_raw["latitude"], client_raw["longitude"])
         destination = Endpoint(_json_string(dest_raw["id"], "destination.id"),
@@ -412,6 +437,7 @@ def plan_from_json(raw: Mapping[str, Any]) -> RoutePlan:
         for item in links_raw:
             if not isinstance(item, Mapping):
                 raise ValueError("link measurement entries must be objects")
+            _reject_unknown(item, _LINK_FIELDS, "link measurement entry")
             key = (_json_string(item["source"], "link source"),
                    _json_string(item["target"], "link target"))
             if key in links or (key[1], key[0]) in links:

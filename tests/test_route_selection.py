@@ -327,6 +327,20 @@ class RouteInputValidationHardeningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Endpoint("x", 10**400, 0)
 
+    def test_unknown_fields_fail_closed_at_every_level(self):
+        mutations = [
+            lambda t: t.update(surprise=True),
+            lambda t: t["client"].update(surprise=True),
+            lambda t: t["destination"].update(surprise=True),
+            lambda t: t["relays"][0].update(surprise=True),
+            lambda t: t["link_rtts_ms"][0].update(surprise=True),
+        ]
+        for mutate in mutations:
+            topo = demo_topology()
+            mutate(topo)
+            with self.assertRaises(ValueError):
+                plan_from_json(topo)
+
     def test_non_string_ids_are_not_coerced(self):
         topo = demo_topology()
         topo["relays"][0]["relay_id"] = 123
