@@ -356,5 +356,57 @@ def correlated_pair_mask_probe(record_count: int = 12) -> dict:
         "warning": "Pair-correlated mask only; independent-mask results do not cover it. Collusion/timing/network metadata not covered.",
     }
 
+def even_parity_mask_probe(record_count: int = 12) -> dict:
+    """Fresh mask uniform over even-parity strings only.
+
+    Pre-registered criteria (written before measuring): the pair-correlated
+    probe suggested jointly uniform/independent mask bits are required;
+    this checks that necessity claim against a mask that is pairwise
+    independent and marginally unbiased (n >= 3) yet not jointly uniform
+    (support is half the space). FAIL the parity scenario if the best
+    deterministic index guess from the full server_b query beats random
+    1/n (exact Fraction, no tolerance) over the exhaustive (index,
+    even-parity mask) space. ABORT (raise) if the independent uniform-mask
+    control does not give exactly 1/n. Passing would refine the earlier
+    bound: joint uniformity is sufficient here, not necessary for this
+    single-query observable. No privacy claim either way.
+    """
+    n = record_count
+    if not isinstance(n, int) or isinstance(n, bool) or n < 3:
+        raise ValueError("record_count must be an int >= 3")
+
+    def best_accuracy(masks) -> Fraction:
+        joint: Counter = Counter()
+        for i in range(n):
+            for m in masks:
+                q = create_queries(n, i, _mask_value_for_testing=m).server_b
+                joint[(q, i)] += 1
+        by_query: dict[bytes, Counter] = {}
+        for (q, i), c in joint.items():
+            by_query.setdefault(q, Counter())[i] += c
+        return Fraction(sum(max(c.values()) for c in by_query.values()),
+                        sum(joint.values()))
+
+    control = best_accuracy(range(1 << n))
+    if control != Fraction(1, n):  # ABORT: broken control
+        raise RuntimeError("abort: independent-mask control does not give 1/n")
+    parity_masks = [m for m in range(1 << n) if bin(m).count("1") % 2 == 0]
+    parity = best_accuracy(parity_masks)
+    return {
+        "record_count": n,
+        "method": "exhaustive (index, even-parity mask) enumeration, exact Fraction, full server_b query observable",
+        "cases": n * len(parity_masks),
+        "mask_support_size": len(parity_masks),
+        "mask_jointly_uniform": False,
+        "independent_mask_best_guess_accuracy": float(control),
+        "even_parity_best_guess_accuracy": float(parity),
+        "even_parity_best_guess_accuracy_exact": str(parity),
+        "random_accuracy": 1 / n,
+        "even_parity_leakage_detected": parity > Fraction(1, n),
+        "joint_uniformity_necessary_for_this_observable": parity > Fraction(1, n),
+        "privacy_claim": False,
+        "warning": "Even-parity mask, single query only; other mask families/reuse/collusion/timing/network metadata not covered.",
+    }
+
 if __name__ == "__main__":
-    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe())
+    print(probe()); print(repeated_query_probe()); print(repeated_query_probe_exact()); print(mask_reuse_probe()); print(fixed_weight_mask_probe()); print(biased_bit_mask_probe()); print(correlated_pair_mask_probe()); print(even_parity_mask_probe())
