@@ -74,10 +74,12 @@ async def _direct_echo(host: str, port: int, payload: bytes) -> tuple[bytes, flo
 async def run_telescoping_benchmark(
     *, payload_bytes: int = 65_536, trials: int = 5, seed: int = 20261009
 ) -> dict[str, Any]:
-    if not 1 <= payload_bytes <= 1_048_576:
+    if not isinstance(payload_bytes, int) or isinstance(payload_bytes, bool) or not 1 <= payload_bytes <= 1_048_576:
         raise ValueError("payload_bytes must be within 1..1048576")
-    if not 1 <= trials <= 100:
+    if not isinstance(trials, int) or isinstance(trials, bool) or not 1 <= trials <= 100:
         raise ValueError("trials must be within 1..100")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
 
     random = __import__("random").Random(seed)
     payload = bytes(random.randrange(256) for _ in range(payload_bytes))
