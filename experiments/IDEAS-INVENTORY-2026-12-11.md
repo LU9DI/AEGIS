@@ -2320,3 +2320,113 @@ necessariamente canonico (dentro do AEAD, so quem sela
 controla); custo de re-serializar o envelope no open
 (~tamanho do frame, antes da decapsulacao). Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 69: payload interno hibrido canonico e JSON estrito — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 68: envelope externo canonico, payload interno
+(dentro do AEAD) nao. Baseline medido neste clone: 4 variantes
+seladas c/ corpo nao-canonico abrem hoje — whitespace, ordem de
+chaves invertida, "a":1.0 e escape \u0061 na chave; e constantes
+nao-JSON NaN/Infinity sao aceitas pelo parser (json.loads) no
+payload interno e nos envelopes classicos. Quem sela conhece a
+pk (publica), logo e maleabilidade de codificacao/parser
+diferencial, nao quebra de AEAD. Desenho: open exige corpo ==
+_canonical_json(payload) (seal ja emite canonico) e
+_parse_envelope_json rejeita NaN/Infinity/-Infinity via
+parse_constant (JSON estrito em todos os envelopes do RPC; nenhum
+campo legitimo e float nao-finito). Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: as 4 variantes internas rejeitadas
+c/ PirRpcProtocolError; corpo interno {"a":NaN} e {"a":Infinity}
+rejeitados; envelope classico assinado c/ NaN no payload
+rejeitado; roundtrip honesto default/pad8192 e loopback
+inalterados; overhead do open preparado medido (mediana 50 runs)
+e <=1,5x o baseline 0,235ms medido na mesma maquina;
+regressao hybrid verde. Abaixo=reprovado (reverter).
+Resultado ciclo 69 (2026-12-14, local): APROVADO com correcao
+registrada — open exige corpo interno == JSON canonico e o
+parser rejeita NaN/Infinity/-Infinity em todos os envelopes.
+Correcao ao limiar: "a":1.0 e a forma canonica do payload float
+1.0 (seal honesto de {"a":1.0} emite 1.0), logo nao e variante
+nao-canonica rejeitavel sem quebrar float legitimo; a variante
+medida foi "a":1.00. Medido: whitespace/ordem invertida/1.00/
+escape \u0061 internos rejeitados (baseline: abriam), NaN e
+Infinity internos rejeitados, envelope classico assinado c/ NaN
+rejeitado mesmo c/ MAC valido; roundtrip default/pad8192
+inalterado; open preparado mediana 0,235ms -> 0,241ms (50 runs,
++2,6%, limiar <=1,5x). Regressao hybrid 14/14. Residuais:
+re-serializar o payload no open (custo ~tamanho do corpo);
+float finito segue aceito onde o campo o tolera (tipos por campo
+sao checados no handler). Sem claim privacidade/ZK. So local.
+
+## Ciclo 70: X25519 antes do ML-KEM (eph/recipient low-order sem pagar KEM) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclos 63/64/67: no open, decapsulacao ML-KEM roda
+antes do exchange X25519; eph_pk low-order (zero, u=1, zero c/
+bit alto) so falha no exchange, depois de pagar a decapsulacao.
+Baseline medido: 3 eph invalidos rejeitados c/ decapsulate_calls
+=1 cada. No seal, encapsulacao ML-KEM roda antes do exchange c/
+o recipient; pk c/ X25519 zero paga encapsulacao antes de
+rejeitar (mediana seal zero-x 0,269ms vs honesto 0,363ms, 50
+runs; encapsulate da lib nao e contavel via patch, extensao C).
+Desenho: exchange X25519 primeiro nos dois lados (mesmas
+operacoes no caminho honesto, so a ordem muda; transcript/AAD/
+derive inalterados, fio compativel). Forja c/ eph valido segue
+pagando decapsulacao, teto = rate gate do ciclo 63. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: 3 eph low-order rejeitados c/
+decapsulate_calls=0 e derive_calls=0; controle honesto abre c/
+decapsulate_calls=1; ct forma-valida adulterado rejeitado c/
+decapsulate_calls=1; seal zero-x mediana <=0,22ms e >=20% abaixo
+do baseline 0,269ms (probe, mesma maquina); open preparado
+honesto mediana <=1,5x 0,241ms; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 70 (2026-12-14, local): APROVADO — exchange
+X25519 antes da decapsulacao no open e antes do scan de
+coeficientes/encapsulacao no seal (exchange e trabalho
+obrigatorio do caminho honesto; scan segue antes de encapsular).
+Medido: eph zero/u=1/zero-c-bit-alto rejeitados c/
+decapsulate_calls=0 (baseline 1 cada); controle honesto abre c/
+decapsulate_calls=1; ct adulterado rejeitado c/ 1. Seal zero-x
+mediana 0,269ms -> 0,133-0,145ms em 3 probes de 50 runs (-46%;
+so reordenar exchange/encapsulate dava 0,230-0,239ms, abaixo do
+limiar, porque scan 0,103ms + exchange 0,102ms dominam e a
+encapsulacao e barata). Open preparado honesto 0,274-0,305ms
+(limiar <=0,362ms; maquina mais lenta na sessao, seal honesto
+0,363 -> 0,413-0,428ms). Regressao hybrid 15/15. Residuais:
+eph valido forjado paga decapsulacao (teto ciclo 63); pk c/
+ML-KEM invalido e X valido paga exchange antes do scan rejeitar.
+Sem claim privacidade/ZK. So local.
+
+## Ciclo 71: seal hibrido valida payload antes do trabalho KEM — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: hybrid_kem_seal aceita e emite
+frame p/ payload que o open rejeita ou altera — lista (open
+rejeita), chave int/bool (vira "1"/"true"), tupla (vira lista),
+NaN/Infinity (open rejeita desde o ciclo 69); bytes vaza
+TypeError cru. E payload acima do pad exato so falha depois de
+encapsular+derivar. Desenho: seal serializa e valida o payload
+primeiro — dict c/ roundtrip canonico identico (parse estrito
+do corpo == payload) — e checa o encaixe no pad, tudo antes de
+exchange/scan/encapsulacao/derive. Payload interno legitimo do
+RPC (dict de str/int/base64) inalterado; fio inalterado. Sem
+claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: 7 payloads invalidos (lista,
+chave int, chave bool, tupla, NaN, Infinity, bytes) rejeitados
+c/ PirRpcProtocolError e derive_calls=0; payload 9000B c/
+pad8192 rejeitado c/ derive_calls=0; roundtrip honesto aninhado
+identico e loopback inalterado; seal honesto mediana <=0,65ms
+(probe 50 runs, mesma maquina); regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 71 (2026-12-14, local): APROVADO — seal valida
+dict + roundtrip canonico identico e encaixe no pad antes de
+exchange/scan/encapsulacao. Medido: 7/7 payloads invalidos
+(lista, chave int, chave bool, tupla, NaN, Infinity, bytes)
+rejeitados c/ PirRpcProtocolError e derive_calls=0 (baseline:
+frame emitido p/ 6, TypeError cru p/ bytes); payload 9000B c/
+pad8192 rejeitado c/ derive_calls=0; roundtrip aninhado
+identico; seal honesto mediana 0,361-0,599ms em 3 probes de 50
+runs (limiar <=0,65ms; variancia alta da maquina na sessao).
+Teste do ciclo 69 ajustado p/ bypassar a validacao nova do seal
+ao exercitar o opener c/ NaN/Infinity. Regressao: hybrid 16/16;
+pir_remote_fail_closed+pir_two_server 23/23. Residuais: payload
+gigante acima do frame limit ainda paga KEM antes do check final
+de tamanho do envelope; dict subclass/str subclass aceitos se o
+roundtrip for identico. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.

@@ -3237,3 +3237,138 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 hybrid_kem_open(sk, padded[4:], _REQUEST_DOMAIN),
                 {"a": 1})
+
+    def test_hybrid_inner_payload_canonical_strict(self):
+        # Cycle 69: non-canonical inner payloads and non-JSON
+        # constants reject; honest frames unchanged.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        real_canonical = pir_rpc._canonical_json
+        variants = (
+            ({"a": 1}, b'{ "a" : 1 }'),
+            ({"a": 1, "b": 2}, b'{"b":2,"a":1}'),
+            ({"a": 1.0}, b'{"a":1.00}'),
+            ({"a": 1}, b'{"\\u0061":1}'),
+            ({"a": float("nan")}, b'{"a":NaN}'),
+            ({"a": float("inf")}, b'{"a":Infinity}'),
+        )
+        for payload, body in variants:
+            def fake_canonical(value, _body=body):
+                if isinstance(value, dict) and "alg" not in value:
+                    return _body
+                return real_canonical(value)
+
+            # Cycle 71 seal validation would reject the
+            # NaN/Infinity bodies before sealing; bypass its
+            # parse so this test still exercises the opener.
+            with mock.patch.object(pir_rpc, "_canonical_json",
+                                   fake_canonical), \
+                    mock.patch.object(
+                        pir_rpc, "_parse_envelope_json",
+                        lambda raw, _p=payload: _p):
+                frame = hybrid_kem_seal(
+                    pk, payload, _REQUEST_DOMAIN)
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN)
+        # Classic signed envelope: NaN is not JSON either,
+        # even with a valid MAC over the canonical form.
+        key = secrets.token_bytes(32)
+        frame = _signed_envelope(
+            {"a": float("nan")}, key, _REQUEST_DOMAIN)
+        with self.assertRaises(PirRpcProtocolError):
+            _verify_envelope(frame[4:], key, _REQUEST_DOMAIN)
+        # Honest roundtrips unchanged, default and exact pad.
+        for pad in (1024, 8192):
+            frame = hybrid_kem_seal(
+                pk, {"a": 1}, _REQUEST_DOMAIN, pad_bytes=pad)
+            self.assertEqual(
+                hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+
+    def test_hybrid_low_order_ephemeral_skips_decapsulation(self):
+        # Cycle 70: low-order eph_pk rejects in the X25519
+        # exchange before ML-KEM decapsulation is paid.
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        envelope = json.loads(frame[4:])
+        prepared = list(pir_rpc._prepare_hybrid_private_key(sk))
+        calls = 0
+        real_mlkem_sk = prepared[0]
+
+        class CountingMlkemSk:
+            def decapsulate(self, kem_ct):
+                nonlocal calls
+                calls += 1
+                return real_mlkem_sk.decapsulate(kem_ct)
+
+        prepared[0] = CountingMlkemSk()
+        prepared = tuple(prepared)
+        for eph in (bytes(32), b"\x01" + bytes(31),
+                    bytes(31) + b"\x80"):
+            env = dict(envelope)
+            env["eph_pk"] = base64.b64encode(eph).decode()
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._hybrid_kem_open_prepared(
+                    prepared, pir_rpc._canonical_json(env),
+                    _REQUEST_DOMAIN)
+            self.assertEqual(calls, 0)
+        # Positive controls: honest opens and a tampered
+        # well-shaped ct still pay exactly one decapsulation.
+        calls = 0
+        self.assertEqual(
+            pir_rpc._hybrid_kem_open_prepared(
+                prepared, frame[4:], _REQUEST_DOMAIN), {"a": 1})
+        self.assertEqual(calls, 1)
+        env = dict(envelope)
+        ct = bytearray(base64.b64decode(env["ct"]))
+        ct[0] ^= 1
+        env["ct"] = base64.b64encode(bytes(ct)).decode()
+        calls = 0
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._hybrid_kem_open_prepared(
+                prepared, pir_rpc._canonical_json(env),
+                _REQUEST_DOMAIN)
+        self.assertEqual(calls, 1)
+        # Seal to a low-order recipient X25519 part rejects.
+        with self.assertRaises(PirRpcProtocolError):
+            hybrid_kem_seal(pk[:1184] + bytes(32), {"a": 1},
+                            _REQUEST_DOMAIN)
+
+    def test_hybrid_seal_payload_strict_before_kem_work(self):
+        # Cycle 71: unsealable payloads and exact-pad
+        # overflow reject before derive/KEM work.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        invalid = (
+            [1, 2], {1: "a"}, {True: 1}, {"a": (1, 2)},
+            {"a": float("nan")}, {"a": float("inf")},
+            {"a": b"x"},
+        )
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for payload in invalid:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_seal(pk, payload, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_seal(pk, {"q": "A" * 9000},
+                                _REQUEST_DOMAIN, pad_bytes=8192)
+            self.assertEqual(calls, 0)
+        # Honest nested payload round-trips identically.
+        payload = {"a": [1, 2.5, True, None, {"b": "c"}],
+                   "n": 7}
+        frame = hybrid_kem_seal(pk, payload, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            payload)

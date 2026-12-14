@@ -99,9 +99,18 @@ def _strict_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _reject_json_constant(name: str) -> object:
+    # Cycle 69: NaN/Infinity are not JSON; Python's parser
+    # accepts them by default and no protocol field is a
+    # non-finite float, so fail closed instead of letting a
+    # NaN reach downstream type/range checks.
+    raise PirRpcProtocolError("message contains a non-JSON constant")
+
+
 def _parse_envelope_json(raw: bytes) -> object:
     try:
-        return json.loads(raw, object_pairs_hook=_strict_json_object)
+        return json.loads(raw, object_pairs_hook=_strict_json_object,
+                          parse_constant=_reject_json_constant)
     except PirRpcProtocolError:
         raise
     except RecursionError as exc:
@@ -319,6 +328,30 @@ def _hybrid_derive(shared_secrets, transcript, domain):
                     shared_secrets)
 
 
+def _canonical_hybrid_payload(payload: object) -> bytes:
+    """Canonical body bytes for a sealable hybrid payload.
+
+    Cycle 71: seal used to emit frames the opener rejects
+    (non-dict payload, NaN/Infinity) or silently alters
+    (int/bool keys become strings, tuples become lists), and
+    leaked a raw TypeError for bytes. Require a dict whose
+    canonical JSON parses back to exactly itself, so what
+    is sealed is what opens."""
+    if not isinstance(payload, dict):
+        raise PirRpcProtocolError(
+            "hybrid payload must be a dict")
+    try:
+        body = _canonical_json(payload)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise PirRpcProtocolError(
+            "hybrid payload is not JSON-serializable") from exc
+    if _parse_envelope_json(body) != payload:
+        raise PirRpcProtocolError(
+            "hybrid payload does not round-trip through "
+            "canonical JSON")
+    return body
+
+
 def hybrid_kem_seal(recipient_public_key: bytes,
                     payload: dict[str, object],
                     domain: bytes,
@@ -335,13 +368,45 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     Local sender policy, never negotiated on the wire; the
     opener accepts any 1024B multiple."""
     _validate_hybrid_pad_bytes(pad_bytes)
+    # Cycle 71: validate/serialize the payload and check
+    # the exact-pad fit before any exchange, key scan or
+    # encapsulation work.
+    body = _canonical_hybrid_payload(payload)
+    if pad_bytes > _HYBRID_PAD_BUCKET \
+            and len(body) + 4 > pad_bytes:
+        raise PirRpcProtocolError(
+            "payload exceeds exact hybrid pad size; "
+            "failing closed instead of emitting a larger "
+            "bucket-sized frame")
+    try:
+        _validate_hybrid_key(recipient_public_key,
+                             HYBRID_PUBLIC_KEY_BYTES,
+                             "hybrid_public_key")
+    except ValueError as exc:
+        raise PirRpcProtocolError(str(exc)) from exc
+    _, serialization, mlkem, X25519PrivateKey, \
+        X25519PublicKey, ChaCha20Poly1305, _ = _hybrid_crypto()
+    ephemeral = X25519PrivateKey.generate()
+    ephemeral_pk = ephemeral.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    # Cycle 70: exchange first, so a low-order recipient
+    # X25519 part rejects before paying the ML-KEM
+    # coefficient scan or encapsulation. The exchange is
+    # mandatory work on the honest path (and is the X25519
+    # check the cycle-65 seal scan deliberately skips as a
+    # probe); the scan still runs before encapsulation, so
+    # an invalid ML-KEM part never encapsulates either.
+    try:
+        ss_x25519 = ephemeral.exchange(X25519PublicKey.from_public_bytes(
+            recipient_public_key[1184:]))
+    except ValueError as exc:
+        raise PirRpcProtocolError(
+            "hybrid recipient X25519 key is invalid") from exc
     try:
         _validate_hybrid_public_key(recipient_public_key,
                                     probe_x25519=False)
     except ValueError as exc:
         raise PirRpcProtocolError(str(exc)) from exc
-    _, serialization, mlkem, X25519PrivateKey, \
-        X25519PublicKey, ChaCha20Poly1305, _ = _hybrid_crypto()
     try:
         mlkem_pk = mlkem.MLKEM768PublicKey.from_public_bytes(
             recipient_public_key[:1184])
@@ -349,25 +414,9 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     except ValueError as exc:
         raise PirRpcProtocolError(
             "hybrid recipient ML-KEM key is invalid") from exc
-    ephemeral = X25519PrivateKey.generate()
-    ephemeral_pk = ephemeral.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    try:
-        ss_x25519 = ephemeral.exchange(X25519PublicKey.from_public_bytes(
-            recipient_public_key[1184:]))
-    except ValueError as exc:
-        raise PirRpcProtocolError(
-            "hybrid recipient X25519 key is invalid") from exc
     transcript = _hybrid_transcript(
         recipient_public_key, kem_ct, ephemeral_pk)
     key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
-    body = _canonical_json(payload)
-    if pad_bytes > _HYBRID_PAD_BUCKET \
-            and len(body) + 4 > pad_bytes:
-        raise PirRpcProtocolError(
-            "payload exceeds exact hybrid pad size; "
-            "failing closed instead of emitting a larger "
-            "bucket-sized frame")
     padded_len = max(
         pad_bytes,
         -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
@@ -463,10 +512,15 @@ def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
     mlkem_sk, x_sk, recipient_pk = get_prepared()
     transcript = _hybrid_transcript(
         recipient_pk, kem_ct, ephemeral_pk)
+    # Cycle 70: exchange first, so a low-order ephemeral
+    # public key rejects before paying ML-KEM decapsulation
+    # pre-authentication (bounded by the cycle-63 rate gate
+    # either way; this just stops paying the KEM for frames
+    # that can never open).
     try:
-        ss_mlkem = mlkem_sk.decapsulate(kem_ct)
         ss_x25519 = x_sk.exchange(
             X25519PublicKey.from_public_bytes(ephemeral_pk))
+        ss_mlkem = mlkem_sk.decapsulate(kem_ct)
     except Exception as exc:
         raise PirRpcProtocolError(
             "hybrid envelope opening failed") from exc
@@ -483,9 +537,25 @@ def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
     if not 0 < body_len <= len(plaintext) - 4 or any(
             plaintext[4 + body_len:]):
         raise PirRpcProtocolError("invalid hybrid padding")
-    payload = _parse_envelope_json(plaintext[4:4 + body_len])
+    body = plaintext[4:4 + body_len]
+    payload = _parse_envelope_json(body)
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid hybrid payload")
+    # Cycle 69: the inner payload is canonical too, not just
+    # the outer envelope (cycle 68). Anyone can seal to a
+    # public key, so a non-canonical inner encoding
+    # (whitespace, key order, \u escapes, 1.0 for 1) is
+    # sender-chosen malleability / parser-differential
+    # surface; seal emits canonical JSON, honest frames are
+    # unchanged.
+    try:
+        canonical_body = _canonical_json(payload)
+    except RecursionError as exc:
+        raise PirRpcProtocolError(
+            "message JSON nesting is too deep") from exc
+    if body != canonical_body:
+        raise PirRpcProtocolError(
+            "hybrid payload is not canonical JSON")
     return payload
 
 
