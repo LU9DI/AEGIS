@@ -108,6 +108,15 @@ def _reject_json_constant(name: str) -> object:
 
 
 def _parse_envelope_json(raw: bytes) -> object:
+    # Cycle 76: the wire always delivers bytes (_read_frame);
+    # anything else is a caller/protocol error, not json.loads
+    # leniency -- str opened the unsigned TLS envelope,
+    # bytearray (mutable, caller-aliased) opened the hybrid
+    # one, and None/int/list/dict/memoryview leaked raw
+    # TypeError. One check here covers hybrid, HMAC and
+    # TLS-unsigned paths.
+    if not isinstance(raw, bytes):
+        raise PirRpcProtocolError("message must be bytes")
     try:
         return json.loads(raw, object_pairs_hook=_strict_json_object,
                           parse_constant=_reject_json_constant)
@@ -261,6 +270,51 @@ def _validate_hybrid_private_key(key, name="hybrid_private_key"):
             f"{name} must not be degenerate or patterned")
 
 
+# Cycle 77: byte-translation tables for the ML-KEM
+# coefficient scan below (1 = byte matches the predicate).
+_MLKEM_LO_NIBBLE_GE_E = bytes(
+    1 if (i & 0xF) >= 0xE else 0 for i in range(256))
+_MLKEM_LO_NIBBLE_EQ_D = bytes(
+    1 if (i & 0xF) == 0xD else 0 for i in range(256))
+_MLKEM_BYTE_NONZERO = bytes(
+    1 if i else 0 for i in range(256))
+_MLKEM_BYTE_GT_D0 = bytes(
+    1 if i > 0xD0 else 0 for i in range(256))
+_MLKEM_BYTE_EQ_D0 = bytes(
+    1 if i == 0xD0 else 0 for i in range(256))
+_MLKEM_HI_NIBBLE_NONZERO = bytes(
+    1 if (i >> 4) else 0 for i in range(256))
+
+
+def _mlkem_coefficients_in_range(mlkem_part: bytes) -> bool:
+    """All 768 packed 12-bit coefficients < q=3329.
+
+    Cycle 77: same predicate as the old per-pair Python
+    loop, evaluated at C speed. Even coefficient of a
+    3-byte group is b0 | ((b1 & 0xF) << 8), odd is
+    (b1 >> 4) | (b2 << 4); >= 3329 (0xD01) means the high
+    nibble/byte exceeds 0xD/0xD0, or equals it with a
+    non-zero low part. Strided slices split the groups;
+    translate+any catches the exceeds cases and int-AND of
+    the 0/1 translations catches the equals cases
+    index-wise."""
+    b0 = mlkem_part[0:1152:3]
+    b1 = mlkem_part[1:1152:3]
+    b2 = mlkem_part[2:1152:3]
+    if any(b1.translate(_MLKEM_LO_NIBBLE_GE_E)) \
+            or any(b2.translate(_MLKEM_BYTE_GT_D0)):
+        return False
+    if int.from_bytes(b1.translate(_MLKEM_LO_NIBBLE_EQ_D),
+                      "little") & int.from_bytes(
+            b0.translate(_MLKEM_BYTE_NONZERO), "little"):
+        return False
+    if int.from_bytes(b2.translate(_MLKEM_BYTE_EQ_D0),
+                      "little") & int.from_bytes(
+            b1.translate(_MLKEM_HI_NIBBLE_NONZERO), "little"):
+        return False
+    return True
+
+
 def _validate_hybrid_public_key(key, name="hybrid_public_key",
                                 probe_x25519=True):
     """Reject structurally invalid hybrid public keys early.
@@ -277,12 +331,9 @@ def _validate_hybrid_public_key(key, name="hybrid_public_key",
     mlkem_part = key[:1184]
     if not any(mlkem_part[:1152]):
         raise ValueError(f"{name} ML-KEM part is all zero")
-    for offset in range(0, 1152, 3):
-        pair = int.from_bytes(
-            mlkem_part[offset:offset + 3], "little")
-        if (pair & 0xFFF) >= 3329 or (pair >> 12) >= 3329:
-            raise ValueError(
-                f"{name} ML-KEM coefficient out of range")
+    if not _mlkem_coefficients_in_range(mlkem_part):
+        raise ValueError(
+            f"{name} ML-KEM coefficient out of range")
     if not probe_x25519:
         # Seal path: its own exchange below already rejects
         # low-order points; a probe would double that work.
@@ -359,10 +410,14 @@ def _validate_hybrid_domain(domain) -> None:
     encapsulation/decapsulation, and b"" sealed with no
     domain separation at all. Internal RPC domains are fixed
     non-empty bytes; anything else is a caller/protocol error
-    rejected before any KEM work."""
-    if not isinstance(domain, bytes) or not domain:
+    rejected before any KEM work. Cycle 75: cap the length
+    too (internal domains are 25/26B); an unbounded domain
+    was copied/hashed into the HKDF info and the AEAD AAD on
+    every seal/open."""
+    if not isinstance(domain, bytes) \
+            or not 1 <= len(domain) <= 256:
         raise PirRpcProtocolError(
-            "hybrid domain must be non-empty bytes")
+            "hybrid domain must be 1..256 bytes")
 
 
 def _hybrid_frame_len(padded_len: int) -> int:

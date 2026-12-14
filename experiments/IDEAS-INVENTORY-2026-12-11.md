@@ -2525,3 +2525,102 @@ Regressao: hybrid 19/19; pir_remote_fail_closed+pir_two_server
 exchange+decapsulacao+derive por geracao configurada (teto =
 rate gate ciclo 63); payload interno re-parseado so no sucesso.
 Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 75: domain hibrido com teto de 256B antes do KEM — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 73: domain gigante sem teto. Baseline medido
+neste clone: domain b"x"*1.000.000 sela e abre com
+derive_calls=1 cada lado (HKDF info e AAD transcript+domain
+copiam/hasham 1MB por operacao); domains internos tem
+25/26B. Desenho: _validate_hybrid_domain exige
+1<=len(domain)<=256, PirRpcProtocolError, na entrada do
+seal e do open (any inclusive). Fio e domains internos
+inalterados. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: domains de 257B e 1.000.000B
+rejeitados c/ PirRpcProtocolError e derive_calls=0 no seal
+E no open; fronteira 256B sela/abre identico; roundtrip
+request/response inalterado; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 75 (2026-12-14, local): APROVADO — domain
+limitado a 1..256B na entrada do seal e do open. Medido:
+257B e 1.000.000B rejeitados c/ PirRpcProtocolError e
+derive_calls=0 no seal e no open (baseline 1.000.000B
+selava/abria c/ derive_calls=1); fronteira 256B
+sela/abre identico; roundtrip request inalterado.
+Regressao: hybrid 20/20; pir_remote_fail_closed+
+pir_two_server 23/23. Residuais: subclass de bytes aceita
+(se <=256B); teto e politica local, nao negociado no fio.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 76: envelope JSON exige raw bytes estrito — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _parse_envelope_json aceita o
+que json.loads aceita e vaza o resto — raw None/int/list/
+dict/memoryview no hybrid open e no _verify_envelope:
+TypeError cru; raw str no _verify_transport_envelope
+(unsigned/TLS) ABRE ({}); raw bytearray no hybrid open
+ABRE (bytearray==bytes na checagem canonica), objeto
+mutavel aliasado pelo chamador. No fio _read_frame sempre
+entrega bytes; todos os callers internos passam bytes.
+Desenho: _parse_envelope_json exige isinstance(raw, bytes)
+antes do parse, PirRpcProtocolError — um ponto so cobre
+hybrid, HMAC e TLS-unsigned. Fio inalterado. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: 7 raws nao-bytes (None, 123,
+[], {}, str do frame, bytearray do frame, memoryview do
+frame) rejeitados c/ PirRpcProtocolError no
+hybrid open c/ derive_calls=0; str/bytearray/None
+rejeitados tambem em _verify_envelope e
+_verify_transport_envelope; frame honesto bytes abre
+identico nos tres caminhos; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 76 (2026-12-14, local): APROVADO —
+_parse_envelope_json exige bytes antes do parse. Medido:
+7/7 raws nao-bytes (None/123/[]/{}/str/bytearray/
+memoryview) rejeitados c/ PirRpcProtocolError no hybrid
+open c/ derive_calls=0 (baseline: TypeError cru em 5,
+bytearray abria); None/str/bytearray rejeitados tambem em
+_verify_envelope e _verify_transport_envelope (baseline:
+str abria o unsigned); frame honesto bytes identico nos
+tres caminhos. Regressao: hybrid+raw 21/21; pir_rpc_tls+
+pir_remote_fail_closed+pir_two_server 34/34. Residuais:
+subclass de bytes aceita; payload interno ja era bytes do
+AEAD. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.
+
+## Ciclo 77: scan de coeficientes ML-KEM sem loop Python por coeficiente — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _validate_hybrid_public_key
+(probe_x25519=False, caminho do seal e do reply_pk pos-open
+pre-nonce) mediana 0,097ms/200 runs, dominada pelo loop
+Python de 384 pares conferindo 768 coeficientes <3329;
+com probe X25519 0,200ms. Desenho: mesmo predicado exato
+(coeficiente par = b0|((b1&0xF)<<8), impar =
+(b1>>4)|(b2<<4); >=3329=0xD01 equivale a nibble alto
+>=0xE, ou ==0xD com parte baixa >=1) avaliado com
+translate/any/int-AND sobre as fatias b0/b1/b2 com stride
+3 (C-speed), sem mudar aceitacao/rejeicao nem o fio.
+Prototipo fora do repo: 0 divergencias em 3000 casos
+(aleatorios + fronteira 3328/3329/4095), loop 0,0985ms ->
+0,0104ms mediana. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: equivalencia com o oraculo
+(loop antigo) em teste deterministico (fronteira
+0/3328/3329/4095 nas posicoes par/impar primeira/ultima +
+200 partes pseudo-aleatorias semeadas); chave honesta
+valida e seal/open inalterados; mediana
+_validate_hybrid_public_key(probe_x25519=False)
+<=0,04ms em probe de 200 runs (baseline 0,097ms);
+regressao hybrid verde. Abaixo=reprovado (reverter).
+Resultado ciclo 77 (2026-12-14, local): APROVADO — scan de
+coeficientes ML-KEM via fatias stride-3 + translate/any/
+int-AND, mesmo predicado do loop antigo. Medido:
+equivalencia exata com o oraculo (loop antigo) em
+fronteira 0/3328/3329/4095 nas posicoes 0/1/766/767 e
+200 partes pseudo-aleatorias semeadas (seed 77), via
+_mlkem_coefficients_in_range e _validate_hybrid_public_key;
+chave honesta valida, seal/open inalterados; mediana
+validate(probe_x25519=False) 0,0177-0,0189ms em 3 probes
+de 200 runs (baseline 0,097ms, limiar <=0,04ms).
+Regressao: hybrid+scan 22/22; pir_remote_fail_closed+
+pir_two_server 23/23. Residuais: probe X25519 do reply_pk
+segue ~0,1ms (generate+exchange) antes do nonce, por
+desenho do ciclo 65; tabelas de traducao sao constantes
+de modulo. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.

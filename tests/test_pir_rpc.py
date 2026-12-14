@@ -3525,3 +3525,144 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             pir_rpc._hybrid_kem_open_any(
                 (prepared[0], prepared[0]), frame[4:],
                 _REQUEST_DOMAIN)
+
+    def test_hybrid_domain_size_cap_before_kem_work(self):
+        # Cycle 75: domain over 256B rejects before derive on
+        # both sides; the 256B boundary still round-trips.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for domain in (b"x" * 257, b"x" * 1_000_000):
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_seal(pk, {"a": 1}, domain)
+                self.assertEqual(calls, 0)
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(sk, frame[4:], domain)
+                self.assertEqual(calls, 0)
+        boundary = b"x" * 256
+        sealed = hybrid_kem_seal(pk, {"a": 1}, boundary)
+        self.assertEqual(
+            hybrid_kem_open(sk, sealed[4:], boundary),
+            {"a": 1})
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+
+    def test_envelope_raw_must_be_bytes_strict(self):
+        # Cycle 76: non-bytes raw rejects with protocol error
+        # on hybrid, HMAC and TLS-unsigned paths (was: raw
+        # TypeError, or str/bytearray opening); honest bytes
+        # unchanged on all three.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        bad_raws = (None, 123, [], {}, frame[4:].decode(),
+                    bytearray(frame[4:]),
+                    memoryview(frame[4:]))
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for raw in bad_raws:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(sk, raw, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+        key = secrets.token_bytes(32)
+        signed = _signed_envelope({"a": 1}, key,
+                                  _REQUEST_DOMAIN)
+        unsigned = pir_rpc._pack_transport_envelope(
+            {"a": 1}, None, _REQUEST_DOMAIN)
+        for raw in (None, signed[4:].decode(),
+                    bytearray(signed[4:])):
+            with self.assertRaises(PirRpcProtocolError):
+                _verify_envelope(raw, key, _REQUEST_DOMAIN)
+        for raw in (None, unsigned[4:].decode(),
+                    bytearray(unsigned[4:])):
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._verify_transport_envelope(
+                    raw, None, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+        self.assertEqual(
+            _verify_envelope(signed[4:], key, _REQUEST_DOMAIN),
+            {"a": 1})
+        self.assertEqual(
+            pir_rpc._verify_transport_envelope(
+                unsigned[4:], None, _REQUEST_DOMAIN),
+            {"a": 1})
+
+    def test_mlkem_coefficient_scan_equivalent_and_fast_path(self):
+        # Cycle 77: stride/translate scan must accept/reject
+        # exactly what the old per-pair loop did (oracle
+        # below), at the boundary and on seeded random parts.
+        import random
+        pk, sk = generate_hybrid_kem_keypair()
+
+        def oracle(part):
+            for offset in range(0, 1152, 3):
+                pair = int.from_bytes(
+                    part[offset:offset + 3], "little")
+                if (pair & 0xFFF) >= 3329 \
+                        or (pair >> 12) >= 3329:
+                    return False
+            return True
+
+        def with_coefficient(part, index, value):
+            data = bytearray(part)
+            offset = (index // 2) * 3
+            pair = int.from_bytes(
+                data[offset:offset + 3], "little")
+            if index % 2 == 0:
+                pair = (pair & ~0xFFF) | value
+            else:
+                pair = (pair & 0xFFF) | (value << 12)
+            data[offset:offset + 3] = pair.to_bytes(
+                3, "little")
+            return bytes(data)
+
+        base = pk[:1184]
+        for index in (0, 1, 766, 767):
+            for value in (0, 3328, 3329, 4095):
+                part = with_coefficient(base, index, value)
+                self.assertEqual(
+                    pir_rpc._mlkem_coefficients_in_range(part),
+                    oracle(part), (index, value))
+                key = part + pk[1184:]
+                if value >= 3329:
+                    with self.assertRaises(ValueError):
+                        pir_rpc._validate_hybrid_public_key(
+                            key, probe_x25519=False)
+                else:
+                    pir_rpc._validate_hybrid_public_key(
+                        key, probe_x25519=False)
+        rng = random.Random(77)
+        for _ in range(200):
+            part = rng.randbytes(1184)
+            self.assertEqual(
+                pir_rpc._mlkem_coefficients_in_range(part),
+                oracle(part))
+        pir_rpc._validate_hybrid_public_key(pk)
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
