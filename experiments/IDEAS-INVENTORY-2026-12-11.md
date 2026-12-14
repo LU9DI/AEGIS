@@ -7284,3 +7284,74 @@ ausente, fora do diff; 1 flake probabilistico
 cycle112 numa rodada, verde no rerun e na suite).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 868-887: limiares pre-fixados (2026-12-14, antes de implementar)
+868 superficie: unpin de space aberto sem pin
+recusado; spaces/tabs/active intactos.
+869 offline: fetch de ref ausente recusado;
+refs existentes intactos.
+870 namespace: curto + fisica/physics
+(metafisica, physicsmeta) recusado; lojaphysics ok.
+871 overlay: miocardite/myocarditis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+872 PQ (sem claim PQ): coeficientes t multiplos de 157
+recusados puro/hibrido; legitimo valida.
+873 superficie: partition de space fechado
+recusado; spaces/tabs/active intactos.
+874 offline: draft ausente devolve None;
+draft existente intacto.
+875 namespace: curto + biologia/biology
+(metabiologia, biologymeta) recusado; lojabiology ok.
+876 overlay: pleurite/pleuritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+877 PQ (sem claim PQ): rho todos multiplos de 101
+nao-constante recusado puro/hibrido; legitimo valida.
+878 superficie: focus de space fechado recusado;
+spaces/tabs/active intactos.
+879 offline: put overwrite mantem ordem das refs;
+fetch devolve item novo exato.
+880 namespace: curto + ecologia/ecology
+(metaecologia, ecologymeta) recusado; lojaecology ok.
+881 overlay: vasculite/vasculitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+882 PQ (sem claim PQ): coeficientes t periodo 35
+exato recusados puro/hibrido; legitimo valida.
+883 superficie: close de space desconhecido
+recusado; spaces/tabs/active intactos.
+884 offline: busca por token do corpo devolve
+so o item correspondente.
+885 namespace: curto + sociologia/sociology
+(metasociologia, sociologymeta) recusado;
+lojasociology ok.
+886 overlay: mielite/myelitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+887 PQ (sem claim PQ): rho todos multiplos de 103
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 868-887 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 868 unpin sem pin recusado,
+estado intacto. 869 fetch ausente recusado.
+870 metafisica/physicsmeta recusados; lojaphysics ok.
+871 miocardite/myocarditis recusados. 872 t multiplo
+de 157 recusado puro/hibrido. 873 partition fechado
+recusado, estado intacto. 874 draft ausente None.
+875 metabiologia/biologymeta recusados; lojabiology
+ok. 876 pleurite/pleuritis recusados. 877 rho
+multiplo de 101 recusado puro/hibrido. 878 focus
+fechado recusado, estado intacto. 879 overwrite
+mantem ordem, fetch exato. 880 metaecologia/
+ecologymeta recusados; lojaecology ok. 881
+vasculite/vasculitis recusados. 882 t periodo 35
+exato recusado puro/hibrido. 883 close desconhecido
+recusado, estado intacto. 884 busca por corpo so o
+correspondente. 885 metasociologia/sociologymeta
+recusados; lojasociology ok. 886 mielite/myelitis
+recusados. 887 rho multiplo de 103 recusado
+puro/hibrido.
+Testes: 868-887 20/20; test_simulator 793/794 local
+(1 erro pre-existente de ambiente: cryptography
+ausente, fora do diff).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
