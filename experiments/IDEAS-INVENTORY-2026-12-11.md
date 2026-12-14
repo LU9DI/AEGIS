@@ -4176,3 +4176,47 @@ origem user. 43/29 mantidos nos tres ciclos.
 Residual: stubs memoria, sem rede/par real, corpus/
 indice real e canais fisicos fora. Sem claim
 privacidade/ZK. So local, sem push.
+
+## Ciclos 120-124: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+120 namespace: register_alias 1-clique so se available
+conclusivo (mine+verify+domain confere); taken/
+conflict/invalid/unverifiable recusam 4/4 sem claim;
+resolve deterministico nas 2 ordens de merge.
+121 Aurix interface: EmbeddedAurix.search valida
+resultados do engine (tipo/ref local/links); engine
+hostil (ref externa, item invalido, fetch divergente)
+rejeitado 3/3, 0 ref externa chega a superficie;
+stub legitimo passa.
+122 offline-first: overwrite remove token stale do
+indice (0 hits velhos); cache com teto evicta mais
+antigo mantendo busca/fetch consistentes; export/
+import roundtrip exato; 1 byte corrompido recusado.
+123 overlay: confirmacao do usuario vinculada a
+payload+destino+expiracao, uso unico: executa 1x;
+replay/payload alterado/destino trocado/expirado/
+origem page recusados 5/5; credencial recusada ja
+na confirmacao. Grant valido continua exigido.
+124 PQ-agility (sem claim PQ): KeyRecord com alg
+x25519/ml-kem-768/hybrid tamanhos exatos 32/1184/
+1216; dominio vincula alg (mesmos bytes, alg != =>
+dominio !=); alg desconhecido/tamanho errado
+recusados 100%; claim de alias com chave hybrid-size
+verifica. 43/29 mantidos. Sem claim privacidade/ZK.
+Abaixo de qualquer limiar = reprovado naquele ciclo.
+
+Resultado ciclos 120-124 (2026-12-14, local): TODOS
+APROVADOS — 120 register so available, 4/4 recusas,
+resolve deterministico 2 ordens; 121 engine hostil
+3/3 rejeitado, stub passa; 122 token stale 0 hits,
+teto 2 evicta mantendo consistencia, snapshot
+roundtrip exato, 1 byte corrompido recusado; 123
+confirmacao uso unico executa 1x, replay/payload/
+destino/expirado/page 5/5 recusados, credencial na
+emissao recusada; 124 3 algs dominios distintos,
+4 registros invalidos recusados, claim hybrid-size
+verifica (agility, sem claim PQ). Testes: 13/13 nas
+classes namespace/superficie/Aurix/offline/overlay/
+120-124; suite test_simulator 30/31, 1 erro de
+ambiente pre-existente (cryptography ausente no
+python3 do sistema, import em onion_relay). 43/29.
+Sem claim privacidade/ZK. So local, sem push.

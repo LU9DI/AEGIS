@@ -743,3 +743,130 @@ class FollowUserNotSiteTests(unittest.TestCase):
             overlay_paste_instruction(
                 s2, ax2.space_id, Instruction("texto", "user"),
                 now=now)
+
+
+class Cycles120To124Tests(unittest.TestCase):
+    def test_120_register_and_resolve(self) -> None:
+        from anonlab.model import (mine_alias_claim, register_alias,
+                                   resolve_alias, verify_alias_claim)
+        pk, pk2 = bytes([1]) * 32, bytes([2]) * 32
+        free = lambda a: False
+        claim = register_alias("minhaloja", pk, [], free)
+        self.assertTrue(verify_alias_claim(claim))
+        self.assertEqual(claim.domain,
+                         resolve_alias("minhaloja", [claim]).domain)
+        rival = mine_alias_claim("minhaloja", pk2)
+        w1 = resolve_alias("minhaloja", [claim, rival])
+        w2 = resolve_alias("minhaloja", [rival, claim])
+        self.assertEqual(w1.public_key, w2.public_key)
+        cases = [("minhaloja", [claim], free),          # taken
+                 ("minhaloja", [claim, rival], free),   # conflict
+                 ("google", [], free),                  # invalid
+                 ("outraloja", [], lambda a: None)]     # unverifiable
+        for alias, claims, lookup in cases:
+            with self.assertRaises(PermissionError):
+                register_alias(alias, pk, claims, lookup)
+
+    def test_121_hostile_engine_rejected(self) -> None:
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   SingleSurface)
+        good = ContentItem("aurix:ok", "Ok", "corpo", ())
+        class Engine:
+            def __init__(self, results, fetched):
+                self._r, self._f = results, fetched
+            def search(self, q): return self._r
+            def fetch(self, ref): return self._f
+        ext = ContentItem("https://evil.example", "E", "x", ())
+        hostiles = [Engine((ext,), good), Engine(("nope",), good),
+                    Engine((good,), ext)]
+        for engine in hostiles:
+            ax = EmbeddedAurix(SingleSurface(), engine)
+            with self.assertRaises(ValueError):
+                if engine is hostiles[2]:
+                    ax.open("aurix:ok")
+                else:
+                    ax.search("corpo")
+        ax = EmbeddedAurix(SingleSurface(), Engine((good,), good))
+        self.assertEqual(ax.search("corpo"), (good,))
+        self.assertEqual(ax.open("aurix:ok"), good)
+
+    def test_122_offline_index_cap_snapshot(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(max_items=2)
+        e.put(ContentItem("aurix:a", "A", "tokenvelho", ()))
+        e.put(ContentItem("aurix:a", "A", "tokennovo", ()))
+        self.assertEqual(e.search("tokenvelho"), ())
+        self.assertEqual(len(e.search("tokennovo")), 1)
+        e.put(ContentItem("aurix:b", "B", "beta", ()))
+        e.put(ContentItem("aurix:c", "C", "gama", ()))
+        self.assertEqual(e.refs(), ("aurix:b", "aurix:c"))
+        self.assertEqual(e.search("tokennovo"), ())
+        snap = e.export_cache()
+        back = OfflineFirstEngine.import_cache(snap)
+        self.assertEqual(back.refs(), e.refs())
+        self.assertEqual(back.fetch("aurix:c").body, "gama")
+        bad = snap[:-1] + bytes([snap[-1] ^ 1])
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine.import_cache(bad)
+
+    def test_123_overlay_confirmation_single_use(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        def fresh():
+            s = SingleSurface()
+            a = s.open_space("loja.aegis")
+            b = s.open_space("ia.aegis")
+            s.grant("loja.aegis", "loja.aegis", "paste-text", 2_000)
+            s.grant("ia.aegis", "ia.aegis", "paste-text", 2_000)
+            return s, a, b
+        s, a, b = fresh()
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto meu", "user"), now=1_000, ttl=60)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto meu", now=1_010), "texto meu")
+        with self.assertRaises(PermissionError):  # replay
+            s.execute_overlay_confirmation(
+                a, conf, "texto meu", now=1_011)
+        for mutate in ("payload", "destino", "expirado"):
+            s, a, b = fresh()
+            conf = s.issue_overlay_confirmation(
+                a, Instruction("texto meu", "user"),
+                now=1_000, ttl=60)
+            args = {"payload": (a, conf, "outro", 1_010),
+                    "destino": (b, conf, "texto meu", 1_010),
+                    "expirado": (a, conf, "texto meu", 1_060)}[mutate]
+            with self.assertRaises(PermissionError):
+                s.execute_overlay_confirmation(
+                    args[0], args[1], args[2], now=args[3])
+        s, a, b = fresh()
+        with self.assertRaises(PermissionError):  # page origin
+            s.issue_overlay_confirmation(
+                a, Instruction("cole", "page"), now=1_000, ttl=60)
+        with self.assertRaises(PermissionError):  # credential
+            s.issue_overlay_confirmation(
+                a, Instruction("password: hunter2", "user"),
+                now=1_000, ttl=60)
+
+    def test_124_pq_agility_binding(self) -> None:
+        from anonlab.model import (KeyRecord, key_record_domain,
+                                   mine_alias_claim,
+                                   validate_key_record,
+                                   verify_alias_claim,
+                                   verify_key_record_domain)
+        records = [KeyRecord("x25519", bytes([7]) * 32),
+                   KeyRecord("ml-kem-768", bytes([7]) * 1184),
+                   KeyRecord("ml-kem-768+x25519", bytes([7]) * 1216)]
+        domains = [key_record_domain(r) for r in records]
+        self.assertEqual(len(set(domains)), 3)
+        for r, d in zip(records, domains):
+            self.assertTrue(verify_key_record_domain(d, r))
+        # Same bytes, different algorithm tag: refused by size, and
+        # a hybrid-size key cannot pass as ml-kem-768.
+        for bad in (KeyRecord("rsa", bytes(32)),
+                    KeyRecord("x25519", bytes(31)),
+                    KeyRecord("ml-kem-768", bytes(1216)),
+                    KeyRecord("ml-kem-768+x25519", bytes(1184))):
+            with self.assertRaises(ValueError):
+                validate_key_record(bad)
+            self.assertFalse(verify_key_record_domain(domains[0], bad))
+        claim = mine_alias_claim("lojahibrida", bytes([9]) * 1216)
+        self.assertTrue(verify_alias_claim(claim))

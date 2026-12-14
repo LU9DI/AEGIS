@@ -432,6 +432,8 @@ class TabWorkspace:
         self._next_id = 1
         self.active_tab: int | None = None
         self._grants: list[TabGrant] = []
+        self._confirmations: dict[str, OverlayConfirmation] = {}
+        self._confirm_counter = 0
 
     def open_tab(self, origin: str) -> int:
         if not isinstance(origin, str) or not origin:
@@ -507,6 +509,50 @@ class TabWorkspace:
                             self._tabs[target_tab],
                             "paste-text", now)
         return self._check_payload(text)
+
+    def issue_overlay_confirmation(self, tab_id: int, instruction,
+                                   *, now: int,
+                                   ttl: int) -> "OverlayConfirmation":
+        """User confirms exact payload+destination; single-use."""
+        if getattr(instruction, "origin", None) != "user":
+            raise PermissionError(
+                "only user-originated instructions are authority")
+        if tab_id not in self._tabs:
+            raise PermissionError("overlay tab is closed")
+        if not isinstance(now, int) or isinstance(now, bool) \
+                or not isinstance(ttl, int) or isinstance(ttl, bool) \
+                or ttl < 1:
+            raise ValueError("now/ttl must be integers, ttl >= 1")
+        text = self._check_payload(instruction.text)
+        self._confirm_counter += 1
+        payload_hash = _hashlib.sha256(
+            text.encode("utf-8")).hexdigest()
+        token = _hashlib.sha256(
+            f"{self._confirm_counter}:{tab_id}:{payload_hash}:"
+            f"{now + ttl}".encode()).hexdigest()
+        conf = OverlayConfirmation(
+            token, tab_id, self._tabs[tab_id], payload_hash,
+            now + ttl)
+        self._confirmations[token] = conf
+        return conf
+
+    def execute_overlay_confirmation(self, tab_id: int,
+                                     confirmation, text: str, *,
+                                     now: int) -> str:
+        conf = self._confirmations.pop(
+            getattr(confirmation, "token", None), None)
+        if conf is None or conf is not confirmation:
+            raise PermissionError("unknown or already-used confirmation")
+        if conf.space_id != tab_id or tab_id not in self._tabs \
+                or self._tabs[tab_id] != conf.origin:
+            raise PermissionError("confirmation destination mismatch")
+        if not isinstance(now, int) or isinstance(now, bool) \
+                or now >= conf.expires_at:
+            raise PermissionError("confirmation expired")
+        if not isinstance(text, str) or _hashlib.sha256(
+                text.encode("utf-8")).hexdigest() != conf.payload_hash:
+            raise PermissionError("confirmation payload mismatch")
+        return self.overlay_paste(tab_id, text, now=now)
 
     def overlay_paste(self, tab_id: int, text: str, *,
                       now: int) -> str:
@@ -626,6 +672,21 @@ class SingleSurface:
             raise PermissionError("overlay space is closed")
         return self._ws.overlay_paste(space_id, text, now=now)
 
+    def issue_overlay_confirmation(self, space_id: int, instruction,
+                                   *, now: int, ttl: int):
+        if space_id not in self._spaces:
+            raise PermissionError("overlay space is closed")
+        return self._ws.issue_overlay_confirmation(
+            space_id, instruction, now=now, ttl=ttl)
+
+    def execute_overlay_confirmation(self, space_id: int,
+                                     confirmation, text: str, *,
+                                     now: int) -> str:
+        if space_id not in self._spaces:
+            raise PermissionError("overlay space is closed")
+        return self._ws.execute_overlay_confirmation(
+            space_id, confirmation, text, now=now)
+
     # Optional tabs: user-requested view/pin only. Pinning or
     # unpinning never alters grants, partitions, or focus.
     def tabs(self) -> tuple[int, ...]:
@@ -741,13 +802,23 @@ class EmbeddedAurix:
 
     def search(self, query: str) -> tuple[ContentItem, ...]:
         self._require_open()
-        return self._engine.search(query)
+        results = self._engine.search(query)
+        if not isinstance(results, (tuple, list)):
+            raise ValueError("engine search must return items")
+        seen = set()
+        for item in results:
+            _validate_content_item(item)
+            if item.ref in seen:
+                raise ValueError("engine returned duplicate refs")
+            seen.add(item.ref)
+        return tuple(results)
 
     def open(self, ref: str) -> ContentItem:
         self._require_open()
         _check_local_ref(ref)  # external refs never reach engine
         item = self._engine.fetch(ref)
-        if not isinstance(item, ContentItem) or item.ref != ref:
+        _validate_content_item(item)
+        if item.ref != ref:
             raise ValueError("engine returned mismatched content")
         self._history.append(item)
         return item
@@ -823,7 +894,12 @@ MAX_OFFLINE_QUEUE = 1_000
 class OfflineFirstEngine:
     """ContentEngine over an indexed local cache; zero network."""
 
-    def __init__(self, items=(), codec: CacheCodec | None = None):
+    def __init__(self, items=(), codec: CacheCodec | None = None,
+                 max_items: int = 10_000):
+        if not isinstance(max_items, int) or isinstance(
+                max_items, bool) or max_items < 1:
+            raise ValueError("max_items must be a positive integer")
+        self._max_items = max_items
         self._cache: dict[str, ContentItem] = {}
         self._index: dict[str, set[str]] = {}
         self._queue: list[tuple[str, str]] = []
@@ -834,14 +910,29 @@ class OfflineFirstEngine:
         for item in items:
             self.put(item)
 
+    @staticmethod
+    def _tokens(item: ContentItem) -> set[str]:
+        return set(re.findall(r"[a-z0-9]+",
+                              (item.title + " " + item.body).lower()))
+
+    def _unindex(self, item: ContentItem) -> None:
+        for token in self._tokens(item):
+            refs = self._index.get(token, set())
+            refs.discard(item.ref)
+            if not refs:
+                self._index.pop(token, None)
+
     def put(self, item: ContentItem) -> None:
-        _check_local_ref(item.ref)
-        for link in item.links:
-            _check_local_ref(link)
+        _validate_content_item(item)
+        old = self._cache.pop(item.ref, None)
+        if old is not None:
+            self._unindex(old)  # no stale tokens after overwrite
         self._cache[item.ref] = item
-        for token in re.findall(r"[a-z0-9]+",
-                                (item.title + " " + item.body).lower()):
+        for token in self._tokens(item):
             self._index.setdefault(token, set()).add(item.ref)
+        while len(self._cache) > self._max_items:
+            oldest = next(iter(self._cache))
+            self._unindex(self._cache.pop(oldest))
 
     def refs(self) -> tuple[str, ...]:
         return tuple(self._cache)
@@ -954,6 +1045,35 @@ class OfflineFirstEngine:
         raw = self.cache_bytes()
         return len(self._codec.encode(raw)) / len(raw) if raw else 1.0
 
+    def export_cache(self) -> bytes:
+        """Checksummed snapshot for device persistence/transfer."""
+        import json as _json
+        payload = _json.dumps(
+            [[i.ref, i.title, i.body, list(i.links)]
+             for i in self._cache.values()],
+            ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        digest = _hashlib.sha256(payload).hexdigest()
+        return digest.encode("ascii") + b"\n" + self._codec.encode(payload)
+
+    @classmethod
+    def import_cache(cls, data: bytes, codec=None,
+                     max_items: int = 10_000) -> "OfflineFirstEngine":
+        import json as _json
+        engine = cls(codec=codec, max_items=max_items)
+        try:
+            digest, blob = data.split(b"\n", 1)
+            payload = engine._codec.decode(blob)
+            if _hashlib.sha256(payload).hexdigest().encode() != digest:
+                raise ValueError("cache snapshot checksum mismatch")
+            rows = _json.loads(payload.decode("utf-8"))
+            items = [ContentItem(r[0], r[1], r[2], tuple(r[3]))
+                     for r in rows]
+        except Exception as exc:
+            raise ValueError(f"invalid cache snapshot: {exc}") from None
+        for item in items:
+            engine.put(item)  # validates refs/types, fail-closed
+        return engine
+
 
 # --- Follow the user, not the site (cycle 119) --------------------------
 # Page-embedded instructions are untrusted content, never orders.
@@ -992,3 +1112,91 @@ def overlay_paste_instruction(surface: SingleSurface, space_id: int,
             "only user-originated instructions are authority; "
             "page instructions are untrusted content")
     return surface.overlay_paste(space_id, instruction.text, now=now)
+
+
+# --- Cycles 120-124 -------------------------------------------------------
+def _validate_content_item(item: object) -> ContentItem:
+    """Fail closed on anything an engine returns (cycle 121)."""
+    if not isinstance(item, ContentItem):
+        raise ValueError("engine returned a non-content item")
+    _check_local_ref(item.ref)
+    if not isinstance(item.title, str) \
+            or not isinstance(item.body, str) \
+            or not isinstance(item.links, tuple):
+        raise ValueError("content item fields have wrong types")
+    for link in item.links:
+        _check_local_ref(link)
+    return item
+
+
+def register_alias(alias: object, public_key: bytes, claims,
+                   existing_lookup) -> AliasClaim:
+    """One-click register (cycle 120): mine only when conclusively
+    available; every other state refuses before any PoW work."""
+    status = check_alias_availability(alias, claims, existing_lookup)
+    if status != "available":
+        raise PermissionError(f"alias not registrable: {status}")
+    return mine_alias_claim(alias, public_key)  # type: ignore[arg-type]
+
+
+def resolve_alias(alias: object, claims) -> AliasClaim | None:
+    """Deterministic winner for an alias in a claim view, or None."""
+    try:
+        canonical = normalize_alias(alias)
+    except ValueError:
+        return None
+    winners, _ = merge_alias_claims(claims)
+    return winners.get(canonical)
+
+
+@dataclass(frozen=True, slots=True)
+class OverlayConfirmation:
+    """Single-use, destination/payload/expiry-bound (cycle 123)."""
+    token: str
+    space_id: int
+    origin: str
+    payload_hash: str
+    expires_at: int
+
+
+# Cycle 124: PQ agility without any PQ security claim. Algorithm is
+# bound into the domain so the same bytes under another algorithm
+# are a different name (no cross-algorithm confusion).
+KEY_ALGORITHM_SIZES = {
+    "x25519": 32,
+    "ml-kem-768": 1184,
+    "ml-kem-768+x25519": 1184 + 32,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class KeyRecord:
+    algorithm: str
+    public_key: bytes
+
+
+def validate_key_record(record: object) -> KeyRecord:
+    if not isinstance(record, KeyRecord) \
+            or record.algorithm not in KEY_ALGORITHM_SIZES \
+            or not isinstance(record.public_key, bytes) \
+            or len(record.public_key) != \
+            KEY_ALGORITHM_SIZES[record.algorithm]:
+        raise ValueError("invalid key record (algorithm/size)")
+    return record
+
+
+def key_record_domain(record: KeyRecord) -> str:
+    validate_key_record(record)
+    digest = _hashlib.shake_256(
+        b"AEGIS/key-record-domain/v1\x00"
+        + record.algorithm.encode("ascii") + b"\x00"
+        + record.public_key).digest(20)
+    label = _base64.b32encode(digest).decode("ascii").lower()
+    return label + AEGIS_DOMAIN_SUFFIX
+
+
+def verify_key_record_domain(domain: object, record: object) -> bool:
+    try:
+        return domain == key_record_domain(record)  # type: ignore[arg-type]
+    except ValueError:
+        return False
