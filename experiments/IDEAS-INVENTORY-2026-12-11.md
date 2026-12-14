@@ -4336,3 +4336,44 @@ test_simulator 43/44, 1 erro ambiente pre-existente
 (cryptography ausente). 43/29. AGPL provavel nao
 aplicada. Sem claim privacidade/ZK/PQ. So local,
 sem push/merge/deploy.
+
+## Ciclos 138-142: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+138 superficie: origem reservada aurix.embedded nao
+abre como space/tab comum (impostor nao herda grants
+do Aurix embutido); EmbeddedAurix abre/reabre e
+grant/transfer legitimos seguem.
+139 offline: sync_from_peer com itens faltantes >
+max_items recusa atomico (aplica 0, cache intacto,
+sem eviccao silenciosa); item do peer com ref
+divergente recusa atomico; peer que cabe aplica.
+140 namespace: marca/reservado como segmento com
+hifen (google-login, meu-admin) recusado em
+normalize/status/register e claim nao verifica;
+alias hifenado legitimo inalterado.
+141 overlay: formatos de token recusados em paste
+e confirmacao (ghp_/github_pat_/sk-/xoxb-/
+access_token=/client_secret:/Authorization Basic);
+texto legitimo sobre token sem valor passa.
+142 PQ (sem claim PQ): tabelas algoritmo/tamanho/
+forca imutaveis (mutacao externa nao enfraquece
+validacao/minimum); hybrid legitimo ok.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Resultado ciclos 138-142 (2026-12-14, local): TODOS
+APROVADOS — 138 aurix.embedded recusada como
+space/tab comum 3/3 (incl. caixa/espaco), Embedded
+abre/reabre e transfere com grant; 139 peer 3>max2
+aplica 0 cache intacto, ref divergente aplica 0,
+peer no limite aplica 2; 140 marca/reservado como
+segmento hifen recusado 4/4 normalize/status/
+register/claim, minha-loja ok; 141 ghp/github_pat/
+sk-proj/xoxb/access_token/client_secret/Basic
+recusados 7/7 paste+confirmacao, texto legitimo
+passa; 142 tabelas imutaveis (mutacao TypeError),
+tamanho/forca intactos, hybrid legitimo ok.
+Testes: ciclos 120-142 23/23; test_simulator 48/49,
+1 erro ambiente pre-existente (cryptography
+ausente). 43/29. AGPL provavel nao aplicada. Sem
+claim privacidade/ZK/PQ. So local, sem push/merge/
+deploy.

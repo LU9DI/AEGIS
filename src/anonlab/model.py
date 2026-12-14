@@ -282,8 +282,13 @@ def normalize_alias(alias: object) -> str:
     folded = "".join(
         ch for ch in _unicodedata.normalize("NFKD", alias)
         if not _unicodedata.combining(ch)).lower()
+    # Cycle 140: brand/reserved as a hyphen segment is the
+    # same impersonation (google-login), not a distinct name.
     if not _ALIAS_RE.match(folded) or folded in _RESERVED_ALIASES \
-            or folded in _OBVIOUS_BRAND_ALIASES:
+            or folded in _OBVIOUS_BRAND_ALIASES or any(
+                seg in _RESERVED_ALIASES
+                or seg in _OBVIOUS_BRAND_ALIASES
+                for seg in folded.split("-")):
         raise ValueError(f"invalid or reserved alias: {alias!r}")
     return folded
 
@@ -434,7 +439,15 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"api[ _-]?key)\s*[:=]\s*\S+"
     r"|\bAKIA[0-9A-Z]{16}\b"
     r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\."
-    r"[A-Za-z0-9_-]{8,})")  # cycle 136
+    r"[A-Za-z0-9_-]{8,}"
+    # Cycle 141: common token formats / labelled secrets.
+    r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"
+    r"|\bgithub_pat_[A-Za-z0-9_]{20,}"
+    r"|\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}"
+    r"|\bxox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|\bauthorization\s*:\s*(?:basic|bearer)\s+\S+"
+    r"|\b(?:access[_-]?token|refresh[_-]?token|"
+    r"client[_-]?secret|pwd)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -483,8 +496,14 @@ class TabWorkspace:
             raise ValueError(f"invalid origin: {origin!r}")
         return canonical
 
-    def open_tab(self, origin: str) -> int:
+    def open_tab(self, origin: str, *,
+                 _reserved: bool = False) -> int:
         origin = self._canonical_origin(origin)
+        # Cycle 138: aurix.embedded is the embedded engine's
+        # principal; a common tab/space must not impersonate
+        # it and inherit its grants.
+        if origin == "aurix.embedded" and not _reserved:
+            raise ValueError("origin is reserved")
         tab_id = self._next_id
         self._next_id += 1
         self._tabs[tab_id] = origin
@@ -682,8 +701,9 @@ class SingleSurface:
         self._pins: dict[int, int] = {}  # space id -> tab view id
         self._next_tab = 1
 
-    def open_space(self, origin: str) -> int:
-        space_id = self._ws.open_tab(origin)
+    def open_space(self, origin: str, *,
+                   _reserved: bool = False) -> int:
+        space_id = self._ws.open_tab(origin, _reserved=_reserved)
         self._spaces.append(space_id)
         return space_id
 
@@ -861,7 +881,7 @@ class EmbeddedAurix:
         self._surface = surface
         self._engine = engine if engine is not None \
             else _default_aurix_stub()
-        self.space_id = surface.open_space(AURIX_ORIGIN)
+        self.space_id = surface.open_space(AURIX_ORIGIN, _reserved=True)
         self._history: list[ContentItem] = []
 
     def _require_open(self) -> None:
@@ -1066,13 +1086,27 @@ class OfflineFirstEngine:
         return len(items)
 
     def sync_from_peer(self, peer: "OfflineFirstEngine") -> int:
-        """Mesh/local peer: take items the peer has and we lack."""
-        gained = 0
-        for ref in peer.refs():
-            if ref not in self._cache:
-                self.put(peer.fetch(ref))
-                gained += 1
-        return gained
+        """Mesh/local peer: take items the peer has and we lack.
+
+        Cycle 139: atomic like sync() -- an oversize peer or a
+        ref-mismatched item applies 0 instead of silently
+        evicting/truncating the cache."""
+        try:
+            missing = [ref for ref in peer.refs()
+                       if ref not in self._cache]
+            if len(missing) > self._max_items:
+                return 0
+            items = []
+            for ref in missing:
+                item = _validate_content_item(peer.fetch(ref))
+                if item.ref != ref:
+                    return 0
+                items.append(item)
+        except Exception:
+            return 0
+        for item in items:
+            self.put(item)
+        return len(items)
 
     def prefetch(self, source: ContentEngine, ref: str,
                  budget: int = 8) -> int:
@@ -1265,11 +1299,15 @@ class OverlayConfirmation:
 # Cycle 124: PQ agility without any PQ security claim. Algorithm is
 # bound into the domain so the same bytes under another algorithm
 # are a different name (no cross-algorithm confusion).
-KEY_ALGORITHM_SIZES = {
+from types import MappingProxyType as _MappingProxyType
+
+# Cycle 142: immutable, so external mutation cannot shrink a
+# required key size or weaken the strength ordering.
+KEY_ALGORITHM_SIZES = _MappingProxyType({
     "x25519": 32,
     "ml-kem-768": 1184,
     "ml-kem-768+x25519": 1184 + 32,
-}
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -1304,8 +1342,8 @@ def key_record_domain(record: KeyRecord) -> str:
     return label + AEGIS_DOMAIN_SUFFIX
 
 
-KEY_ALGORITHM_STRENGTH = {
-    "x25519": 1, "ml-kem-768": 2, "ml-kem-768+x25519": 3}
+KEY_ALGORITHM_STRENGTH = _MappingProxyType({
+    "x25519": 1, "ml-kem-768": 2, "ml-kem-768+x25519": 3})
 
 
 def verify_key_record_domain(domain: object, record: object,

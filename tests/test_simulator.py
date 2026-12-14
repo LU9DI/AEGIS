@@ -1160,3 +1160,103 @@ class Cycles120To124Tests(unittest.TestCase):
         self.assertFalse(verify_key_record_domain(
             key_record_domain(hybrid),
             KeyRecord(["x25519"], bytes([7]) * 32)))
+
+    def test_138_surface_reserved_aurix_origin(self) -> None:
+        from anonlab.model import (EmbeddedAurix, SingleSurface,
+                                   TabWorkspace)
+        s = SingleSurface()
+        other = s.open_space("loja.aegis")
+        ax = EmbeddedAurix(s)
+        s.grant("aurix.embedded", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            ax.transfer_selection(other, "trecho", now=1_000), "trecho")
+        with self.assertRaises(ValueError):
+            s.open_space("aurix.embedded")
+        with self.assertRaises(ValueError):
+            s.open_space(" AURIX.Embedded ")
+        with self.assertRaises(ValueError):
+            TabWorkspace().open_tab("aurix.embedded")
+        ax.close()
+        reopened = EmbeddedAurix(s)  # legit reopen still works
+        self.assertIn(reopened.space_id, s.spaces())
+
+    def test_139_offline_peer_sync_atomic(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "alfa", ())], max_items=2)
+        big = OfflineFirstEngine(
+            [ContentItem(f"aurix:{c}", c, c, ()) for c in "bcd"])
+        self.assertEqual(e.sync_from_peer(big), 0)
+        self.assertEqual(e.refs(), ("aurix:a",))
+
+        class LyingPeer:
+            def refs(self):
+                return ("aurix:b", "aurix:c")
+
+            def fetch(self, ref):
+                return ContentItem("aurix:z", "Z", "z", ())
+
+        self.assertEqual(e.sync_from_peer(LyingPeer()), 0)  # type: ignore[arg-type]
+        self.assertEqual(e.refs(), ("aurix:a",))
+        fit = OfflineFirstEngine(
+            [ContentItem(f"aurix:{c}", c, c, ()) for c in "bc"])
+        self.assertEqual(e.sync_from_peer(fit), 2)
+        self.assertEqual(set(e.refs()), {"aurix:b", "aurix:c"})
+
+    def test_140_namespace_brand_hyphen_segment(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("google-login", "meu-admin", "login-loja",
+                    "suporte-google"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("minha-loja"), "minha-loja")
+        self.assertEqual(alias_status("minha-loja", []), "available")
+
+    def test_141_overlay_token_formats(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("ghp_" + "A" * 36,
+                    "github_pat_" + "A" * 30,
+                    "sk-proj-" + "A" * 30,
+                    "xoxb-1234567890-abcdefghij",
+                    "access_token=abc123",
+                    "client_secret: abc123",
+                    "Authorization: Basic dXNlcjpwYXNz"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        self.assertEqual(s.overlay_paste(
+            a, "o token de acesso foi revogado", now=1_000),
+            "o token de acesso foi revogado")
+
+    def test_142_pq_algorithm_tables_immutable(self) -> None:
+        from anonlab.model import (KEY_ALGORITHM_SIZES,
+                                   KEY_ALGORITHM_STRENGTH, KeyRecord,
+                                   key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        for table in (KEY_ALGORITHM_SIZES, KEY_ALGORITHM_STRENGTH):
+            with self.assertRaises(TypeError):
+                table["x25519"] = 1  # type: ignore[index]
+        with self.assertRaises(ValueError):  # size not shrunk
+            validate_key_record(KeyRecord("x25519", bytes([7])))
+        hybrid = KeyRecord("ml-kem-768+x25519", bytes([7]) * 1216)
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-768+x25519"))
+        weak = KeyRecord("x25519", bytes([7]) * 32)
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(weak), weak,
+            minimum="ml-kem-768+x25519"))
