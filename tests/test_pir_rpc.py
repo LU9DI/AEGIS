@@ -7,8 +7,13 @@ import secrets
 import time
 import unittest
 
+from anonlab import pir_rpc
 from anonlab.pir_rpc import (
     AuthenticatedPirRpcServer,
+    HYBRID_KEM_ALG,
+    generate_hybrid_kem_keypair,
+    hybrid_kem_open,
+    hybrid_kem_seal,
     PirRpcEndpoint,
     PirRpcError,
     PirRpcProtocolError,
@@ -2432,3 +2437,142 @@ class ExperimentalThreshold2dPirTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [s.aggregate_stats["requests_accepted"] for s in self.servers],
             before)
+
+
+def _hybrid_available():
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mlkem
+        return hasattr(mlkem, "MLKEM768PrivateKey")
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(_hybrid_available(),
+                     "cryptography with ML-KEM unavailable")
+class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
+    """Opt-in ML-KEM-768+X25519 envelope: roundtrip, tamper,
+    downgrade, wrong key, traffic shape, loopback integration.
+    Classic HMAC default is covered by the classes above."""
+
+    def test_roundtrip_100_and_shape_buckets(self):
+        pk, sk = generate_hybrid_kem_keypair()
+        self.assertEqual((len(pk), len(sk)), (1216, 96))
+        payload = {"protocol": "x", "query": "A" * 200}
+        sizes = set()
+        for _ in range(100):
+            frame = hybrid_kem_seal(pk, payload, _REQUEST_DOMAIN)
+            sizes.add(len(frame))
+            self.assertEqual(
+                hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+                payload)
+        # Constant size for a fixed payload, and constant
+        # within each 1024B plaintext bucket (shape hygiene):
+        # payloads 0..1000B share one frame size.
+        self.assertEqual(len(sizes), 1)
+        bucket_sizes = {
+            len(hybrid_kem_seal(pk, {"q": "A" * n},
+                                _REQUEST_DOMAIN))
+            for n in (0, 100, 500, 900, 1000)}
+        self.assertEqual(len(bucket_sizes), 1)
+        bigger = len(hybrid_kem_seal(pk, {"q": "A" * 1500},
+                                     _REQUEST_DOMAIN))
+        self.assertGreater(bigger, bucket_sizes.pop())
+
+    def test_tamper_downgrade_and_wrong_key_rejected(self):
+        pk, sk = generate_hybrid_kem_keypair()
+        _, wrong_sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        envelope = json.loads(frame[4:])
+        self.assertEqual(envelope["alg"], HYBRID_KEM_ALG)
+        with self.assertRaises(PirRpcProtocolError):
+            hybrid_kem_open(wrong_sk, frame[4:], _REQUEST_DOMAIN)
+        with self.assertRaises(PirRpcProtocolError):
+            hybrid_kem_open(sk, frame[4:], _RESPONSE_DOMAIN)
+
+        def mutated(**changes):
+            env = dict(envelope)
+            for field, value in changes.items():
+                if value is None:
+                    env.pop(field)
+                else:
+                    env[field] = value
+            return json.dumps(env).encode()
+
+        def flip(field):
+            raw = bytearray(base64.b64decode(envelope[field]))
+            raw[0] ^= 1
+            return base64.b64encode(bytes(raw)).decode()
+
+        for raw in (
+                mutated(kem_ct=flip("kem_ct")),
+                mutated(ct=flip("ct")),
+                mutated(eph_pk=flip("eph_pk")),
+                mutated(nonce=flip("nonce")),
+                mutated(alg="X25519-only"),       # downgrade
+                mutated(v=2),
+                mutated(kem_ct=None),             # PQ removed
+                mutated(eph_pk=None),
+                mutated(extra="field"),
+        ):
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(sk, raw, _REQUEST_DOMAIN)
+
+    def test_opt_in_without_library_fails_closed(self):
+        pk, _ = generate_hybrid_kem_keypair()
+        pir_rpc._HYBRID_CRYPTO = False
+        try:
+            with self.assertRaises(PirRpcError):
+                hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+            with self.assertRaises(PirRpcError):
+                generate_hybrid_kem_keypair()
+            # Classic envelope is unaffected.
+            key = secrets.token_bytes(32)
+            frame = _signed_envelope({"a": 1}, key,
+                                     _REQUEST_DOMAIN)
+            self.assertEqual(
+                _verify_envelope(frame[4:], key, _REQUEST_DOMAIN),
+                {"a": 1})
+        finally:
+            pir_rpc._HYBRID_CRYPTO = None
+
+    async def test_hybrid_loopback_retrieval_and_no_downgrade(self):
+        records = tuple(bytes([i, i ^ 0xA5, 255 - i, i ^ 0x3C])
+                        for i in range(32))
+        pk_a, sk_a = generate_hybrid_kem_keypair()
+        pk_b, sk_b = generate_hybrid_kem_keypair()
+        server_a = await AuthenticatedPirRpcServer(
+            records, server_id="replica-a",
+            hybrid_private_key=sk_a).start()
+        server_b = await AuthenticatedPirRpcServer(
+            records, server_id="replica-b",
+            hybrid_private_key=sk_b).start()
+        try:
+            endpoints = (
+                PirRpcEndpoint("replica-a", "127.0.0.1",
+                               server_a.port,
+                               hybrid_public_key=pk_a),
+                PirRpcEndpoint("replica-b", "127.0.0.1",
+                               server_b.port,
+                               hybrid_public_key=pk_b),
+            )
+            result = await retrieve_two_server_pir_rpc(
+                endpoints, len(records), 19,
+                record_bytes=4, timeout_seconds=5)
+            self.assertEqual(result.record, records[19])
+            # Classic HMAC endpoint against a hybrid server:
+            # downgrade rejected, no usable response.
+            classic = (
+                PirRpcEndpoint("replica-a", "127.0.0.1",
+                               server_a.port,
+                               secrets.token_bytes(32)),
+                PirRpcEndpoint("replica-b", "127.0.0.1",
+                               server_b.port,
+                               secrets.token_bytes(32)),
+            )
+            with self.assertRaises(PirRpcError):
+                await retrieve_two_server_pir_rpc(
+                    classic, len(records), 19,
+                    record_bytes=4, timeout_seconds=2)
+        finally:
+            await asyncio.gather(server_a.close(),
+                                 server_b.close())

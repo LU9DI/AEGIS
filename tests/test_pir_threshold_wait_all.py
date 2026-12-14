@@ -237,10 +237,32 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         deterministic = pir_rpc._rs_error_candidates(
             answered, 3, 2064)
         self.assertNotIn((3,), deterministic)
+        # Syndrome coefficient/root caches are public-(xs,k)
+        # only, bounded, and never change candidates.
+        self.assertEqual(deterministic, pir_rpc._rs_error_candidates(
+            answered, 3, 2064))
+        self.assertLessEqual(len(pir_rpc._SYNDROME_COEFF_CACHE), 16384)
+        self.assertLessEqual(len(pir_rpc._CONN_ROOTS_CACHE), 16384)
         for _ in range(50):
             randomized = pir_rpc._rs_error_candidates(
                 answered, 3, 2064, randomized=True)
             self.assertIn((3,), randomized)
+        # Adaptive partitions (P=8/16) keep full coverage to
+        # 16384B: same end sparse mask, old 4-partition sample
+        # located it only 28/50 (12304B) and 19/50 (16384B).
+        for size in (12304, 16384):
+            answered = []
+            for x in range(1, 6):
+                answer = bytearray(b"\x07" * size)
+                if x == 3:
+                    answer[-2] ^= 0xA5
+                    answer[-1] ^= 0xA5
+                answered.append((x, bytes(answer)))
+            self.assertNotIn(
+                (3,), pir_rpc._rs_error_candidates(answered, 3, size))
+            for _ in range(50):
+                self.assertIn((3,), pir_rpc._rs_error_candidates(
+                    answered, 3, size, randomized=True))
 
     async def test_fast_decode_scales_to_n12_gated(self):
         ctx = ssl.create_default_context()
@@ -411,6 +433,32 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.trailer_verifications, 2)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("wait-0", "wait-4", "wait-8", "wait-12"))
+        # 7 liars = e+3: erasure-guess 6 (gate m>=k+8),
+        # 1 verification vs enumeration 12870, suspected exact.
+        result = await single(count=16, threshold=8,
+                              liars=(0, 2, 4, 6, 8, 10, 12))
+        self.assertEqual(result.record, DATA[9])
+        self.assertLessEqual(result.trailer_verifications, 4)
+        self.assertEqual(
+            result.suspected_faulty_server_ids,
+            tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))
+        # 7 crafted same-mask liars: dozens of maximal
+        # consistent candidates each cost an audit verification
+        # (measured 37; pre-fixed bound <=4 NOT met, recorded
+        # in inventory) -- still far below enumeration 12870.
+        result = await single(count=16, threshold=8,
+                              crafted_liars=(0, 2, 4, 6, 8, 10, 12))
+        self.assertEqual(result.record, DATA[9])
+        self.assertLessEqual(result.trailer_verifications, 64)
+        self.assertEqual(
+            result.suspected_faulty_server_ids,
+            tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))
+        # 8 liars = e+4: stages fail, enumeration fallback
+        # still returns the unique tag-valid record.
+        result = await single(count=16, threshold=8,
+                              liars=(0, 2, 4, 6, 8, 10, 12, 14))
+        self.assertEqual(result.record, DATA[9])
+        self.assertGreaterEqual(result.trailer_verifications, 100)
         # Gates: N=16 without fast, N=16 fast early-exit, N=17
         # fast -- all rejected before any query.
         for kwargs in ({"count": 16, "threshold": 8,

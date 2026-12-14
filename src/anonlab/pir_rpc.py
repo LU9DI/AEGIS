@@ -18,6 +18,7 @@ import base64
 from collections import OrderedDict
 from dataclasses import dataclass, field
 import fcntl
+from functools import lru_cache
 import hashlib
 import hmac
 import ipaddress
@@ -157,6 +158,200 @@ def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> 
     payload = envelope["payload"]
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid TLS message payload")
+    return payload
+
+
+# --- Opt-in hybrid post-quantum transport envelope -----------
+# ML-KEM-768 + X25519, HKDF-SHA256 combiner, ChaCha20Poly1305.
+# No home-grown algorithm: every primitive comes from the
+# `cryptography` library, imported lazily so the classic
+# HMAC/TLS default keeps working where it is absent (system
+# python) and the opt-in fails closed with a clear error.
+# Combiner: IKM = ss_mlkem || ss_x25519, HKDF salt =
+# SHA256(transcript), info = domain || alg-id, where
+# transcript = version || alg-id || recipient_mlkem_pk ||
+# recipient_x25519_pk || kem_ct || ephemeral_x25519_pk.
+# The transcript is also the AEAD AAD (with the domain), so
+# swapping alg/version/keys/ciphertext breaks opening:
+# downgrade is rejection, not negotiation. Plaintext is
+# zero-padded to 1024B buckets inside the AEAD, so envelope
+# size reveals only the bucket, not the exact payload size;
+# the KEM overhead itself is a fixed, declared constant
+# (kem_ct 1088B + ephemeral pk 32B + nonce 12B + tag 16B,
+# base64-expanded on the wire). That is traffic-shape
+# hygiene measured in tests, not a privacy/ZK claim.
+HYBRID_KEM_ALG = "MLKEM768+X25519-HKDF-SHA256-ChaCha20Poly1305"
+HYBRID_PUBLIC_KEY_BYTES = 1184 + 32
+HYBRID_PRIVATE_KEY_BYTES = 64 + 32
+_HYBRID_PAD_BUCKET = 1024
+_HYBRID_CRYPTO = None  # None=unloaded, False=forced absent (tests)
+
+
+def _hybrid_crypto():
+    global _HYBRID_CRYPTO
+    if _HYBRID_CRYPTO is False:
+        raise PirRpcError(
+            "hybrid ML-KEM-768+X25519 envelope requires the "
+            "cryptography library (>=50, with ML-KEM support); "
+            "it is unavailable here and the opt-in fails closed "
+            "(classic HMAC/TLS transport is unaffected)")
+    if _HYBRID_CRYPTO is None:
+        try:
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import mlkem
+            from cryptography.hazmat.primitives.asymmetric.x25519 import (
+                X25519PrivateKey, X25519PublicKey)
+            from cryptography.hazmat.primitives.ciphers.aead import (
+                ChaCha20Poly1305)
+            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+            _HYBRID_CRYPTO = (hashes, serialization, mlkem,
+                              X25519PrivateKey, X25519PublicKey,
+                              ChaCha20Poly1305, HKDF)
+        except Exception as exc:
+            raise PirRpcError(
+                "hybrid ML-KEM-768+X25519 envelope requires the "
+                "cryptography library (>=50, with ML-KEM "
+                "support); it is unavailable here and the "
+                "opt-in fails closed (classic HMAC/TLS "
+                "transport is unaffected)") from exc
+    return _HYBRID_CRYPTO
+
+
+def _validate_hybrid_key(key, size, name):
+    if not isinstance(key, bytes) or len(key) != size:
+        raise ValueError(f"{name} must be {size} bytes")
+    _hybrid_crypto()  # opt-in configured: fail closed early
+
+
+def generate_hybrid_kem_keypair() -> tuple[bytes, bytes]:
+    """(public, private) hybrid keys: ML-KEM-768 || X25519."""
+    _, serialization, mlkem, X25519PrivateKey, _, _, _ = \
+        _hybrid_crypto()
+    mlkem_sk = mlkem.MLKEM768PrivateKey.generate()
+    x_sk = X25519PrivateKey.generate()
+    public = (mlkem_sk.public_key().public_bytes_raw()
+              + x_sk.public_key().public_bytes(
+                  serialization.Encoding.Raw,
+                  serialization.PublicFormat.Raw))
+    private = (mlkem_sk.private_bytes_raw()
+               + x_sk.private_bytes(
+                   serialization.Encoding.Raw,
+                   serialization.PrivateFormat.Raw,
+                   serialization.NoEncryption()))
+    return public, private
+
+
+def _hybrid_transcript(recipient_pk, kem_ct, ephemeral_pk):
+    return (b"AEGIS-PIR-HYBRID-v1\x00" + HYBRID_KEM_ALG.encode()
+            + b"\x00" + recipient_pk + kem_ct + ephemeral_pk)
+
+
+def _hybrid_derive(shared_secrets, transcript, domain):
+    hashes, _, _, _, _, _, HKDF = _hybrid_crypto()
+    return HKDF(algorithm=hashes.SHA256(), length=32,
+                salt=hashlib.sha256(transcript).digest(),
+                info=domain + HYBRID_KEM_ALG.encode()).derive(
+                    shared_secrets)
+
+
+def hybrid_kem_seal(recipient_public_key: bytes,
+                    payload: dict[str, object],
+                    domain: bytes) -> bytes:
+    """Seal a payload dict to a hybrid recipient; framed bytes."""
+    _validate_hybrid_key(recipient_public_key,
+                         HYBRID_PUBLIC_KEY_BYTES,
+                         "hybrid_public_key")
+    _, serialization, mlkem, X25519PrivateKey, \
+        X25519PublicKey, ChaCha20Poly1305, _ = _hybrid_crypto()
+    mlkem_pk = mlkem.MLKEM768PublicKey.from_public_bytes(
+        recipient_public_key[:1184])
+    ss_mlkem, kem_ct = mlkem_pk.encapsulate()
+    ephemeral = X25519PrivateKey.generate()
+    ephemeral_pk = ephemeral.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    try:
+        ss_x25519 = ephemeral.exchange(X25519PublicKey.from_public_bytes(
+            recipient_public_key[1184:]))
+    except ValueError as exc:
+        raise PirRpcProtocolError(
+            "hybrid recipient X25519 key is invalid") from exc
+    transcript = _hybrid_transcript(
+        recipient_public_key, kem_ct, ephemeral_pk)
+    key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
+    body = _canonical_json(payload)
+    padded_len = max(
+        _HYBRID_PAD_BUCKET,
+        -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
+        * _HYBRID_PAD_BUCKET)
+    plaintext = (len(body).to_bytes(4, "big") + body
+                 + b"\x00" * (padded_len - len(body) - 4))
+    nonce = secrets.token_bytes(12)
+    ciphertext = ChaCha20Poly1305(key).encrypt(
+        nonce, plaintext, transcript + domain)
+    envelope = {
+        "v": 1, "alg": HYBRID_KEM_ALG,
+        "kem_ct": base64.b64encode(kem_ct).decode("ascii"),
+        "eph_pk": base64.b64encode(ephemeral_pk).decode("ascii"),
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ct": base64.b64encode(ciphertext).decode("ascii"),
+    }
+    encoded = _canonical_json(envelope)
+    if not 0 < len(encoded) <= MAX_FRAME_BYTES:
+        raise PirRpcProtocolError("message exceeds frame limit")
+    return len(encoded).to_bytes(4, "big") + encoded
+
+
+def hybrid_kem_open(private_key: bytes, raw: bytes,
+                    domain: bytes) -> dict[str, object]:
+    """Open a hybrid envelope; any tamper/downgrade rejects."""
+    _validate_hybrid_key(private_key, HYBRID_PRIVATE_KEY_BYTES,
+                         "hybrid_private_key")
+    _, _, mlkem, X25519PrivateKey, X25519PublicKey, \
+        ChaCha20Poly1305, _ = _hybrid_crypto()
+    envelope = _parse_envelope_json(raw)
+    if not isinstance(envelope, dict) or set(envelope) != {
+            "v", "alg", "kem_ct", "eph_pk", "nonce", "ct"}:
+        raise PirRpcProtocolError("invalid hybrid envelope")
+    if envelope["v"] != 1 or envelope["alg"] != HYBRID_KEM_ALG:
+        raise PirRpcProtocolError(
+            "hybrid envelope version/alg rejected (no downgrade)")
+    kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
+    ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
+    nonce = _decode_b64(envelope["nonce"], "nonce")
+    ciphertext = _decode_b64(envelope["ct"], "ct")
+    if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
+            or len(nonce) != 12 or len(ciphertext) < 16 + 4:
+        raise PirRpcProtocolError("invalid hybrid envelope fields")
+    mlkem_sk = mlkem.MLKEM768PrivateKey.from_seed_bytes(
+        private_key[:64])
+    x_sk = X25519PrivateKey.from_private_bytes(private_key[64:])
+    recipient_pk = (mlkem_sk.public_key().public_bytes_raw()
+                    + x_sk.public_key().public_bytes_raw())
+    transcript = _hybrid_transcript(
+        recipient_pk, kem_ct, ephemeral_pk)
+    try:
+        ss_mlkem = mlkem_sk.decapsulate(kem_ct)
+        ss_x25519 = x_sk.exchange(
+            X25519PublicKey.from_public_bytes(ephemeral_pk))
+    except Exception as exc:
+        raise PirRpcProtocolError(
+            "hybrid envelope opening failed") from exc
+    key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
+    try:
+        plaintext = ChaCha20Poly1305(key).decrypt(
+            nonce, ciphertext, transcript + domain)
+    except Exception as exc:
+        raise PirRpcProtocolError(
+            "hybrid envelope opening failed") from exc
+    if len(plaintext) % _HYBRID_PAD_BUCKET:
+        raise PirRpcProtocolError("invalid hybrid padding")
+    body_len = int.from_bytes(plaintext[:4], "big")
+    if not 0 < body_len <= len(plaintext) - 4 or any(
+            plaintext[4 + body_len:]):
+        raise PirRpcProtocolError("invalid hybrid padding")
+    payload = _parse_envelope_json(plaintext[4:4 + body_len])
+    if not isinstance(payload, dict):
+        raise PirRpcProtocolError("invalid hybrid payload")
     return payload
 
 
@@ -414,6 +609,7 @@ class AuthenticatedPirRpcServer:
         replay_state_path: str | Path | None = None,
         snapshot_merkle_root: bytes | None = None,
         allow_threshold_queries: bool = False,
+        hybrid_private_key: bytes | None = None,
     ) -> None:
         _validate_server_id(server_id)
         if not isinstance(allow_threshold_queries, bool):
@@ -421,9 +617,18 @@ class AuthenticatedPirRpcServer:
         self._allow_threshold_queries = allow_threshold_queries
         if shared_key is not None:
             _validate_key(shared_key)
+        if hybrid_private_key is not None:
+            _validate_hybrid_key(hybrid_private_key,
+                                 HYBRID_PRIVATE_KEY_BYTES,
+                                 "hybrid_private_key")
+            if shared_key is not None:
+                raise ValueError(
+                    "hybrid envelope replaces the HMAC envelope; "
+                    "configure one, not both (no downgrade path)")
         if ssl_context is not None:
             _validate_server_tls_context(ssl_context)
-        if shared_key is None and ssl_context is None:
+        if shared_key is None and ssl_context is None \
+                and hybrid_private_key is None:
             raise ValueError("a TLS context is required when no HMAC pre-shared key is configured")
         if not isinstance(allow_remote, bool):
             raise ValueError("allow_remote must be a bool")
@@ -450,8 +655,10 @@ class AuthenticatedPirRpcServer:
         except ValueError as exc:
             raise ValueError("server host must be a numeric IP address") from exc
         if not bind_ip.is_loopback:
-            if not allow_remote or ssl_context is None or shared_key is not None:
-                raise ValueError("remote binds require TLS, allow_remote=True, and no client-shared HMAC key")
+            if not allow_remote or shared_key is not None or (
+                    ssl_context is None
+                    and hybrid_private_key is None):
+                raise ValueError("remote binds require TLS or a hybrid envelope key, allow_remote=True, and no client-shared HMAC key")
         if not isinstance(replay_cache_capacity, int) or isinstance(replay_cache_capacity, bool) or not 1 <= replay_cache_capacity <= MAX_SEEN_NONCES:
             raise ValueError(f"replay_cache_capacity must be within 1..{MAX_SEEN_NONCES}")
         required_capacity = required_replay_cache_capacity(
@@ -490,6 +697,8 @@ class AuthenticatedPirRpcServer:
         )
         self.server_id = server_id
         self._key = bytes(shared_key) if shared_key is not None else None
+        self._hybrid_sk = (bytes(hybrid_private_key)
+                           if hybrid_private_key is not None else None)
         self.ssl_context = ssl_context
         self.allow_remote = allow_remote
         self._request_timeout_seconds = float(request_timeout_seconds)
@@ -685,14 +894,31 @@ class AuthenticatedPirRpcServer:
         self._active_connections += 1
         try:
             raw = await asyncio.wait_for(_read_frame(reader), timeout=self._request_timeout_seconds)
-            payload = _verify_transport_envelope(raw, self._key, _REQUEST_DOMAIN)
+            # Hybrid-configured servers accept only the hybrid
+            # envelope: a classic HMAC/TLS envelope is a
+            # downgrade and fails closed with no response.
+            if self._hybrid_sk is not None:
+                payload = hybrid_kem_open(
+                    self._hybrid_sk, raw, _REQUEST_DOMAIN)
+            else:
+                payload = _verify_transport_envelope(raw, self._key, _REQUEST_DOMAIN)
+            base_fields = {"protocol", "server_id", "nonce",
+                           "issued_at", "query"}
+            if self._hybrid_sk is not None:
+                base_fields.add("reply_pk")
             if set(payload) not in (
-                {"protocol", "server_id", "nonce", "issued_at", "query"},
-                {"protocol", "server_id", "nonce", "issued_at", "query", "session"},
-                {"protocol", "server_id", "nonce", "issued_at", "query",
-                 "session", "query_mode", "share_x"},
+                base_fields,
+                base_fields | {"session"},
+                base_fields | {"session", "query_mode", "share_x"},
             ):
                 raise PirRpcProtocolError("request fields do not match the protocol")
+            reply_pk = None
+            if self._hybrid_sk is not None:
+                reply_pk = _decode_b64(payload["reply_pk"],
+                                       "reply_pk")
+                if len(reply_pk) != HYBRID_PUBLIC_KEY_BYTES:
+                    raise PirRpcProtocolError(
+                        "reply_pk has an invalid size")
             session_text = payload.get("session")
             if session_text is not None and len(_decode_b64(session_text, "session")) != NONCE_BYTES:
                 raise PirRpcProtocolError("session has an invalid size")
@@ -768,7 +994,11 @@ class AuthenticatedPirRpcServer:
                     self._reference.record_bytes)
             if self.snapshot_merkle_root is not None:
                 response["merkle_root"] = self.snapshot_merkle_root
-            _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
+            if self._hybrid_sk is not None:
+                _write_frame(writer, hybrid_kem_seal(
+                    reply_pk, response, _RESPONSE_DOMAIN))
+            else:
+                _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
             await asyncio.wait_for(writer.drain(), timeout=self._request_timeout_seconds)
         except (asyncio.IncompleteReadError, OSError, asyncio.TimeoutError):
             pass
@@ -793,24 +1023,36 @@ class PirRpcEndpoint:
     shared_key: bytes | None = field(default=None, repr=False)
     ssl_context: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
     server_hostname: str | None = None
+    hybrid_public_key: bytes | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         _validate_server_id(self.server_id)
         if self.shared_key is not None:
             _validate_key(self.shared_key)
+        if self.hybrid_public_key is not None:
+            _validate_hybrid_key(self.hybrid_public_key,
+                                 HYBRID_PUBLIC_KEY_BYTES,
+                                 "hybrid_public_key")
+            if self.shared_key is not None:
+                raise ValueError(
+                    "hybrid envelope replaces the HMAC envelope; "
+                    "configure one, not both (no downgrade path)")
         if self.ssl_context is not None:
             _validate_client_tls_context(self.ssl_context)
             hostname = self.server_hostname or self.host
             if not isinstance(hostname, str) or not hostname or "\x00" in hostname:
                 raise ValueError("TLS server_hostname must be a non-empty hostname")
-        if self.shared_key is None and self.ssl_context is None:
-            raise ValueError("endpoint requires TLS or a legacy HMAC pre-shared key")
+        if self.shared_key is None and self.ssl_context is None \
+                and self.hybrid_public_key is None:
+            raise ValueError("endpoint requires TLS, a hybrid envelope key, or a legacy HMAC pre-shared key")
         try:
             address = ipaddress.ip_address(self.host)
         except ValueError as exc:
             raise ValueError("endpoint host must be a numeric IP address") from exc
-        if not address.is_loopback and (self.ssl_context is None or self.shared_key is not None):
-            raise ValueError("remote endpoints require verified TLS and must not distribute HMAC keys")
+        if not address.is_loopback and (self.shared_key is not None or (
+                self.ssl_context is None
+                and self.hybrid_public_key is None)):
+            raise ValueError("remote endpoints require verified TLS or a hybrid envelope key and must not distribute HMAC keys")
         if not isinstance(self.port, int) or isinstance(self.port, bool) or not 1 <= self.port <= 65535:
             raise ValueError("endpoint port must be within 1..65535")
 
@@ -870,7 +1112,15 @@ async def _query_endpoint(
     if threshold_share_x is not None:
         payload["query_mode"] = threshold_mode
         payload["share_x"] = threshold_share_x
-    frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
+    hybrid_reply_sk = None
+    if endpoint.hybrid_public_key is not None:
+        reply_pk, hybrid_reply_sk = generate_hybrid_kem_keypair()
+        payload["reply_pk"] = base64.b64encode(
+            reply_pk).decode("ascii")
+        frame = hybrid_kem_seal(endpoint.hybrid_public_key,
+                                payload, _REQUEST_DOMAIN)
+    else:
+        frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
     try:
         reader, writer = await asyncio.wait_for(
@@ -886,7 +1136,11 @@ async def _query_endpoint(
         _write_frame(writer, frame)
         await asyncio.wait_for(writer.drain(), timeout=timeout_seconds)
         raw = await asyncio.wait_for(_read_frame(reader), timeout=timeout_seconds)
-        response = _verify_transport_envelope(raw, endpoint.shared_key, _RESPONSE_DOMAIN)
+        if hybrid_reply_sk is not None:
+            response = hybrid_kem_open(
+                hybrid_reply_sk, raw, _RESPONSE_DOMAIN)
+        else:
+            response = _verify_transport_envelope(raw, endpoint.shared_key, _RESPONSE_DOMAIN)
     except PirRpcError:
         raise
     except (asyncio.TimeoutError, OSError, asyncio.IncompleteReadError, ConnectionError) as exc:
@@ -1025,6 +1279,11 @@ async def retrieve_two_server_pir_rpc(
         raise ValueError("both PIR endpoints must use the same transport mode (TLS or legacy HMAC)")
     if (a.ssl_context is None) != (b.ssl_context is None):
         raise ValueError("both PIR endpoints must use the same transport mode (TLS or legacy HMAC)")
+    if (a.hybrid_public_key is None) != (b.hybrid_public_key is None):
+        raise ValueError("both PIR endpoints must use the same transport mode (hybrid envelope or classic)")
+    if a.hybrid_public_key is not None and hmac.compare_digest(
+            a.hybrid_public_key, b.hybrid_public_key):
+        raise ValueError("PIR endpoints must use distinct hybrid keys")
 
     query_a, query_b = make_query_pair(item_count, target_index)
     (answer_a, snapshot_a), (answer_b, snapshot_b) = await asyncio.gather(
@@ -1083,7 +1342,9 @@ async def retrieve_four_server_pir_rpc_checked(
     keys = [endpoint.shared_key for endpoint in endpoints if endpoint.shared_key is not None]
     if len(keys) != len(set(keys)):
         raise ValueError("all legacy HMAC endpoints must use distinct pre-shared keys")
-    if len({endpoint.ssl_context is None for endpoint in endpoints}) != 1:
+    if len({endpoint.ssl_context is None for endpoint in endpoints}) != 1 \
+            or len({endpoint.hybrid_public_key is None
+                    for endpoint in endpoints}) != 1:
         raise ValueError("all four PIR endpoints must use the same transport mode")
     first, second = await asyncio.gather(
         retrieve_two_server_pir_rpc(
@@ -1266,7 +1527,8 @@ def _validate_experimental_retrieval(
     if len({_canonical_endpoint_address(e) for e in endpoints}) != len(endpoints):
         raise ValueError("all PIR endpoints must use distinct host/port pairs")
     if len({e.shared_key is None for e in endpoints}) != 1 \
-            or len({e.ssl_context is None for e in endpoints}) != 1:
+            or len({e.ssl_context is None for e in endpoints}) != 1 \
+            or len({e.hybrid_public_key is None for e in endpoints}) != 1:
         raise ValueError("all PIR endpoints must use the same transport mode")
     keys = [e.shared_key for e in endpoints if e.shared_key is not None]
     if len(keys) != len(set(keys)):
@@ -1940,15 +2202,17 @@ async def _with_release_floor(min_duration_seconds, factory,
 def _xor_fold_bytes(data: bytes) -> int:
     """XOR of all bytes via halving folds on a big int (C speed)."""
     value = int.from_bytes(data, "little")
-    width = max(8, 1 << (len(data) * 8 - 1).bit_length())
-    while width > 8:
-        half = width // 2
-        value = (value & ((1 << half) - 1)) ^ (value >> half)
-        width = half
-    return value
+    # XOR folding is linear: descending power-of-two shifts
+    # need no masks, only the final byte matters.
+    shift = 1 << max(3, (len(data) * 4 - 1).bit_length())
+    while shift >= 8:
+        value ^= value >> shift
+        shift //= 2
+    return value & 0xFF
 
 
-def _berlekamp_massey_gf256(sequence) -> tuple[list[int], int]:
+@lru_cache(maxsize=65536)
+def _berlekamp_massey_gf256(sequence) -> tuple[tuple[int, ...], int]:
     """Connection polynomial C (C[0]=1) + L for a GF(256) sequence.
 
     For an error syndrome s_j = sum_err a_i * x_i**j the result is
@@ -1972,7 +2236,7 @@ def _berlekamp_massey_gf256(sequence) -> tuple[list[int], int]:
             length, prev, last_disc, shift = n + 1 - length, saved, disc, 1
         else:
             shift += 1
-    return conn[:length + 1], length
+    return tuple(conn[:length + 1]), length
 
 
 def _gf256_dot(coeffs, data, positions) -> int:
@@ -1983,8 +2247,20 @@ def _gf256_dot(coeffs, data, positions) -> int:
     return acc
 
 
+_SYNDROME_COEFF_CACHE: dict = {}
+_CONN_ROOTS_CACHE: dict = {}
+
+
 def _rs_error_candidates(answered, reconstruction, record_bytes,
                          randomized=False):
+    return [candidate for candidate, _, _ in
+            _rs_error_candidates_scored(
+                answered, reconstruction, record_bytes,
+                randomized=randomized)]
+
+
+def _rs_error_candidates_scored(answered, reconstruction,
+                                record_bytes, randomized=False):
     """Candidate error-position sets from RS syndromes of answers.
 
     Answers are evaluations at x_i of a degree<k polynomial per byte
@@ -1998,26 +2274,46 @@ def _rs_error_candidates(answered, reconstruction, record_bytes,
     falls back to subset enumeration on any failure."""
     m = len(answered)
     max_errors = (m - reconstruction) // 2
-    weights = []
-    for x, _ in answered:
-        denom = 1
-        for other_x, _ in answered:
-            if other_x != x:
-                denom = gf256_mul(denom, x ^ other_x)
-        weights.append(gf256_div(1, denom))
-    syndromes = []
-    coeffs = list(weights)
-    for _ in range(m - reconstruction):
+    # Coefficient rows w_i*x_i**j and root inverses depend only
+    # on the public (xs, k) pair, never on answers: cache them
+    # (bounded, cleared wholesale) instead of recomputing per
+    # erasure-guess subset -- 1820 subsets at N=16 guess 4.
+    xs = tuple(x for x, _ in answered)
+    cached = _SYNDROME_COEFF_CACHE.get((xs, reconstruction))
+    if cached is None:
+        weights = []
+        for x in xs:
+            denom = 1
+            for other_x in xs:
+                if other_x != x:
+                    denom = gf256_mul(denom, x ^ other_x)
+            weights.append(gf256_div(1, denom))
+        rows = []
+        coeffs = list(weights)
+        for _ in range(m - reconstruction):
+            rows.append(tuple(
+                None if coeff == 1 else gf256_table(coeff)
+                if coeff else False for coeff in coeffs))
+            coeffs = [gf256_mul(coeff, x)
+                      for coeff, x in zip(coeffs, xs)]
+        if len(_SYNDROME_COEFF_CACHE) >= 16384:
+            _SYNDROME_COEFF_CACHE.clear()
+        cached = _SYNDROME_COEFF_CACHE[(xs, reconstruction)] = (
+            tuple(rows), tuple(gf256_div(1, x) for x in xs))
+    coeff_rows, inv_xs = cached
+    answers = [answer for _, answer in answered]
+    syndrome_ints = []
+    for tables in coeff_rows:
         acc = 0
-        for coeff, (_, answer) in zip(coeffs, answered):
-            if coeff:
+        for table, answer in zip(tables, answers):
+            if table is not False:
                 acc ^= int.from_bytes(
-                    answer if coeff == 1 else answer.translate(
-                        gf256_table(coeff)), "little")
-        syndromes.append(acc.to_bytes(record_bytes, "little"))
-        coeffs = [gf256_mul(coeff, x)
-                  for coeff, (x, _) in zip(coeffs, answered)]
+                    answer if table is None
+                    else answer.translate(table), "little")
+        syndrome_ints.append(acc)
     if randomized:
+        syndromes = [acc.to_bytes(record_bytes, "little")
+                     for acc in syndrome_ints]
         # Session-random GF(256)-linear functionals of the
         # syndromes: a crafted error mask can cancel every
         # deterministic chunk fold, but cancelling these needs
@@ -2026,21 +2322,25 @@ def _rs_error_candidates(answered, reconstruction, record_bytes,
         # nonzero so a sparse mask is always seen by a
         # functional covering its positions. Up to 1024B, 4
         # functionals cover every position (dense-mask
-        # cancellation ~256^-4). Above that, 8 functionals in
-        # 4 disjoint stride-4 partitions (2 independent per
-        # partition, <=1024 sampled positions each) cover every
-        # position up to 4096B -- a sparse mask can no longer
-        # hide outside a shared sample -- at dense-mask
-        # cancellation ~256^-2 per partition. Beyond 4096B a
-        # mask supported only outside the sampled positions
-        # can still cancel here and falls through to
-        # enumeration.
+        # cancellation ~256^-4). Above that, 2 functionals in
+        # each of P disjoint stride-P partitions (P=4/8/16,
+        # <=1024 sampled positions each) cover every position
+        # up to 16384B -- a sparse mask can no longer hide
+        # outside a shared sample -- at dense-mask cancellation
+        # ~256^-2 per partition. Beyond 16384B a mask supported
+        # only outside the sampled positions can still cancel
+        # here and falls through to enumeration.
         if record_bytes <= 1024:
             partitions = [list(range(record_bytes))] * 4
         else:
+            partition_count = 4
+            while partition_count < 16 \
+                    and record_bytes > partition_count * 1024:
+                partition_count *= 2
             partitions = []
-            for start in range(4):
-                positions = list(range(start, record_bytes, 4))
+            for start in range(partition_count):
+                positions = list(range(
+                    start, record_bytes, partition_count))
                 if len(positions) > 1024:
                     positions = sorted(
                         secrets.SystemRandom().sample(positions, 1024))
@@ -2057,26 +2357,56 @@ def _rs_error_candidates(answered, reconstruction, record_bytes,
         bounds = [(record_bytes * i // chunk_count,
                    record_bytes * (i + 1) // chunk_count)
                   for i in range(chunk_count)]
-        sequences = [[_xor_fold_bytes(syndrome[start:end])
-                      for syndrome in syndromes]
-                     for start, end in bounds]
+        # Fold chunks straight from syndrome ints: no
+        # to_bytes/slice/from_bytes round-trip per chunk.
+        sequences = []
+        for start, end in bounds:
+            mask = (1 << ((end - start) * 8)) - 1
+            shift = 1 << max(3, ((end - start) * 4 - 1).bit_length())
+            sequence = []
+            for acc in syndrome_ints:
+                value = (acc >> (start * 8)) & mask
+                fold_shift = shift
+                while fold_shift >= 8:
+                    value ^= value >> fold_shift
+                    fold_shift //= 2
+                sequence.append(value & 0xFF)
+            sequences.append(sequence)
     frequencies: dict[tuple[int, ...], int] = {}
+    # Identical sequences (honest/crafted folds repeat) share
+    # one BM+root pass; multiplicity still counts.
+    sequence_counts: dict[tuple[int, ...], int] = {}
     for sequence in sequences:
+        key = tuple(sequence)
+        sequence_counts[key] = sequence_counts.get(key, 0) + 1
+    for sequence, count in sequence_counts.items():
         if not any(sequence):
             candidate: tuple[int, ...] = ()
         else:
             conn, length = _berlekamp_massey_gf256(sequence)
             if length == 0 or length > max_errors:
                 continue
-            roots = tuple(sorted(
-                x for x, _ in answered
-                if _eval_gf256(conn, gf256_div(1, x)) == 0))
+            if length == 1:
+                # C(z)=1+c*z has the single root z=1/c, i.e.
+                # error position x=c: no evaluation needed.
+                roots = (conn[1],) if conn[1] in xs else ()
+            else:
+                roots = _CONN_ROOTS_CACHE.get((conn, xs))
+                if roots is None:
+                    if len(_CONN_ROOTS_CACHE) >= 16384:
+                        _CONN_ROOTS_CACHE.clear()
+                    roots = _CONN_ROOTS_CACHE[(conn, xs)] = tuple(
+                        sorted(
+                            x for x, inv_x in zip(xs, inv_xs)
+                            if _eval_gf256(conn, inv_x) == 0))
             if len(roots) != length:
                 continue
             candidate = roots
-        frequencies[candidate] = frequencies.get(candidate, 0) + 1
-    return sorted(frequencies,
-                  key=lambda c: (-frequencies[c], len(c), c))
+        frequencies[candidate] = frequencies.get(candidate, 0) + count
+    return [(candidate, frequencies[candidate], len(sequences))
+            for candidate in sorted(
+                frequencies,
+                key=lambda c: (-frequencies[c], len(c), c))]
 
 
 def _eval_gf256(coeffs, point: int) -> int:
@@ -2291,6 +2621,21 @@ async def _retrieve_threshold_core(
                 if any(interpolate(x) != answer
                        for x, answer in clean[reconstruction:]):
                     continue
+                if any(interpolate(x) == answer
+                       for x, answer in answered if x in errors):
+                    # Non-maximal candidate: an excluded answer
+                    # already fits the clean polynomial, so this
+                    # error set can never be the exact suspected
+                    # set (the same record is reachable with that
+                    # replica clean). Crafted same-mask liars
+                    # generate dozens of these; auditing each
+                    # costs a trailer verification. Skipping can
+                    # only lose a record to enumeration fallback,
+                    # never return a wrong one; a second tag-valid
+                    # record reachable only via a non-maximal
+                    # candidate joins the documented ambiguity
+                    # residual.
+                    continue
                 if collect and record is not None \
                         and len(clean) <= reconstruction:
                     # No consistency evidence beyond the basis:
@@ -2333,9 +2678,11 @@ async def _retrieve_threshold_core(
             # extends the radius by one liar (f=e+1) when both
             # guesses are liars, at <=C(m,2)<=66 syndrome decodes
             # instead of C(N,k) trailer verifications. Stage 4
-            # guesses 4 erased positions (<=C(m,4)<=495 decodes),
-            # extending to f=e+2. Both audited (collect) for a
-            # second distinct tag-valid record.
+            # guesses 4 erased positions (<=C(m,4)<=1820
+            # decodes at m=16), extending to f=e+2; stage 5
+            # guesses 6 (<=C(m,6)<=8008 decodes), extending to
+            # f=e+3. All audited (collect) for a second distinct
+            # tag-valid record.
             def erasure_candidates(guess_size, randomized):
                 # Fewest total errors first: the correct guess
                 # needs the fewest located errors on top, so it
@@ -2349,22 +2696,38 @@ async def _retrieve_threshold_core(
                                  if x not in guess]
                     if len(remaining) < reconstruction:
                         continue
-                    for errors in _rs_error_candidates(
-                            remaining, reconstruction, record_bytes,
-                            randomized=randomized):
+                    for errors, count, total in \
+                            _rs_error_candidates_scored(
+                                remaining, reconstruction,
+                                record_bytes,
+                                randomized=randomized):
+                        # Majority-of-sequences filter: the true
+                        # locator is named by (nearly) every
+                        # fold/functional, spurious locators by
+                        # one. Without it, crafted same-mask
+                        # liars at guess 6 produce dozens of
+                        # maximal consistent candidates, each
+                        # costing an audit trailer verification.
+                        # Filtering can only lose a record to
+                        # enumeration fallback, never return a
+                        # wrong one.
+                        if count * 2 <= total:
+                            continue
                         scored.append((len(errors), guess,
                                        tuple(sorted(guess + errors))))
                 return [errors for _, _, errors in sorted(scored)]
 
             # Gated so the guessed remainder keeps redundancy
-            # (m>k+2 for guess 2, m>=k+6 for guess 4): without
-            # it guesses are indistinguishable without the
-            # trailer, so trailer-verifying them is enumeration
-            # by another name; enumeration below handles that
-            # regime.
+            # (m>k+2 for guess 2, m>=k+6 for guess 4, m>=k+8
+            # for guess 6, which also keeps the audited clean
+            # set larger than the basis): without it guesses
+            # are indistinguishable without the trailer, so
+            # trailer-verifying them is enumeration by another
+            # name; enumeration below handles that regime.
             resolved = False
             for guess_size, minimum in ((2, reconstruction + 3),
-                                        (4, reconstruction + 6)):
+                                        (4, reconstruction + 6),
+                                        (6, reconstruction + 8)):
                 if resolved is not False \
                         or len(answered) < minimum:
                     continue

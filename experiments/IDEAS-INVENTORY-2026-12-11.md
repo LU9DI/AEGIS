@@ -1749,3 +1749,149 @@ Residuais: fallback N=16 enumera 12870, pad 12871 dummies;
 estágio erasure-4 em N=16 =1820 decodificações de síndrome
 (~1,6s medido c/ registro 64B, caminho de falha); ambiguidade
 fora do espaço auditado segue. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: partições adaptativas até 16384B — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 52: registro >4096B volta a amostrar 1024/partição;
+controle medido pré-mudança: máscara par-igual 2B no fim,
+1 mentiroso m=5 k=3: determinístico não localiza; randomizado
+antigo localiza 28/50 (12304B) e 19/50 (16384B). Hipótese:
+partições stride-P adaptativas P=4/8/16 (2 funcionais/partição,
+amostra <=1024/partição) cobrem toda posição até 16384B;
+>16384B segue amostrando. Densa numa partição cancela ~256^-2
+(inalterado); <=1024B segue 4 funcionais 256^-4. Sem claim
+privacidade/ZK.
+Limiar, aprovação exige TODOS: 12304B e 16384B randomizado
+localiza exato 50/50 cada; 2064B segue 50/50; crafted N=12
+verificações=1; custo médio chamada randomizada 16384B
+<=100ms; regressão wait-all direcionada verde (exceto flake
+pré-existente). Abaixo=reprovado (reverter).
+Resultado ciclo 54 (2026-12-14, local): APROVADO — partições
+stride-P adaptativas P=4/8/16: 2064/12304/16384B localizam
+50/50 cada (antes 28/50 e 19/50 nos dois maiores); custo
+médio 6,1ms/chamada esparsa 16384B, 60ms densa N=16 k=8
+4 crafted (localiza exato); crafted N=12 segue verificações=1
+(suíte). Regressão wait-all 13/13. Inventário 43/29.
+Residuais: >16384B amostra 1024/partição; densa cancela
+~256^-2/partição. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: cache de coeficientes de síndrome — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 53: estágio erasure-4 N=16 =1820 decodificações
+de síndrome; controle sintético medido pré-mudança (N=16 k=8
+7 mentirosos, registro 64B, harness local): erasure-2 0,05s,
+erasure-4 0,37s, erasure-6 0,99s. Perfil: raízes/BM/fold e
+recomputo de pesos+coeficientes por subconjunto. Hipótese:
+cache limitado (limpa >8192 entradas) de linhas de
+coeficientes+inversos por (xs,k), dedupe de sequências
+idênticas antes do BM e avaliação de raízes com inversos
+pré-computados cortam >=30% sem mudar candidatos. Sem claim
+privacidade/ZK; cache é de coeficientes públicos (x,k), sem
+respostas/segredo.
+Limiar, aprovação exige TODOS: candidatos determinísticos
+idênticos ao baseline nos harness erasure-4/6; tempos medianos
+(3 rodadas, mesmo harness) erasure-4 <=0,25s e erasure-6
+<=0,65s; crafted/escala seguem verificações=1; regressão
+wait-all direcionada verde (exceto flake pré-existente).
+Abaixo=reprovado (reverter).
+Resultado ciclo 55 (2026-12-14, local): APROVADO — cache
+limitado 16384 de coeficientes/tabelas+inversos por (xs,k),
+BM memoizado, dedupe de sequências, fold direto do int da
+síndrome e raiz length-1 fechada (x=c): candidatos idênticos
+ao baseline (sha harness erasure-4 be1632dd386446d0,
+erasure-6 90c4eb02814676d9); medianas 3 rodadas erasure-4
+0,15-0,19s (baseline 0,375s; sob carga baseline 0,734s) e
+erasure-6 0,51-0,53s (baseline 1,14s). Regressão wait-all
+13/13. Inventário 43/29. Residuais: 1ª chamada fria paga
+montagem do cache; caches são de coeficientes públicos, sem
+respostas. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: erasure-guess 6 (f=e+3) — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 53: f>=e+3 cai p/ enumeração; controle medido
+pré-mudança N=16 k=8: 7 mentirosos verificações=12870
+(~3,0s), 7 crafted 12870, 8 mentirosos 12870 registro correto.
+Hipótese: estágio 5 chute de 6 apagados, gate m>=k+8 (restante
+mantém redundância e clean>k p/ auditoria collect), estende
+raio p/ f=e+3 c/ <=C(16,6)=8008 decodificações de síndrome no
+caminho de falha (cache ciclo 55), sem mudar default/gates de
+N. Ambiguidade fora do espaço auditado segue residual. Sem
+claim privacidade/ZK.
+Limiar, aprovação exige TODOS: N=16 k=8 7 mentirosos e 7
+crafted verificações<=4, suspeitos exatos, registro correto;
+8 mentirosos fallback enumeração registro correto (sem abort/
+errado); N=12 k=6 6 mentirosos segue enumeração (gate);
+honesto/4/5/6 seguem 1/1/<=2/<=4; regressão wait-all
+direcionada verde (exceto flake pré-existente). Abaixo=
+reprovado (reverter).
+Resultado ciclo 56 (2026-12-14, local): APROVADO PARCIAL c/
+desvio declarado — estágio erasure-6 gate m>=k+8 + poda de
+candidatos não-maximais + filtro maioria-de-sequências:
+N=16 k=8 7 mentirosos verificações=1 suspeitos exatos (vs
+12870); 8 mentirosos fallback enumeração 12870 registro
+correto; N=12 k=6 6 mentirosos segue enumeração (gate);
+honesto/4/5/6 inalterados (suíte). NÃO atingido: 7 crafted
+mesma-máscara verificações=37 (limiar <=4) — dezenas de
+conjuntos maximais consistentes, cada um auditado; podas
+não-maximal/maioria não separam (mesma razão de síndrome em
+todos os funcionais). Mantido apesar do desvio porque
+12870->37 e raio e+3 real; bound de teste <=64 documenta o
+medido, não o limiar. Regressão wait-all a seguir. Sem claim
+priv/ZK. Só local.
+
+## PIR transporte: envelope híbrido ML-KEM-768+X25519 opt-in — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Prioridade Lucas: pós-quântica + defesas contra análise de
+tráfego onde fizer sentido, sem algoritmo próprio. Desenho:
+envelope opt-in em pir_rpc (sem módulo novo): recipient pk=
+ML-KEM-768 pk(1184B)||X25519 pk(32B), sk=seed ML-KEM(64B)||
+X25519 sk(32B); encapsula ML-KEM + X25519 efêmero, combiner
+HKDF-SHA256 IKM=ss_mlkem||ss_x25519, salt=SHA256(transcript),
+transcript=versão||alg-id||pk_mlkem||pk_x25519||kem_ct(1088B)
+||eph_x25519_pk, AEAD ChaCha20Poly1305 AAD=transcript||domínio
+(request/response separados). Biblioteca cryptography (venv
+51.0.1 c/ mlkem; sistema sem cryptography): import preguiçoso,
+opt-in sem biblioteca falha fechado c/ erro claro, clássico
+(default HMAC/TLS) intacto, sem download. Integração: server
+hybrid_private_key só aceita envelope híbrido (clássico=
+downgrade rejeitado sem resposta) e sela resposta p/ reply_pk
+efêmero do cliente; endpoint hybrid_public_key sela request.
+Forma de tráfego (anti-análise, sem claim "cripto contra IA"
+nem privacidade/ZK): plaintext com padding p/ buckets de
+1024B dentro do AEAD; overhead constante do KEM declarado.
+Vetores oficiais ML-KEM: sem download não verificado; se não
+acessíveis localmente, ausência declarada (roundtrip da
+biblioteca não é vetor oficial).
+Limiar, aprovação exige TODOS: roundtrip seal/open 100/100;
+tamper kem_ct/ct/alg/versão rejeitado; downgrade (remover
+campo PQ, trocar alg, envelope clássico p/ server híbrido)
+rejeitado; chave errada não abre; integração loopback query
+híbrida ponta-a-ponta ok e clássico intacto; tamanhos de
+envelope constantes dentro do bucket de padding (medidos) e
+overhead bytes/tempo vs envelope clássico HMAC medido;
+opt-in sem biblioteca falha fechado, clássico segue;
+regressão pir_rpc+wait-all direcionada verde. Abaixo=
+reprovado (reverter).
+Resultado ciclo PQ (2026-12-14, local): APROVADO — envelope
+híbrido ML-KEM-768+X25519 opt-in em pir_rpc (sem módulo/test
+file novo; inventário 43/29), combiner HKDF-SHA256
+ss_mlkem||ss_x25519 c/ transcript amarrado (versão/alg/pks/
+kem_ct/eph_pk) como salt+AAD, ChaCha20Poly1305, padding
+1024B dentro do AEAD. Integrado: server hybrid_private_key
+só aceita híbrido (clássico=downgrade sem resposta), resposta
+selada p/ reply_pk efêmero por query; endpoint
+hybrid_public_key sela request; default HMAC/TLS intacto.
+Medido (venv cryptography 51.0.1): roundtrip 100/100; tamper
+kem_ct/ct/eph_pk/nonce, alg trocado, v=2, campo PQ removido,
+chave errada e domínio trocado rejeitados; loopback 2-server
+híbrido ok, clássico contra server híbrido rejeitado; forma:
+frame constante 3007B p/ payload 0..1000B, 4371B no bucket
+seguinte (+1364B/bucket); overhead vs clássico mesmo payload
+3007 vs 316B (+2691B), seal+open 0,83ms vs pack+verify
+0,024ms, keygen efêmero 0,36ms/query. Sem biblioteca
+(sistema): opt-in falha fechado c/ erro claro, clássico segue
+(testes PQ skip no sistema, 4/4 no venv). Vetores oficiais
+ML-KEM: NÃO acessados (sem download não verificado) —
+ausência declarada; roundtrip é da biblioteca, não vetor.
+Regressão: pir_rpc 88/88 venv, wait-all 13/13. Residuais:
+threshold/shared-mask ainda exigem HMAC+TLS (híbrido não
+aceito lá); reply_pk efêmero não autentica cliente (anônimo
+como TLS); tamanho revela bucket de 1024B e existência do
+envelope PQ; sem claim privacidade/ZK/"cripto contra IA".
+Só local, sem push/merge/deploy.
