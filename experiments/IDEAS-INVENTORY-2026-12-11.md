@@ -7958,3 +7958,69 @@ Testes: 1048-1067 20/20; test_simulator 973/974 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1068-1087: limiares pre-fixados (2026-12-14, antes de implementar)
+1068 superficie: pin repetido mesmo space idempotente,
+mesmo tab, tabs unico, active intacto.
+1069 offline: busca token do titulo retorna item exato.
+1070 namespace: curto + mineralogia/mineralogy
+(metamineralogia, mineralogymeta) recusado; lojamineralogy ok.
+1071 overlay: ceratoconjuntivite/keratoconjunctivitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1072 PQ (sem claim PQ): coeficientes t multiplos de 211
+recusados puro/hibrido; legitimo valida.
+1073 superficie: unpin sem tab ValueError, tabs/active intactos.
+1074 offline: put novo anexa ref ao fim, fetch exato.
+1075 namespace: curto + estratigrafia/stratigraphy
+(metaestratigrafia, stratigraphymeta) recusado;
+lojastratigraphy ok.
+1076 overlay: endoftalmite/endophthalmitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1077 PQ (sem claim PQ): rho todos multiplos de 211
+nao-constante recusado puro/hibrido; legitimo valida.
+1078 superficie: fechar space nao-active com pin, active
+intacto, tabs vazio, spaces exato.
+1079 offline: fila flush total retorna 2, pendente vazio.
+1080 namespace: curto + paleontologia/paleontology
+(metapaleontologia, paleontologymeta) recusado;
+lojapaleontology ok.
+1081 overlay: panoftalmite/panophthalmitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1082 PQ (sem claim PQ): coeficientes t periodo 45
+exato recusados puro/hibrido; legitimo valida.
+1083 superficie: focus volta ao primeiro, active exato,
+spaces ordem intacta.
+1084 offline: busca sem hit retorna vazio, refs intactos.
+1085 namespace: curto + sedimentologia/sedimentology
+(metasedimentologia, sedimentologymeta) recusado;
+lojasedimentology ok.
+1086 overlay: meibomite/meibomitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1087 PQ (sem claim PQ): rho todos multiplos de 223
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1068-1087: veredito (2026-12-14)
+1068 pin repetido idempotente. 1069 busca token titulo.
+1070 mineralogia/mineralogy vestido recusado.
+1071 ceratoconjuntivite/keratoconjunctivitis recusados.
+1072 t multiplo de 211 recusado puro/hibrido.
+1073 unpin sem tab ValueError. 1074 put novo anexa ref.
+1075 estratigrafia/stratigraphy vestido recusado.
+1076 endoftalmite/endophthalmitis recusados.
+1077 rho multiplo de 211 recusado puro/hibrido.
+1078 fechar nao-active remove pin, active intacto.
+1079 flush total 2 pendente vazio.
+1080 paleontologia/paleontology vestido recusado.
+1081 panoftalmite/panophthalmitis recusados.
+1082 t periodo 45 exato recusado puro/hibrido.
+1083 focus volta primeiro. 1084 busca sem hit vazio.
+1085 sedimentologia/sedimentology vestido recusado.
+1086 meibomite/meibomitis recusados. 1087 rho multiplo
+de 223 recusado puro/hibrido.
+Testes: 1068-1087 20/20; test_simulator 993/994 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
