@@ -3666,3 +3666,181 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
             {"a": 1})
+
+    def test_decode_b64_canonical_without_reencode(self):
+        # Cycle 78: pad-bit check must accept/reject exactly
+        # what the old decode+re-encode comparison did
+        # (oracle below), including malformed padding.
+        import random
+
+        def oracle(value):
+            try:
+                decoded = base64.b64decode(
+                    value.encode("ascii"), validate=True)
+            except (ValueError, UnicodeEncodeError):
+                return None
+            if base64.b64encode(decoded).decode(
+                    "ascii") != value:
+                return None
+            return decoded
+
+        cases = ["", "AAA=", "AAE=", "AQ==", "AAAA", "AB==",
+                 "AR==", "AAB=", "AAC=", "AAA", "AA=A", "====",
+                 "A===", "AA==AA==", "QUJD", "QUJD\n", "QUJé",
+                 "QUJDRA==", "QUJDREY=", "QUJDREVG"]
+        rng = random.Random(78)
+        alphabet = pir_rpc._B64_ALPHABET + "="
+        for _ in range(500):
+            cases.append("".join(
+                rng.choice(alphabet)
+                for _ in range(rng.choice((4, 8, 12)))))
+        for _ in range(100):
+            cases.append(base64.b64encode(
+                rng.randbytes(rng.randrange(0, 64))).decode())
+        for value in cases:
+            expected = oracle(value)
+            if expected is None:
+                with self.assertRaises(PirRpcProtocolError):
+                    pir_rpc._decode_b64(value, "field")
+            else:
+                self.assertEqual(
+                    pir_rpc._decode_b64(value, "field"),
+                    expected, value)
+        for value in (None, 123, b"QUJD"):
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._decode_b64(value, "field")
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+
+    def test_hybrid_nonzero_padding_rejected(self):
+        # Cycle 79: AEAD-valid envelope whose padding carries
+        # a non-zero byte (first/middle/last) still rejects;
+        # the zero-padded control opens identically. Anyone
+        # can seal to a public key, so this is sender-crafted.
+        pk, sk = generate_hybrid_kem_keypair()
+        _, serialization, mlkem, X25519PrivateKey, \
+            X25519PublicKey, ChaCha20Poly1305, _ = \
+            pir_rpc._hybrid_crypto()
+        body = pir_rpc._canonical_json({"a": 1})
+        padded_len = 65536
+
+        def craft(pad_offset):
+            ephemeral = X25519PrivateKey.generate()
+            ephemeral_pk = ephemeral.public_key().public_bytes(
+                serialization.Encoding.Raw,
+                serialization.PublicFormat.Raw)
+            ss_x25519 = ephemeral.exchange(
+                X25519PublicKey.from_public_bytes(pk[1184:]))
+            ss_mlkem, kem_ct = mlkem.MLKEM768PublicKey \
+                .from_public_bytes(pk[:1184]).encapsulate()
+            transcript = pir_rpc._hybrid_transcript(
+                pk, kem_ct, ephemeral_pk)
+            key = pir_rpc._hybrid_derive(
+                ss_mlkem + ss_x25519, transcript,
+                _REQUEST_DOMAIN)
+            plaintext = bytearray(
+                len(body).to_bytes(4, "big") + body
+                + bytes(padded_len - len(body) - 4))
+            if pad_offset is not None:
+                plaintext[4 + len(body) + pad_offset] = 1
+            nonce = secrets.token_bytes(12)
+            ciphertext = ChaCha20Poly1305(key).encrypt(
+                nonce, bytes(plaintext),
+                transcript + _REQUEST_DOMAIN)
+            envelope = {
+                "v": 1, "alg": HYBRID_KEM_ALG,
+                "kem_ct": base64.b64encode(kem_ct).decode(),
+                "eph_pk": base64.b64encode(
+                    ephemeral_pk).decode(),
+                "nonce": base64.b64encode(nonce).decode(),
+                "ct": base64.b64encode(ciphertext).decode(),
+            }
+            return pir_rpc._canonical_json(envelope)
+
+        self.assertEqual(
+            hybrid_kem_open(sk, craft(None), _REQUEST_DOMAIN),
+            {"a": 1})
+        pad_len = padded_len - len(body) - 4
+        for offset in (0, pad_len // 2, pad_len - 1):
+            with self.assertRaises(PirRpcProtocolError) as cm:
+                hybrid_kem_open(
+                    sk, craft(offset), _REQUEST_DOMAIN)
+            self.assertEqual(
+                str(cm.exception), "invalid hybrid padding")
+        for pad in (1024, 65536):
+            frame = hybrid_kem_seal(
+                pk, {"a": 1}, _REQUEST_DOMAIN, pad_bytes=pad)
+            self.assertEqual(
+                hybrid_kem_open(
+                    sk, frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+
+    def test_hybrid_envelope_canonical_template_no_redump(self):
+        # Cycle 80: canonical form checked against a fixed
+        # template (no _canonical_json redump of the whole
+        # pre-auth envelope); every non-canonical encoding
+        # of the same envelope still rejects before derive.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        while b"/" not in json.loads(frame[4:])["ct"].encode():
+            frame = hybrid_kem_seal(
+                pk, {"a": 1}, _REQUEST_DOMAIN)
+        raw = frame[4:]
+        envelope = json.loads(raw)
+        reordered = json.dumps(
+            {"v": 1, "alg": envelope["alg"],
+             "kem_ct": envelope["kem_ct"],
+             "eph_pk": envelope["eph_pk"],
+             "nonce": envelope["nonce"],
+             "ct": envelope["ct"]},
+            separators=(",", ":")).encode()
+        variants = (
+            raw.replace(b'"v":1', b'"v": 1'),
+            reordered,
+            raw.replace(b"MLKEM768", b"\\u004dLKEM768"),
+            raw.replace(b"/", b"\\/", 1),
+            raw.replace(b'"v":1', b'"v":1.0'),
+            raw.replace(b'"v":1', b'"v":true'),
+        )
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for variant in variants:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(
+                        sk, variant, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+        canonical_calls = 0
+        real_canonical = pir_rpc._canonical_json
+
+        def counting_canonical(value):
+            nonlocal canonical_calls
+            canonical_calls += 1
+            return real_canonical(value)
+
+        with mock.patch.object(pir_rpc, "_canonical_json",
+                               counting_canonical):
+            parsed = pir_rpc._parse_hybrid_envelope(raw)
+        self.assertEqual(canonical_calls, 0)
+        self.assertEqual(
+            [len(part) for part in parsed],
+            [1088, 32, 12, 1040])
+        self.assertEqual(
+            hybrid_kem_open(sk, raw, _REQUEST_DOMAIN),
+            {"a": 1})
+        prepared = (pir_rpc._prepare_hybrid_private_key(sk),)
+        self.assertEqual(
+            pir_rpc._hybrid_kem_open_any(
+                prepared, raw, _REQUEST_DOMAIN), {"a": 1})

@@ -579,19 +579,35 @@ def _parse_hybrid_envelope(raw: bytes):
             or envelope["alg"] != HYBRID_KEM_ALG:
         raise PirRpcProtocolError(
             "hybrid envelope version/alg rejected (no downgrade)")
+    kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
+    ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
+    nonce = _decode_b64(envelope["nonce"], "nonce")
+    ciphertext = _decode_b64(envelope["ct"], "ct")
     # Cycle 68: one wire encoding per envelope. Field base64
     # was already canonical, but the JSON was not: whitespace,
     # key order, \u escapes, "v":true and "v":1.0 all opened
     # the same envelope (encoding malleability / parser
     # differentials). Seal emits canonical JSON, so honest
     # frames are unchanged; reject before decapsulation.
-    if raw != _canonical_json(envelope):
+    # Cycle 80: v/alg are exact constants above and the four
+    # fields just passed canonical-base64 validation, so no
+    # field can need a JSON escape and the canonical form is
+    # this fixed template; concatenating it avoids re-dumping
+    # a frame-sized envelope pre-authentication. A non-base64
+    # field now rejects in _decode_b64 first, with the same
+    # protocol error.
+    if raw != b"".join((
+            b'{"alg":"', HYBRID_KEM_ALG.encode("ascii"),
+            b'","ct":"', envelope["ct"].encode("ascii"),
+            b'","eph_pk":"',
+            envelope["eph_pk"].encode("ascii"),
+            b'","kem_ct":"',
+            envelope["kem_ct"].encode("ascii"),
+            b'","nonce":"',
+            envelope["nonce"].encode("ascii"),
+            b'","v":1}')):
         raise PirRpcProtocolError(
             "hybrid envelope is not canonical JSON")
-    kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
-    ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
-    nonce = _decode_b64(envelope["nonce"], "nonce")
-    ciphertext = _decode_b64(envelope["ct"], "ct")
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
             or len(nonce) != 12 or len(ciphertext) < 16 + 4:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
@@ -636,8 +652,13 @@ def _hybrid_kem_open_parsed(prepared, parsed,
     if len(plaintext) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError("invalid hybrid padding")
     body_len = int.from_bytes(plaintext[:4], "big")
-    if not 0 < body_len <= len(plaintext) - 4 or any(
-            plaintext[4 + body_len:]):
+    # Cycle 79: padding is zero bytes by construction; count
+    # them at C speed in place instead of any() iterating
+    # (and slicing/copying) up to ~1.5MB of zeros in Python
+    # on every honest open with a large pad/bucket.
+    if not 0 < body_len <= len(plaintext) - 4 or \
+            plaintext.count(0, 4 + body_len) != \
+            len(plaintext) - 4 - body_len:
         raise PirRpcProtocolError("invalid hybrid padding")
     body = plaintext[4:4 + body_len]
     payload = _parse_envelope_json(body)
@@ -761,14 +782,29 @@ def _write_frame(writer: asyncio.StreamWriter, framed: bytes) -> None:
     writer.write(framed)
 
 
+_B64_ALPHABET = (
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "abcdefghijklmnopqrstuvwxyz0123456789+/")
+
+
 def _decode_b64(value: object, field_name: str) -> bytes:
     if not isinstance(value, str):
         raise PirRpcProtocolError(f"{field_name} must be base64 text")
     try:
-        decoded = base64.b64decode(value.encode("ascii"), validate=True)
-    except (ValueError, UnicodeEncodeError) as exc:
+        decoded = base64.b64decode(value, validate=True)
+    except ValueError as exc:
         raise PirRpcProtocolError(f"{field_name} is not valid base64") from exc
-    if base64.b64encode(decoded).decode("ascii") != value:
+    # Cycle 78: canonical means exactly what b64encode would
+    # emit. With validate=True the alphabet/padding placement
+    # is already strict, so the only remaining freedom is the
+    # discarded pad bits in the final group; checking them
+    # directly avoids re-encoding (and copying) a potentially
+    # frame-sized field pre-authentication just to compare.
+    if len(value) % 4 or (
+            value.endswith("==")
+            and _B64_ALPHABET.index(value[-3]) & 0xF) or (
+            value.endswith("=") and not value.endswith("==")
+            and _B64_ALPHABET.index(value[-2]) & 0x3):
         raise PirRpcProtocolError(f"{field_name} is not canonical base64")
     return decoded
 

@@ -2624,3 +2624,117 @@ segue ~0,1ms (generate+exchange) antes do nonce, por
 desenho do ciclo 65; tabelas de traducao sao constantes
 de modulo. Sem claim privacidade/ZK. So local, sem
 push/merge/deploy.
+
+## Ciclo 78: base64 canonico sem re-encode — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _decode_b64 decodifica e
+re-encoda o resultado p/ conferir canonico — ct de
+349.528 chars: mediana 3,06ms/30 runs vs 1,00ms do
+b64decode(validate=True) sozinho (maquina com variancia;
+probe repetido deu 12,9 vs 0,67ms). Pre-auth no envelope
+hibrido e em todo campo b64 do RPC. Desenho: canonico <=>
+comprimento multiplo de 4, decode validate=True ok e bits
+de padding zerados (ultimo grupo "xx==": nibble baixo do
+2o char = 0; "xxx=": 2 bits baixos do 3o char = 0); sem
+re-encode nem encode("ascii") previo. Prototipo fora do
+repo: 0 divergencias vs logica antiga em 422.234 casos
+(exaustivo len<=5 sobre alfabeto c/ invalidos + 20.000
+semeados len 4/8/12). Fio inalterado. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: equivalencia com oraculo
+(logica antiga) em teste deterministico (variantes de
+padding/bits/alfabeto/comprimento + 500 strings semeadas);
+nao-canonicos ("AB==", "AAB=", "AAA", "AA=A") rejeitados,
+canonicos ("AAA=", "AAE=", "AQ==", "") identicos;
+seal/open honesto inalterado; mediana _decode_b64 de
+349.528 chars <=1,8ms em probe de 30 runs (baseline
+3,06ms); regressao hybrid verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 78 (2026-12-14, local): APROVADO — canonico
+conferido por comprimento + bits de padding, sem re-encode
+nem encode previo (comprimento real do probe: 349.548
+chars, nao 349.528 como no pre-registro). Medido:
+equivalencia exata com o oraculo (logica antiga) em 619
+casos do teste (padding/bits/alfabeto/comprimento/nao-ASCII
++ 500 semeados + 100 honestos) e 422.234 do prototipo;
+"AB=="/ "AAB="/ "AAA"/ "AA=A" rejeitados, "AAA="/ "AAE="/
+"AQ=="/ "" identicos; mediana _decode_b64 0,979-1,031ms
+em 3 probes de 30 runs (baseline 3,06ms, limiar <=1,8ms).
+Regressao: hybrid+decode 23/23; pir_remote_fail_closed+
+pir_two_server 23/23. Residuais: decode do campo segue
+O(n) pre-auth (inevitavel p/ usar os bytes); ct gigante
+ainda paga parse JSON + redump canonico do envelope.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 79: scan de padding hibrido em C (count) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: abertura confere padding
+zerado com any(plaintext[4+body_len:]), loop Python por
+byte sobre ate ~1,5MB de zeros no caminho honesto (pad
+opt-in de 65.536B c/ payload pequeno = ~65,5KB de zeros;
+bucket grande idem). any(b"\x00"*65536) mediana
+0,427-0,446ms/30 runs; any de 1MiB de zeros 50,9ms.
+Desenho: padding.count(0) == len(padding) (scan em C,
+sem copia; count(0) de 65.536B = 0,037ms, de 1MiB =
+0,596ms no mesmo probe). Mesmo predicado exato. Fio
+inalterado. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: envelope AEAD-valido c/
+byte nao-zero na 1a, do meio e ultima posicao do padding
+rejeitado ("invalid hybrid padding") e controle zerado
+identico abre; seal/open pad 1024 e 65536 inalterados;
+mediana do scan de 65.536B zerados <=0,1ms em probe de
+30 runs (baseline any 0,427ms); regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 79 (2026-12-14, local): APROVADO — padding
+conferido com plaintext.count(0, 4+body_len) em C, sem
+fatia/copia. Medido: envelope AEAD-valido crafted c/ byte
+nao-zero na 1a/do meio/ultima posicao do padding de
+65.536B rejeitado ("invalid hybrid padding") 3/3, controle
+zerado abre {"a":1}; seal/open pad 1024 e 65536
+inalterados; scan de 65.525B zerados mediana 0,037ms em
+3 probes de 30 runs (baseline any 0,427-0,446ms, limiar
+<=0,1ms). Regressao: hybrid+decode+padding 24/24;
+pir_remote_fail_closed+pir_two_server 23/23. Residuais:
+count varre o padding inteiro mesmo c/ nao-zero no inicio
+(any parava cedo; no caminho honesto e no crafted de
+padding sujo no fim o count ganha; AEAD ja autentica o
+plaintext, padding sujo so vem de quem selou). Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 80: envelope canonico por template, sem redump JSON — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 78: _parse_hybrid_envelope confere JSON
+canonico (ciclo 68) re-dumpando o envelope inteiro com
+_canonical_json, pre-auth — envelope de 351.163B (ct de
+262.160B): redump mediana 2,4-4,5ms/30 runs, parse total
+3,0-9,0ms (variancia alta da maquina). Desenho: v/alg ja
+sao constantes exatas e os 4 campos, apos _decode_b64
+canonico (ciclo 78), so contem alfabeto b64 (sem escape
+JSON possivel); logo o canonico e um template fixo
+{"alg":...,"ct":...,"eph_pk":...,"kem_ct":...,"nonce":...,
+"v":1} montavel por concatenacao (prototipo: template ==
+redump byte a byte, 0,082ms). Campo nao-b64 passa a
+rejeitar no decode antes do check canonico (mesmo
+PirRpcProtocolError; generico na rotacao). Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: variantes nao-canonicas
+(espaco, ordem de chaves, escape \u no alg, escape \/ no
+ct, "v":1.0, "v":true) rejeitadas c/ derive_calls=0;
+_canonical_json_calls=0 durante _parse_hybrid_envelope
+honesto (baseline 1); template de 351.163B mediana
+<=0,2ms/30 runs; seal/open honesto e rotacao inalterados;
+regressao hybrid verde. Abaixo=reprovado (reverter).
+Resultado ciclo 80 (2026-12-14, local): APROVADO — canonico
+conferido contra template fixo montado com b"".join apos
+_decode_b64 canonico dos campos, sem redump JSON. Medido:
+6/6 variantes nao-canonicas (espaco, ordem, \u no alg,
+\/ no ct, "v":1.0, "v":true) rejeitadas c/ derive_calls=0;
+_canonical_json_calls=0 no parse honesto (baseline 1);
+template de 351.163B mediana 0,018-0,029ms em 3 probes de
+30 runs (limiar <=0,2ms; redump no mesmo probe
+0,95-1,01ms; concatenacao com + mediu 0,41ms p/ o ct so,
+por isso join); seal/open e rotacao inalterados.
+Regressao: hybrid+decode+padding+template 25/25;
+pir_remote_fail_closed+pir_two_server+pir_rpc_tls 34/34;
+test_pir_rpc.py completo 110/110. Residuais: parse JSON e
+decode b64 do ct seguem O(n) pre-auth; campo nao-b64
+rejeita no decode antes do check canonico (mesmo erro de
+protocolo, generico na rotacao). Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
