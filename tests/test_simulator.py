@@ -2362,3 +2362,122 @@ class Cycles120To124Tests(unittest.TestCase):
                 validate_key_record(KeyRecord(
                     kem + "+x25519", key + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_218_surface_reserved_label_anywhere(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        for bad in ("aurix.loja", "loja.embedded", "x.aurix.y"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+        e = EmbeddedAurix(s)
+        s.grant("aurix.embedded", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            e.transfer_selection(a, "texto", now=1_000), "texto")
+
+    def test_219_offline_accent_insensitive_search(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine([
+            ContentItem("aurix:a", "Conteúdo", "informação útil", ()),
+            ContentItem("aurix:b", "Guia", "conteudo simples", ())])
+        self.assertEqual(
+            {i.ref for i in e.search("conteudo")},
+            {"aurix:a", "aurix:b"})
+        self.assertEqual(
+            {i.ref for i in e.search("informacao")}, {"aurix:a"})
+        self.assertEqual(
+            {i.ref for i in e.search("útil")}, {"aurix:a"})
+
+    def test_220_namespace_three_short_names(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("apimailwww", "metarootapi",
+                           "wwwapimail"))
+        for ok in ("mailbox", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_221_overlay_labelled_session(self) -> None:
+        self._overlay_bad(
+            ("sessionid=abc123def456",
+             "session_id: abc123def456",
+             "SESSION=abc123def456"),
+            "sessao de cinema amanha sem valor")
+
+    @staticmethod
+    def _kem_key(size, coeffs):
+        t = bytearray()
+        for i in range(0, len(coeffs), 2):
+            c0, c1 = coeffs[i], coeffs[i + 1]
+            t += bytes((c0 & 0xFF,
+                        ((c0 >> 8) & 0x0F) | ((c1 & 0x0F) << 4),
+                        c1 >> 4))
+        assert len(t) == size - 32
+        return bytes(t) + bytes([7]) * 32
+
+    def test_222_pq_ml_kem_arithmetic_progression(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            key = self._kem_key(
+                size, [(100 + 37 * i) % 3329 for i in range(n)])
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_223_surface_punycode_origin(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); s.open_space("loja.aegis")
+        for bad in ("xn--loja-9ua.aegis", "loja.xn--aegis-9ua"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+
+    def test_224_offline_control_chars_in_item(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for bad in (ContentItem("aurix:a", "T\x1b[31m", "corpo", ()),
+                    ContentItem("aurix:b", "T", "corpo\x00x", ())):
+            with self.assertRaises(ValueError):
+                e.put(bad)
+        self.assertEqual(e.refs(), ())
+        e.put(ContentItem("aurix:c", "T", "linha\n\tcomum", ()))
+        self.assertEqual(len(e.search("comum")), 1)
+
+    def test_225_namespace_short_two_letter_affix(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("xxmeta", "metaxx", "zzapi", "rootzz",
+                           "meu-xxmeta"))
+        for ok in ("metodo", "mailbox", "loja"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_226_overlay_html_entity_secret(self) -> None:
+        self._overlay_bad(
+            ("api_key&#61;abc123def456",
+             "senha&#58;abc123def456",
+             "&#97;pi_key=abc123def456"),
+            "peixe &amp; salada no almoco")
+
+    def test_227_pq_ml_kem_half_range_coefficients(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            for pair in ((2000, 2501), (100, 901)):
+                key = self._kem_key(size, list(pair) * (n // 2))
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(kem, key))
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(
+                        kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))

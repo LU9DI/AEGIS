@@ -349,11 +349,22 @@ def normalize_alias(alias: object) -> str:
     # (metameta, wwwwww) or two concatenated (apimail,
     # rootmail) is the same impersonation.
     def _short_combo(t: str) -> bool:
+        # Cycle 220: any count >=2 of short names concatenated
+        # (apimailwww), via segmentation DP.
         short = {n for n in _RESERVED_ALIASES
                  | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
-        return any(t == n * k for n in short for k in (2, 3)) \
-            or any(t[:i] in short and t[i:] in short
-                   for i in range(3, len(t) - 2))
+        reach = {0}
+        for i in range(len(t)):
+            if i in reach:
+                reach |= {i + len(n) for n in short
+                          if t.startswith(n, i)}
+        return len(t) in reach and t not in short
+    # Cycle 225: short brand/reserved with a two-letter
+    # prefix/suffix (xxmeta, rootzz); cycle 195 was one letter.
+    def _short_affix2(t: str) -> bool:
+        short = {n for n in _RESERVED_ALIASES
+                 | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+        return t[2:] in short or t[:-2] in short
     # Cycle 210: digit-prefixed brand/reserved (123meta,
     # 1api); cycle 215: digit-split brand (goo2gle).
     def _digit_affix(t: str) -> bool:
@@ -374,6 +385,7 @@ def normalize_alias(alias: object) -> str:
             or _transposed(variant) or _deleted(variant)
             or _edit1(variant) or _reversed(variant)
             or _short_affix(variant) or _short_combo(variant)
+            or _short_affix2(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg) or _digit_affix(seg)
                    for seg in folded.split("-")) \
@@ -599,7 +611,9 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|password|senha)\s+[A-Za-z0-9._~+/-]{12,}"
     # Cycle 216: single-quoted labelled secret (dict repr).
     r"|'(?:access_token|refresh_token|client_secret|password"
-    r"|senha|api_key|private_key(?:_id)?)'\s*:\s*'[^']+')")
+    r"|senha|api_key|private_key(?:_id)?)'\s*:\s*'[^']+'"
+    # Cycle 221: labelled session id is a credential too.
+    r"|\b(?:sessionid|session_id|session)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -645,6 +659,10 @@ class TabWorkspace:
         # named principal (127.0.0.1, 12345).
         if all(label.isdigit() for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 223: punycode label can render as a lookalike
+        # of a named principal; refuse it as an origin.
+        if any(label.startswith("xn--") for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
         if len(canonical) > 253 or any(
                 not 1 <= len(label) <= 63 or not _re.match(
                     r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$", label)
@@ -661,10 +679,11 @@ class TabWorkspace:
         # is the same impersonation.
         # Cycle 203: single reserved labels too (aurix,
         # aegis, embedded impersonate the principals).
-        if origin in ("aurix", "aegis", "embedded",
-                      "aurix.embedded") or origin.endswith(
-                ".aurix.embedded") or origin.startswith(
-                "aurix.embedded."):
+        # Cycle 218: an aurix/embedded label in any position
+        # impersonates the embedded principal.
+        if origin == "aegis" or any(
+                label in ("aurix", "embedded")
+                for label in origin.split(".")):
             raise ValueError("origin is reserved")
         return self._create_tab(origin)
 
@@ -739,9 +758,9 @@ class TabWorkspace:
         # Cycle 188: no grant to/from a reserved-origin
         # variant (cycle 183); aurix.embedded itself is the
         # legitimate embedded principal and stays grantable.
-        if any(o in ("aurix", "aegis", "embedded")
-               or o.endswith(".aurix.embedded")
-               or o.startswith("aurix.embedded.")
+        if any(o == "aegis" or (o != "aurix.embedded" and any(
+                label in ("aurix", "embedded")
+                for label in o.split(".")))
                for o in (source, target)):
             raise ValueError("origin is reserved")
         grant = TabGrant(source, target, scope, expires_at)
@@ -788,6 +807,14 @@ class TabWorkspace:
                     raise PermissionError(
                         "payload looks like a credential; "
                         "refusing to paste")
+        # Cycle 226: HTML entities must not smuggle a labelled
+        # secret either (api_key&#61;...); decode and re-check.
+        if "&" in text:
+            from html import unescape as _unescape
+            if _CREDENTIAL_PATTERNS.search(_unescape(text)):
+                raise PermissionError(
+                    "payload looks like a credential; "
+                    "refusing to paste")
         return text
 
     def transfer_selection(self, source_tab: int, target_tab: int,
@@ -1255,9 +1282,17 @@ class OfflineFirstEngine:
             self.put(item)
 
     @staticmethod
-    def _tokens(item: ContentItem) -> set[str]:
-        return set(re.findall(r"[a-z0-9]+",
-                              (item.title + " " + item.body).lower()))
+    def _fold(text: str) -> str:
+        # Cycle 219: accent-insensitive offline search, so
+        # "conteudo" finds "conteúdo" and vice versa.
+        return "".join(
+            ch for ch in _unicodedata.normalize("NFKD", text)
+            if not _unicodedata.combining(ch)).lower()
+
+    @classmethod
+    def _tokens(cls, item: ContentItem) -> set[str]:
+        return set(re.findall(
+            r"[a-z0-9]+", cls._fold(item.title + " " + item.body)))
 
     def _unindex(self, item: ContentItem) -> None:
         for token in self._tokens(item):
@@ -1296,7 +1331,7 @@ class OfflineFirstEngine:
         if not isinstance(query, str) or not query.strip() \
                 or len(query) > 512:
             raise ValueError("query must be bounded text")
-        tokens = re.findall(r"[a-z0-9]+", query.lower())
+        tokens = re.findall(r"[a-z0-9]+", self._fold(query))
         # Cycle 214: tokenless query is not a search.
         if not tokens:
             raise ValueError("query must contain a token")
@@ -1570,6 +1605,11 @@ def _validate_content_item(item: object) -> ContentItem:
     if len(item.title) > 512 or len(item.links) > 256 or \
             len(item.body.encode("utf-8")) > 256 * 1024:
         raise ValueError("content item exceeds size bounds")
+    # Cycle 224: control characters (terminal escapes, NUL)
+    # in cached content fail closed; newline/tab stay legal.
+    if any((ord(c) < 32 and c not in "\n\t\r") or ord(c) == 127
+           for c in item.title + item.body):
+        raise ValueError("content item has control characters")
     for link in item.links:
         _check_local_ref(link)
     return item
@@ -1686,7 +1726,17 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     # of one parity is likewise degenerate (near-uniform).
     if sum(1 for b in key[-32:] if b) <= 2:
         return True
-    return all(c % 2 == coeffs[0] % 2 for c in coeffs)
+    if all(c % 2 == coeffs[0] % 2 for c in coeffs):
+        return True
+    # Cycle 222: coefficients in arithmetic progression mod q
+    # are constructed, not sampled. Cycle 227: all coefficients
+    # in one half of [0, q) likewise (near-uniform expected).
+    diffs = {(b - a) % 3329
+             for a, b in zip(coeffs, coeffs[1:])}
+    if len(diffs) == 1:
+        return True
+    return all(c < 1665 for c in coeffs) or \
+        all(c >= 1665 for c in coeffs)
 
 
 def validate_key_record(record: object) -> KeyRecord:

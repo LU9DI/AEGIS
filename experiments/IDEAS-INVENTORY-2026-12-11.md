@@ -4854,3 +4854,52 @@ paridade recusado puro/hibrido. Testes: 208-217
 pre-existente (cryptography ausente). 43/29. AGPL
 provavel nao aplicada. Sem claim privacidade/ZK/PQ.
 So local, sem push/merge/deploy.
+
+## Ciclos 218-227: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+218 superficie: rotulo aurix/embedded em qualquer posicao
+(aurix.loja, loja.embedded, x.aurix.y) recusado open+grant;
+loja.aegis abre e aurix.embedded legitimo transfere.
+219 offline: busca sem acento encontra item acentuado e
+busca acentuada encontra item sem acento (conteudo/conteúdo).
+220 namespace: tres nomes curtos reservados/marca
+concatenados (apimailwww, metarootapi) recusados
+normalize/status/register, claim nao verifica; mailbox ok.
+221 overlay: sessao rotulada (sessionid=, session_id:,
+SESSION=) recusada paste+confirmacao; texto legitimo passa.
+222 PQ (sem claim PQ): ml-kem com coeficientes t em
+progressao aritmetica mod 3329 recusado puro e em hibrido;
+legitimo valida.
+223 superficie: origem punycode (xn--...) recusada
+open+grant; loja.aegis abre.
+224 offline: item com caractere de controle em
+titulo/corpo recusado no put sem entrar no cache; texto
+com quebra de linha/tab entra e busca encontra.
+225 namespace: marca/reservado curto com afixo de 2
+letras (xxmeta, metaxx, zzapi, rootzz) recusado
+normalize/status/register, claim nao verifica; metodo ok.
+226 overlay: segredo rotulado com entidade HTML
+(api_key&#61;..., senha&#58;...) recusado
+paste+confirmacao; texto legitimo com &amp; passa.
+227 PQ (sem claim PQ): ml-kem com todos os coeficientes
+t numa so metade de [0,3329) recusado puro e em hibrido;
+legitimo misto valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 218-227 (2026-12-14): 10/10 aprovados nos
+limiares. 218 rotulo aurix/embedded em qualquer posicao
+recusado open+grant, aurix.embedded transfere. 219 busca
+offline insensivel a acento nos dois sentidos. 220 tres
+curtos concatenados recusados normalize/status/register/
+claim. 221 sessionid/session_id/SESSION recusados
+paste+confirmacao. 222 ml-kem t em progressao aritmetica
+mod 3329 recusado puro/hibrido. 223 origem xn-- recusada
+open+grant. 224 controle em titulo/corpo recusado no put
+sem entrar no cache; \n/\t ok. 225 curto com afixo de 2
+letras recusado. 226 segredo com entidade HTML recusado
+paste+confirmacao. 227 ml-kem t numa so metade de
+[0,3329) recusado puro/hibrido. Testes: 218-227 10/10;
+test_simulator 133/134, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.
