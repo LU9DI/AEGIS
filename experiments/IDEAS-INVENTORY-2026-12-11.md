@@ -5224,3 +5224,82 @@ meta2online/api2024ajuda recusados; loja2online ok.
 pre-existente (cryptography ausente). 43/29. AGPL
 provavel nao aplicada. Sem claim privacidade/ZK/PQ.
 So local, sem push/merge/deploy.
+
+## Ciclos 308-327: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+308 superficie: ref local com "~" ou "!" recusado antes da
+engine; ref legitimo abre.
+309 offline: item com corpo vazio/so espacos recusado no
+put sem entrar no cache; item legitimo entra.
+310 namespace: curto marca/reservado + gratis/free/promo
+concatenado (metagratis, freemeta, metapromo) recusado
+normalize/status/register, claim nao verifica; lojagratis ok.
+311 overlay: email/e-mail rotulado recusado
+paste+confirmacao; texto legitimo passa.
+312 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 23 recusado puro/hibrido; legitimo valida.
+313 superficie: origem com rotulo aurix/embedded vestido
+com digito (aurix2, 2embedded) recusada open+grant;
+aurix.embedded transfere.
+314 offline: construtor com refs duplicadas recusado sem
+cache parcial; refs distintas entram.
+315 namespace: curto marca/reservado + confirmado
+concatenado (metaconfirmado, confirmadometa) recusado
+normalize/status/register, claim nao verifica;
+lojaconfirmado ok.
+316 overlay: nome completo/full name rotulado recusado
+paste+confirmacao; texto legitimo passa.
+317 PQ (sem claim PQ): ml-kem com rho de periodo 5 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+318 superficie: ref local com "*" ou "," recusado antes
+da engine; ref legitimo abre.
+319 offline: corpus stub com refs duplicadas recusado na
+construcao; refs distintas constroem.
+320 namespace: curto marca/reservado + download/baixar
+concatenado (metadownload, baixarmeta) recusado
+normalize/status/register, claim nao verifica;
+lojadownload ok.
+321 overlay: nascimento/data de nascimento/date of birth
+rotulado recusado paste+confirmacao; texto legitimo passa.
+322 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 6 exato recusado puro/hibrido; legitimo valida.
+323 superficie: origem com rotulo aegis vestido com
+digito (aegis2, 2aegis) recusada open+grant;
+outra.aegis abre.
+324 offline: sync_from_peer com refs duplicadas do peer
+aplica 0 sem entrar no cache; peer legitimo aplica.
+325 namespace: curto marca/reservado + premium/vip
+concatenado (metapremium, vipmeta) recusado
+normalize/status/register, claim nao verifica;
+lojapremium ok.
+326 overlay: usuario/username/user id rotulado recusado
+paste+confirmacao; texto legitimo passa.
+327 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+multiplos de 4 (nem todos de 8) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 308-327 (2026-12-14): 20/20 aprovados nos
+limiares. 308 ref com ~/! recusado. 309 corpo vazio
+recusado sem entrar. 310 metagratis/freemeta/metapromo
+recusados; lojagratis ok. 311 email/e-mail recusados
+paste+confirmacao. 312 t multiplo de 23 recusado
+puro/hibrido. 313 aurix2/2embedded recusados open+grant,
+aurix.embedded transfere. 314 construtor duplicado
+recusado. 315 metaconfirmado/confirmadometa recusados;
+lojaconfirmado ok. 316 nome completo/full name recusados
+paste+confirmacao. 317 rho periodo 5 recusado
+puro/hibrido. 318 ref com */virgula recusado. 319 stub
+duplicado recusado. 320 metadownload/baixarmeta
+recusados; lojadownload ok. 321 nascimento/data de
+nascimento/date of birth recusados paste+confirmacao.
+322 t periodo 6 exato (nao 2/3) recusado puro/hibrido.
+323 aegis2/2aegis recusados open+grant; outra.aegis abre.
+324 peer duplicado aplica 0, legitimo aplica. 325
+metapremium/vipmeta recusados; lojapremium ok. 326
+usuario/username/user id recusados paste+confirmacao.
+327 rho multiplo de 4 recusado puro/hibrido. Testes:
+308-327 20/20; test_simulator 233/234, 1 erro ambiente
+pre-existente (cryptography ausente). 43/29. AGPL
+provavel nao aplicada. Sem claim privacidade/ZK/PQ.
+So local, sem push/merge/deploy.

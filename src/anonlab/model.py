@@ -437,7 +437,11 @@ def normalize_alias(alias: object) -> str:
                  "login", "entrar", "seguro",  # cycle 290
                  "brasil", "br",  # cycle 295
                  "original", "autentico",
-                 "confiavel")  # cycle 300
+                 "confiavel",  # cycle 300
+                 "gratis", "free", "promo",  # cycle 310
+                 "confirmado",  # cycle 315
+                 "download", "baixar",  # cycle 320
+                 "premium", "vip")  # cycle 325
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -720,7 +724,15 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:chave[ _-]?privada|private[ _-]?key)\s*[:=]\s*\S+"
     r"|\b(?:rg|passaporte|passport)\s*[:=]\s*\S+"
     r"|\b(?:cep|endere[c\u00e7]o|address)\s*[:=]\s*\S+"
-    r"|\b(?:telefone|whatsapp|phone)\s*[:=]\s*\S+)")
+    r"|\b(?:telefone|whatsapp|phone)\s*[:=]\s*\S+"
+    # Cycle 311: labelled email. Cycle 316: full name.
+    # Cycle 321: birth date. Cycle 326: username/user id.
+    r"|\be-?mail\s*[:=]\s*\S+"
+    r"|\b(?:nome[ _-]?completo|full[ _-]?name)\s*[:=]\s*\S+"
+    r"|\b(?:nascimento|data[ _-]?de[ _-]?nascimento"
+    r"|date[ _-]?of[ _-]?birth|dob)\s*[:=]\s*\S+"
+    r"|\b(?:usu[a\u00e1]rio|username|user[ _-]?id)"
+    r"\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -786,6 +798,15 @@ class TabWorkspace:
                 in ("aurix", "aegis", "embedded")
                 and label not in ("aurix", "aegis", "embedded")
                 for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 313/323: aurix/embedded/aegis label dressed
+        # with digits (aurix2, 2aegis) impersonates it; the
+        # exact labels stay as before (aegis suffix, reserved).
+        if any(label not in ("aurix", "embedded", "aegis")
+               and "".join(c for c in label
+                           if not c.isdigit())
+               in ("aurix", "embedded", "aegis")
+               for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
         # a label (aurixembedded, aurixloja) impersonates it.
@@ -1237,7 +1258,7 @@ def _check_local_ref(ref: object) -> str:
             # Cycle 268: empty segment. Cycle 278: second
             # colon. Cycle 283: authority/matrix dressing.
             or "" in ref[len("aurix:"):].split("/")
-            or any(c in ref[len("aurix:"):] for c in ":@;+=")
+            or any(c in ref[len("aurix:"):] for c in ":@;+=~!*,")  # 308/318
             # Cycle 294: spoofing chars in ref/link.
             or any(c in _SPOOF_CHARS for c in ref)
             # Cycle 298: segment edge "-" or "." dressing.
@@ -1262,6 +1283,8 @@ class LocalAurixStub:
         self._items: dict[str, ContentItem] = {}
         for item in items:
             _check_local_ref(item.ref)
+            if item.ref in self._items:  # cycle 319
+                raise ValueError("duplicate refs in corpus")
             for link in item.links:
                 _check_local_ref(link)
             self._items[item.ref] = item
@@ -1453,6 +1476,10 @@ class OfflineFirstEngine:
         self._codec = codec if codec is not None else ZlibCacheCodec()
         self.version = 0
         self.pending_sync = False
+        items = tuple(items)
+        if all(isinstance(i, ContentItem) for i in items) \
+                and len({i.ref for i in items}) != len(items):
+            raise ValueError("duplicate refs in cache")  # 314
         for item in items:
             self.put(item)
 
@@ -1580,8 +1607,9 @@ class OfflineFirstEngine:
         try:
             missing = [ref for ref in peer.refs()
                        if ref not in self._cache]
-            if len(missing) > self._max_items:
-                return 0
+            if len(missing) > self._max_items or \
+                    len(set(missing)) != len(missing):
+                return 0  # cycle 324: duplicate peer refs
             items = []
             for ref in missing:
                 item = _validate_content_item(peer.fetch(ref))
@@ -1791,6 +1819,7 @@ def _validate_content_item(item: object) -> ContentItem:
     if not isinstance(item.title, str) \
             or not item.title.strip() \
             or not isinstance(item.body, str) \
+            or not item.body.strip() \
             or not isinstance(item.links, tuple):
         raise ValueError("content item fields have wrong types")
     # Cycle 154: bounded item (one huge item must not blow the
@@ -1959,6 +1988,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     if all(coeffs[i] == coeffs[i % 5]  # cycle 302
            for i in range(len(coeffs))):
         return True
+    if all(c % 23 == 0 for c in coeffs):  # cycle 312
+        return True
+    if all(coeffs[i] == coeffs[i % 6]  # cycle 322
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (2, 3)):
+        return True
     if all(coeffs[i] == coeffs[i % 4]
            for i in range(len(coeffs))) and not all(
                coeffs[i] == coeffs[i % 2]
@@ -1982,6 +2019,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     if all(b % 16 == 0 for b in rho0):
         return True
     if all(b % 8 == 0 for b in rho0):  # cycle 307
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 317
+            rho0[i] == rho0[i % 5] for i in range(32)):
+        return True
+    if all(b % 4 == 0 for b in rho0):  # cycle 327
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
