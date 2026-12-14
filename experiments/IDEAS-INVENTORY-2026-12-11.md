@@ -7897,3 +7897,64 @@ Testes: 1028-1047 20/20; test_simulator 953/954 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1048-1067: limiares pre-fixados (2026-12-14, antes de implementar)
+1048 superficie: pin dois spaces, tabs ordem exata, active intacto.
+1049 offline: busca token do corpo retorna item exato.
+1050 namespace: curto + sismologia/seismology
+(metasismologia, seismologymeta) recusado; lojaseismology ok.
+1051 overlay: irite/iritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1052 PQ (sem claim PQ): coeficientes t multiplos de 199
+recusados puro/hibrido; legitimo valida.
+1053 superficie: unpin remove so o tab alvo, spaces/active exatos.
+1054 offline: sobrescrever ref troca corpo, refs ordem estavel,
+token antigo sem busca.
+1055 namespace: curto + geomorfologia/geomorphology
+(metageomorfologia, geomorphologymeta) recusado;
+lojageomorphology ok.
+1056 overlay: coriorretinite/chorioretinitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1057 PQ (sem claim PQ): rho todos multiplos de 197
+nao-constante recusado puro/hibrido; legitimo valida.
+1058 superficie: fechar active com pin, tabs vazio, spaces exato.
+1059 offline: fetch ausente ValueError, refs intactos.
+1060 namespace: curto + climatologia/climatology
+(metaclimatologia, climatologymeta) recusado; lojaclimatology ok.
+1061 overlay: vitrite/vitritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1062 PQ (sem claim PQ): coeficientes t periodo 44
+exato recusados puro/hibrido; legitimo valida.
+1063 superficie: focus desconhecido ValueError, active intacto.
+1064 offline: fila flush parcial mantem pendente exato.
+1065 namespace: curto + petrologia/petrology
+(metapetrologia, petrologymeta) recusado; lojapetrology ok.
+1066 overlay: papilite/papillitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1067 PQ (sem claim PQ): rho todos multiplos de 199
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1048-1067: veredito (2026-12-14)
+1048 pin dois tabs ordem/active. 1049 busca token corpo.
+1050 sismologia/seismology vestido recusado.
+1051 irite/iritis recusados. 1052 t multiplo de 199
+recusado puro/hibrido. 1053 unpin so alvo.
+1054 sobrescrita refs estaveis sem token velho.
+1055 geomorfologia/geomorphology vestido recusado.
+1056 coriorretinite/chorioretinitis recusados.
+1057 rho multiplo de 197 recusado puro/hibrido.
+1058 fechar active remove pin. 1059 fetch ausente
+ValueError. 1060 climatologia/climatology vestido recusado.
+1061 vitrite/vitritis recusados. 1062 t periodo 44
+exato recusado puro/hibrido. 1063 focus desconhecido
+ValueError. 1064 flush parcial mantem pendente.
+1065 petrologia/petrology vestido recusado.
+1066 papilite/papillitis recusados. 1067 rho multiplo
+de 199 recusado puro/hibrido.
+Testes: 1048-1067 20/20; test_simulator 973/974 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
