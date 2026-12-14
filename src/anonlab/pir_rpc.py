@@ -147,6 +147,109 @@ def _parse_envelope_json(raw: bytes) -> object:
         raise PirRpcProtocolError("message is not valid JSON") from exc
 
 
+def _is_canonical_json(raw: bytes, payload: object) -> bool:
+    """True iff ``raw`` is the canonical encoding of ``payload``.
+
+    Cycle 94: the honest verify paths (HMAC cycle 87, TLS
+    cycle 89, hybrid opener cycle 69) re-dumped the parsed
+    payload frame-sized just to compare bytes. Precondition:
+    ``raw`` already parsed to ``payload`` via
+    _parse_envelope_json, so it is valid JSON with no
+    duplicate keys or non-JSON constants; only the encoding
+    freedom remains (key order, whitespace, escapes, number
+    form). For printable-ASCII raw without backslash/DEL --
+    every honest RPC payload (base64/hex/ids) -- a token
+    walk decides it: strings are skipped with a C-speed
+    quote search (no escapes, so quotes are exact), keys
+    must strictly ascend per object, whitespace outside a
+    string rejects, floats must match repr() and -0
+    rejects. Anything else (escapes, unicode, DEL, or a
+    token count where the walk stops paying) falls back
+    to the canonical re-dump, preserving exact semantics.
+    """
+    if raw.isascii() and b"\\" not in raw \
+            and b"\x7f" not in raw:
+        stack: list[list] = []
+        pos = 0
+        end_of_raw = len(raw)
+        tokens = 0
+        while pos < end_of_raw:
+            tokens += 1
+            if tokens > 8192:
+                break
+            char = raw[pos]
+            if char == 34:  # string
+                end = raw.find(b'"', pos + 1)
+                if end < 0:
+                    return False
+                if stack and stack[-1][0] and stack[-1][2]:
+                    key = raw[pos + 1:end]
+                    if stack[-1][1] is not None \
+                            and key <= stack[-1][1]:
+                        return False
+                    stack[-1][1] = key
+                    stack[-1][2] = False
+                pos = end + 1
+            elif char == 123:  # {
+                stack.append([True, None, True])
+                pos += 1
+            elif char == 91:  # [
+                stack.append([False, None, False])
+                pos += 1
+            elif char in (125, 93):  # } ]
+                if not stack:
+                    return False
+                stack.pop()
+                pos += 1
+            elif char == 44:  # ,
+                if stack and stack[-1][0]:
+                    stack[-1][2] = True
+                pos += 1
+            elif char == 58:  # :
+                pos += 1
+            elif char in (32, 9, 10, 13):
+                return False
+            elif char == 116:  # true
+                if raw[pos:pos + 4] != b"true":
+                    return False
+                pos += 4
+            elif char == 102:  # false
+                if raw[pos:pos + 5] != b"false":
+                    return False
+                pos += 5
+            elif char == 110:  # null
+                if raw[pos:pos + 4] != b"null":
+                    return False
+                pos += 4
+            else:  # number (form already valid JSON)
+                end = pos
+                while end < end_of_raw and raw[end] \
+                        not in b",}] \t\n\r":
+                    end += 1
+                token = raw[pos:end]
+                if token == b"-0":
+                    return False
+                if b"." in token or b"e" in token \
+                        or b"E" in token:
+                    try:
+                        if repr(float(token)).encode() \
+                                != token:
+                            return False
+                    except ValueError:
+                        return False
+                pos = end
+        else:
+            return not stack
+    try:
+        return _canonical_json(payload) == raw
+    except RecursionError as exc:
+        # A payload nested just under the parser limit can
+        # still exhaust recursion when canonicalized; fail
+        # closed the same way as the parser.
+        raise PirRpcProtocolError(
+            "message JSON nesting is too deep") from exc
+
+
 # Cycle 85: the signed envelope _signed_envelope emits is a
 # fixed template around the canonical payload.
 _SIGNED_ENVELOPE_PREFIX = b'{"mac":"'
@@ -197,15 +300,7 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
     payload = _parse_envelope_json(payload_raw)
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid message envelope fields")
-    try:
-        canonical = _canonical_json(payload)
-    except RecursionError as exc:
-        # A payload nested just under the parser limit can
-        # still exhaust recursion when canonicalized; fail
-        # closed the same way as the parser.
-        raise PirRpcProtocolError(
-            "message JSON nesting is too deep") from exc
-    if canonical != payload_raw:
+    if not _is_canonical_json(payload_raw, payload):
         raise PirRpcProtocolError("message authentication failed")
     return payload
 
@@ -247,12 +342,7 @@ def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> 
     payload = _parse_envelope_json(payload_raw)
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid TLS message payload")
-    try:
-        canonical = _canonical_json(payload)
-    except RecursionError as exc:
-        raise PirRpcProtocolError(
-            "message JSON nesting is too deep") from exc
-    if canonical != payload_raw:
+    if not _is_canonical_json(payload_raw, payload):
         raise PirRpcProtocolError(
             "TLS message payload is not canonical JSON")
     return payload
@@ -438,8 +528,8 @@ def _validate_hybrid_public_key(key, name="hybrid_public_key",
             f"{name} X25519 part is invalid") from exc
 
 
-def generate_hybrid_kem_keypair() -> tuple[bytes, bytes]:
-    """(public, private) hybrid keys: ML-KEM-768 || X25519."""
+def _generate_hybrid_key_objects():
+    """Fresh (mlkem_sk, x_sk, public) hybrid key objects."""
     _, serialization, mlkem, X25519PrivateKey, _, _, _ = \
         _hybrid_crypto()
     mlkem_sk = mlkem.MLKEM768PrivateKey.generate()
@@ -448,12 +538,32 @@ def generate_hybrid_kem_keypair() -> tuple[bytes, bytes]:
               + x_sk.public_key().public_bytes(
                   serialization.Encoding.Raw,
                   serialization.PublicFormat.Raw))
+    return mlkem_sk, x_sk, public
+
+
+def generate_hybrid_kem_keypair() -> tuple[bytes, bytes]:
+    """(public, private) hybrid keys: ML-KEM-768 || X25519."""
+    _, serialization, _, _, _, _, _ = _hybrid_crypto()
+    mlkem_sk, x_sk, public = _generate_hybrid_key_objects()
     private = (mlkem_sk.private_bytes_raw()
                + x_sk.private_bytes(
                    serialization.Encoding.Raw,
                    serialization.PrivateFormat.Raw,
                    serialization.NoEncryption()))
     return public, private
+
+
+def _generate_hybrid_reply_keypair():
+    """(public, prepared) fresh reply key for one request.
+
+    Cycle 95: the client used to serialize the generated
+    reply secret to bytes and re-expand its seed on
+    opening the response (_prepare_hybrid_private_key,
+    ~0.34ms), recreating the objects generation already
+    held. The prepared form lives only for the request;
+    nothing is cached across queries."""
+    mlkem_sk, x_sk, public = _generate_hybrid_key_objects()
+    return public, (mlkem_sk, x_sk, public)
 
 
 def _hybrid_transcript(recipient_pk, kem_ct, ephemeral_pk):
@@ -558,6 +668,15 @@ def hybrid_kem_seal(recipient_public_key: bytes,
                     payload: dict[str, object],
                     domain: bytes,
                     pad_bytes: int = _HYBRID_PAD_BUCKET) -> bytes:
+    return _hybrid_kem_seal(recipient_public_key, payload,
+                            domain, pad_bytes)
+
+
+def _hybrid_kem_seal(recipient_public_key: bytes,
+                     payload: dict[str, object],
+                     domain: bytes,
+                     pad_bytes: int = _HYBRID_PAD_BUCKET,
+                     prevalidated: bool = False) -> bytes:
     """Seal a payload dict to a hybrid recipient; framed bytes.
 
     Default ``pad_bytes=1024`` pads plaintext to a 1024B
@@ -615,11 +734,18 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     except ValueError as exc:
         raise PirRpcProtocolError(
             "hybrid recipient X25519 key is invalid") from exc
-    try:
-        _validate_hybrid_public_key(recipient_public_key,
-                                    probe_x25519=False)
-    except ValueError as exc:
-        raise PirRpcProtocolError(str(exc)) from exc
+    # Cycle 93: internal callers that already validated this
+    # exact key (server: reply_pk full scan+probe in _handle,
+    # cycle 90; client: endpoint key in __post_init__, frozen
+    # dataclass over immutable bytes) skip the re-scan. The
+    # public seal always scans; length and the exchange
+    # above still run either way.
+    if not prevalidated:
+        try:
+            _validate_hybrid_public_key(
+                recipient_public_key, probe_x25519=False)
+        except ValueError as exc:
+            raise PirRpcProtocolError(str(exc)) from exc
     try:
         mlkem_pk = mlkem.MLKEM768PublicKey.from_public_bytes(
             recipient_public_key[:1184])
@@ -657,9 +783,9 @@ def _prepare_hybrid_private_key(private_key: bytes):
     Cycle 67: seed expansion + recipient-pk derivation was
     0.472ms of the 0.837ms median open, paid per envelope
     (twice per request in a rotation window). Long-lived
-    servers prepare once at construction; the one-shot client
-    reply path keeps preparing per call, so no reply secret
-    is cached. Caller validates the key first."""
+    servers prepare once at construction; the client reply
+    path is born prepared at generation (cycle 95), so no
+    reply secret is cached. Caller validates the key first."""
     _, _, mlkem, X25519PrivateKey, _, _, _ = _hybrid_crypto()
     mlkem_sk = mlkem.MLKEM768PrivateKey.from_seed_bytes(
         private_key[:64])
@@ -827,12 +953,7 @@ def _hybrid_kem_open_parsed(prepared, parsed,
     # sender-chosen malleability / parser-differential
     # surface; seal emits canonical JSON, honest frames are
     # unchanged.
-    try:
-        canonical_body = _canonical_json(payload)
-    except RecursionError as exc:
-        raise PirRpcProtocolError(
-            "message JSON nesting is too deep") from exc
-    if body != canonical_body:
+    if not _is_canonical_json(body, payload):
         raise PirRpcProtocolError(
             "hybrid payload is not canonical JSON")
     return payload
@@ -1666,9 +1787,10 @@ class AuthenticatedPirRpcServer:
             # exact-pad overflow (cycle 62) or frame-limit
             # failure emits no response frame at all.
             if self._hybrid_prepared is not None:
-                frame = hybrid_kem_seal(
+                frame = _hybrid_kem_seal(
                     reply_pk, response, _RESPONSE_DOMAIN,
-                    pad_bytes=self._hybrid_pad_bytes)
+                    pad_bytes=self._hybrid_pad_bytes,
+                    prevalidated=True)
             else:
                 frame = _pack_transport_envelope(
                     response, self._key, _RESPONSE_DOMAIN)
@@ -1791,14 +1913,17 @@ async def _query_endpoint(
     if threshold_share_x is not None:
         payload["query_mode"] = threshold_mode
         payload["share_x"] = threshold_share_x
-    hybrid_reply_sk = None
+    hybrid_reply_prepared = None
     if endpoint.hybrid_public_key is not None:
-        reply_pk, hybrid_reply_sk = generate_hybrid_kem_keypair()
+        reply_pk, hybrid_reply_prepared = \
+            _generate_hybrid_reply_keypair()
         payload["reply_pk"] = base64.b64encode(
             reply_pk).decode("ascii")
-        frame = hybrid_kem_seal(endpoint.hybrid_public_key,
-                                payload, _REQUEST_DOMAIN,
-                                pad_bytes=endpoint.hybrid_pad_bytes)
+        frame = _hybrid_kem_seal(
+            endpoint.hybrid_public_key, payload,
+            _REQUEST_DOMAIN,
+            pad_bytes=endpoint.hybrid_pad_bytes,
+            prevalidated=True)
     else:
         frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
@@ -1816,9 +1941,9 @@ async def _query_endpoint(
         _write_frame(writer, frame)
         await asyncio.wait_for(writer.drain(), timeout=timeout_seconds)
         raw = await asyncio.wait_for(_read_frame(reader), timeout=timeout_seconds)
-        if hybrid_reply_sk is not None:
-            response = hybrid_kem_open(
-                hybrid_reply_sk, raw, _RESPONSE_DOMAIN)
+        if hybrid_reply_prepared is not None:
+            response = _hybrid_kem_open_prepared(
+                hybrid_reply_prepared, raw, _RESPONSE_DOMAIN)
         else:
             response = _verify_transport_envelope(raw, endpoint.shared_key, _RESPONSE_DOMAIN)
     except PirRpcError:

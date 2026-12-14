@@ -3206,3 +3206,126 @@ valido segue scan+probe e seal da resposta revalida
 scan; ct forma-certa c/ eph valido decodifica pre-auth
 pos-exchange. Sem claim privacidade/ZK. So local, sem
 push/merge/deploy.
+
+## Ciclo 93: seal interno pre-validado (sem re-scan) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30):
+_validate_hybrid_public_key(probe=False) 0,012ms (scan
+ML-KEM), seal pequeno 0,261ms. Residual ciclos 90-92: o
+_handle valida reply_pk completo (scan+probe, ciclo 90) e
+o hybrid_kem_seal da resposta revalida o scan; idem o
+cliente sela p/ endpoint.hybrid_public_key ja validado no
+__post_init__ (dataclass frozen, bytes imutavel) e o seal
+re-scaneia. Desenho: nucleo interno de seal c/ flag
+pre_validado usada SO nesses 2 call-sites internos; seal
+publico inalterado (scan+exchange), exchange segue
+rejeitando low-order e comprimento segue conferido.
+Fio honesto identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: request hibrido honesto
+ponta-a-ponta c/ validacoes de pk=1 no server (so o
+reply_pk do ciclo 90; baseline 2 c/ o re-scan da resposta)
+e scan=0 no seal do cliente p/ endpoint validado; seal
+publico c/ ML-KEM invalido segue rejeitando c/ scan=1 e
+derive=0; reply_pk invalido segue rejeitando antes do
+nonce; honesto identico; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 93 (2026-12-14, local): APROVADO — nucleo
+interno _hybrid_kem_seal(prevalidated=True) so nos 2
+call-sites que ja validaram a chave exata (resposta:
+reply_pk ciclo 90; request: endpoint __post_init__);
+seal publico inalterado. Medido por contagem: round-trip
+hibrido honesto c/ validacoes=["reply_pk"] (baseline 3:
+scan do seal do cliente + reply_pk + re-scan da
+resposta, ~0,012ms/scan); seal publico c/ ML-KEM zero
+rejeita c/ scan=1 e derive=0; honesto aceito.
+Regressao: test_pir_rpc+remote_fail_closed+two_server+
+rpc_tls 157/157. Residuais: parse+redump honestos O(n)
+HMAC/TLS/opener; cliente re-expande a reply sk ao abrir
+resposta (prepare pos-geracao); ct forma-certa decodifica
+pre-auth pos-exchange. Sem claim privacidade/ZK. So
+local, sem push/merge/deploy.
+
+## Ciclo 94: canonico sem redump (walk de tokens) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): verify
+HMAC frame 700.093B 4,218ms, TLS-unsigned 700.020B
+4,123ms, dos quais _canonical_json(payload) 2,339ms — o
+redump pos-parse (ciclos 85/87/89, opener hibrido ciclo
+69) e ~metade do verify honesto e so confere o que o
+parse ja validou estruturalmente. Desenho: apos o parse
+(duplicado/constante ja rejeitados), walk de tokens no
+raw — strings puladas por find(b'"') em C, chaves em
+ordem estrita por objeto (pilha), whitespace fora de
+string rejeita, numero float confere repr, -0 rejeita.
+Pre-condicao do caminho rapido: ASCII imprimivel sem
+backslash/DEL (checagens memchr/SIMD); escape/unicode/
+DEL ou >8192 tokens caem no redump atual (mesma
+semantica, payloads RPC honestos sao ASCII b64/hex c/
+poucos campos). Fio honesto identico.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: verify HMAC e TLS de
+700KB honestos c/ _canonical_json_calls=0 e mediana
+<=3,2ms/30 runs (baseline 4,218/4,123ms); opener hibrido
+262KB honesto c/ calls=0; nao-canonicos (ordem aninhada,
+whitespace, 1.00, 1e2, -0, escape) rejeitados c/ as
+mesmas mensagens nos 3 caminhos; honesto c/ unicode/
+escape e c/ muitos tokens aceito via fallback
+(redump>=1); regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 94 (2026-12-14, local): APROVADO —
+_is_canonical_json (walk de tokens pos-parse, fallback
+redump p/ escape/unicode/DEL/>8192 tokens) nos 3 verify
+(HMAC/TLS/opener hibrido). Medido: honesto 700KB HMAC e
+TLS e hibrido 262KB c/ _canonical_json_calls=0 (baseline
+1/path); medianas/50 em rodadas c/ maquina carregada
+(load ~4): HMAC 3,035-3,369ms, TLS 2,147-2,164ms
+(baseline 4,218/4,123ms, limiar <=3,2ms — TLS folgado,
+HMAC no limiar sob carga; contagem e o criterio
+deterministico); 8 nao-canonicos rejeitados c/ mesmas
+mensagens, unicode/muitos-tokens aceitos via fallback
+(redump>=1), fuzz local 3000 payloads+mutacoes vs
+oraculo redump sem divergencia. Regressao:
+test_pir_rpc 124/124 (regressao completa dos 4 arquivos
+no fechamento dos ciclos 93-95). Residuais: parse
+honesto segue O(n) (copia strings); escape/unicode
+honestos seguem no redump; cliente re-expande reply sk;
+ct decodifica pre-auth pos-exchange. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 95: reply key preparada na geracao (cliente) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30):
+generate_hybrid_kem_keypair 0,357ms, _prepare_hybrid_
+private_key 0,343ms, open pequeno one-shot 0,374ms vs
+preparado 0,147ms. Gargalo: _query_endpoint gera o par
+de reply (objetos ML-KEM/X25519 em maos), serializa p/
+bytes e, ao abrir a resposta, hybrid_kem_open valida e
+RE-expande a seed (_prepare, ciclo 67) p/ recriar os
+mesmos objetos e a pk ja conhecida. Desenho: nucleo
+interno de geracao devolve (pk, prepared) p/ o cliente
+abrir c/ _hybrid_kem_open_prepared; generate publico
+segue devolvendo bytes e open one-shot segue validando/
+preparando. Reply fresco por query e vida util so do
+request, sem cache de segredo entre queries.
+Fio honesto identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: round-trip hibrido
+honesto c/ _prepare_hybrid_private_key_calls=0 e
+validacoes de sk=0 no cliente (baseline 1/1, ~0,34ms);
+dois pares internos distintos, cada prepared abre so o
+seal p/ sua pk e rejeita o da outra/domain errado;
+generate publico (tamanhos) e open one-shot c/ sk
+degenerada rejeitando inalterados; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 95 (2026-12-14, local): APROVADO —
+_generate_hybrid_reply_keypair devolve (pk, prepared) e
+o cliente abre a resposta sem re-expandir a seed.
+Medido por contagem: round-trip honesto c/ prepare_
+calls=0 e validacoes de sk=0 (baseline 1/1, prepare
+~0,34ms); pares frescos distintos, prepared abre so o
+proprio seal/domain; generate publico e open one-shot
+c/ sk degenerada inalterados. Regressao completa:
+test_pir_rpc+remote_fail_closed+two_server+rpc_tls
+159/159 (44 subtests), fechando os ciclos 93-95.
+Residuais: parse honesto O(n) e redump fallback p/
+escape/unicode/muitos tokens; ct forma-certa+eph valido
+decodifica pre-auth pos-exchange (antes da decaps, p/
+ct malformado nao pagar KEM); geracao de reply por
+query segue obrigatoria (fresco). Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.

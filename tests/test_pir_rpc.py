@@ -4667,3 +4667,231 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
             payload)
+
+    async def test_internal_seal_skips_revalidated_key_scan(self):
+        # Cycle 93: server reply seal and client request seal
+        # reuse the validation already done for that exact
+        # key (reply_pk in _handle / endpoint __post_init__);
+        # the public seal still scans and rejects.
+        from unittest import mock
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        pk, sk = generate_hybrid_kem_keypair()
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="seal-0",
+            hybrid_private_key=sk).start()
+        endpoint = PirRpcEndpoint(
+            "seal-0", "127.0.0.1", server.port,
+            hybrid_public_key=pk)
+        query_a, _ = make_query_pair(32, 7)
+        calls = []
+        real_validate = pir_rpc._validate_hybrid_public_key
+
+        def counting_validate(key, name="hybrid_public_key",
+                              probe_x25519=True):
+            calls.append(name)
+            return real_validate(key, name, probe_x25519)
+
+        try:
+            with mock.patch.object(
+                    pir_rpc, "_validate_hybrid_public_key",
+                    counting_validate):
+                answer, _ = await pir_rpc._query_endpoint(
+                    endpoint, query_a, 32, 4,
+                    timeout_seconds=2)
+            self.assertEqual(len(answer), 4)
+            # Exactly one validation in the whole round trip:
+            # the server's reply_pk check. Baseline was three
+            # (client seal scan, reply_pk, response seal scan).
+            self.assertEqual(calls, ["reply_pk"])
+            self.assertEqual(
+                server.aggregate_stats["requests_accepted"], 1)
+        finally:
+            await server.close()
+        # Public seal unchanged: invalid ML-KEM part (all
+        # zero) rejects with the scan running, no derive.
+        derive_calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal derive_calls
+            derive_calls += 1
+            return real_derive(*args)
+
+        calls.clear()
+        with mock.patch.object(
+                pir_rpc, "_validate_hybrid_public_key",
+                counting_validate), mock.patch.object(
+                pir_rpc, "_hybrid_derive", counting_derive):
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_seal(
+                    bytes(1184) + pk[1184:], {"a": 1},
+                    _REQUEST_DOMAIN)
+        self.assertEqual(calls, ["hybrid_public_key"])
+        self.assertEqual(derive_calls, 0)
+
+    def test_canonical_check_without_redump(self):
+        # Cycle 94: honest ASCII payloads verify (HMAC, TLS,
+        # hybrid opener) without a canonical re-dump; the
+        # non-canonical set and messages are unchanged, and
+        # escape/unicode/many-token payloads fall back to
+        # the re-dump with identical semantics.
+        from unittest import mock
+        import hashlib
+        import hmac as hmac_module
+        calls = 0
+        real_canonical = pir_rpc._canonical_json
+
+        def counting_canonical(value):
+            nonlocal calls
+            calls += 1
+            return real_canonical(value)
+
+        payload = {"q": "A" * 700000}
+        key = secrets.token_bytes(32)
+        frame = pir_rpc._signed_envelope(
+            payload, key, _REQUEST_DOMAIN)[4:]
+        tls = pir_rpc._pack_transport_envelope(
+            payload, None, _REQUEST_DOMAIN)[4:]
+        pk, sk = generate_hybrid_kem_keypair()
+        hybrid = hybrid_kem_seal(
+            pk, {"q": "A" * 262144}, _REQUEST_DOMAIN)[4:]
+        with mock.patch.object(pir_rpc, "_canonical_json",
+                               counting_canonical):
+            calls = 0
+            self.assertEqual(
+                pir_rpc._verify_envelope(
+                    frame, key, _REQUEST_DOMAIN), payload)
+            self.assertEqual(calls, 0)
+            self.assertEqual(
+                pir_rpc._verify_transport_envelope(
+                    tls, None, _REQUEST_DOMAIN), payload)
+            self.assertEqual(calls, 0)
+            self.assertEqual(
+                hybrid_kem_open(sk, hybrid, _REQUEST_DOMAIN),
+                {"q": "A" * 262144})
+            self.assertEqual(calls, 0)
+            # Fallback: unicode/escape honest payload and a
+            # many-token payload still verify via re-dump.
+            for honest in ({"a": "é\\x"},
+                           {"a": list(range(5000))}):
+                raw = pir_rpc._pack_transport_envelope(
+                    honest, None, _REQUEST_DOMAIN)[4:]
+                calls = 0
+                self.assertEqual(
+                    pir_rpc._verify_transport_envelope(
+                        raw, None, _REQUEST_DOMAIN), honest)
+                self.assertGreaterEqual(calls, 1)
+        # Non-canonical variants reject in all three paths
+        # with the pre-cycle messages. HMAC variants carry a
+        # valid MAC over the substring; hybrid variants are
+        # sealed by hand via the canonical payload bytes of
+        # a dict that dumps differently -- use raw bodies
+        # through the opener helper instead.
+        variants = (
+            b'{"b":2,"a":1}', b'{"a": 1}', b'{"a":1.00}',
+            b'{"a":1e2}', b'{"a":-0}',
+            b'{"a":{"z":1,"y":2}}', b'{"a":"\\u0061"}',
+            b'{"a":1 }',
+        )
+        for body in variants:
+            mac = hmac_module.new(
+                key, _REQUEST_DOMAIN + body,
+                hashlib.sha256).hexdigest()
+            signed = (b'{"mac":"' + mac.encode()
+                      + b'","payload":' + body + b"}")
+            with self.assertRaisesRegex(
+                    PirRpcProtocolError,
+                    "message authentication failed"):
+                pir_rpc._verify_envelope(
+                    signed, key, _REQUEST_DOMAIN)
+            with self.assertRaisesRegex(
+                    PirRpcProtocolError,
+                    "TLS message payload is not canonical"):
+                pir_rpc._verify_transport_envelope(
+                    b'{"payload":' + body + b"}", None,
+                    _REQUEST_DOMAIN)
+            parsed = pir_rpc._parse_envelope_json(body)
+            self.assertFalse(
+                pir_rpc._is_canonical_json(body, parsed))
+        # Canonical forms the walk must accept.
+        for body in (b'{"a":1.0}', b'{"a":-0.0}',
+                     b'{"a":"x y"}', b'{"a":1e+20}',
+                     b'{"a":[1,{"b":null}]}'):
+            parsed = pir_rpc._parse_envelope_json(body)
+            self.assertTrue(
+                pir_rpc._is_canonical_json(body, parsed))
+
+    async def test_reply_key_prepared_at_generation(self):
+        # Cycle 95: the client opens the response with the
+        # prepared reply key from generation -- no seed
+        # re-expansion, no private-key re-validation -- while
+        # the public generate/open one-shot path is unchanged.
+        from unittest import mock
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        pk, sk = generate_hybrid_kem_keypair()
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="prep-0",
+            hybrid_private_key=sk).start()
+        endpoint = PirRpcEndpoint(
+            "prep-0", "127.0.0.1", server.port,
+            hybrid_public_key=pk)
+        query_a, _ = make_query_pair(32, 7)
+        prepare_calls = 0
+        validate_sk_calls = 0
+        real_prepare = pir_rpc._prepare_hybrid_private_key
+        real_validate_sk = pir_rpc._validate_hybrid_private_key
+
+        def counting_prepare(key):
+            nonlocal prepare_calls
+            prepare_calls += 1
+            return real_prepare(key)
+
+        def counting_validate_sk(key, name="hybrid_private_key"):
+            nonlocal validate_sk_calls
+            validate_sk_calls += 1
+            return real_validate_sk(key, name)
+
+        try:
+            with mock.patch.object(
+                    pir_rpc, "_prepare_hybrid_private_key",
+                    counting_prepare), mock.patch.object(
+                    pir_rpc, "_validate_hybrid_private_key",
+                    counting_validate_sk):
+                answer, _ = await pir_rpc._query_endpoint(
+                    endpoint, query_a, 32, 4,
+                    timeout_seconds=2)
+            self.assertEqual(len(answer), 4)
+            self.assertEqual(
+                (prepare_calls, validate_sk_calls), (0, 0))
+        finally:
+            await server.close()
+        # Fresh pairs are distinct; each prepared opens only
+        # its own seal, in the right domain.
+        pk1, prepared1 = pir_rpc._generate_hybrid_reply_keypair()
+        pk2, prepared2 = pir_rpc._generate_hybrid_reply_keypair()
+        self.assertNotEqual(pk1, pk2)
+        frame = hybrid_kem_seal(pk1, {"a": 1}, _RESPONSE_DOMAIN)
+        self.assertEqual(
+            pir_rpc._hybrid_kem_open_prepared(
+                prepared1, frame[4:], _RESPONSE_DOMAIN),
+            {"a": 1})
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._hybrid_kem_open_prepared(
+                prepared2, frame[4:], _RESPONSE_DOMAIN)
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._hybrid_kem_open_prepared(
+                prepared1, frame[4:], _REQUEST_DOMAIN)
+        # Public path unchanged.
+        pub, priv = generate_hybrid_kem_keypair()
+        self.assertEqual(
+            (len(pub), len(priv)),
+            (pir_rpc.HYBRID_PUBLIC_KEY_BYTES,
+             pir_rpc.HYBRID_PRIVATE_KEY_BYTES))
+        frame = hybrid_kem_seal(pub, {"a": 1}, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(priv, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+        with self.assertRaises(ValueError):
+            hybrid_kem_open(
+                bytes(pir_rpc.HYBRID_PRIVATE_KEY_BYTES),
+                frame[4:], _REQUEST_DOMAIN)
