@@ -443,23 +443,26 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.trailer_verifications, 2)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("wait-0", "wait-4", "wait-8", "wait-12"))
-        # 7 liars = e+3: erasure-guess 6 (gate m>=k+8),
-        # 1 verification vs enumeration 12870, suspected exact.
+        # 7 liars = e+3: direct syndrome-recurrence solve
+        # (cycle 60, f=r-1), 1 verification vs enumeration
+        # 12870, suspected exact.
         result = await single(count=16, threshold=8,
                               liars=(0, 2, 4, 6, 8, 10, 12))
         self.assertEqual(result.record, DATA[9])
-        self.assertLessEqual(result.trailer_verifications, 4)
+        self.assertEqual(result.trailer_verifications, 1)
         self.assertEqual(
             result.suspected_faulty_server_ids,
             tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))
-        # 7 crafted same-mask liars: dispersion ordering
-        # (cycle 58) audits the dispersion-1 true candidate
-        # first and skips more-dispersed spurious maximal
-        # candidates (was 37 verifications in cycle 56).
+        # 7 crafted same-mask liars: syndrome is rank-1, so
+        # the direct solve cannot name them; the cycle-60
+        # dispersion-1 probe over the exact redundancy-2
+        # largest guess finds the true candidate with 1
+        # verification (was 37 in cycle 56, 21.1s/run before
+        # cycle 60; bench median 1.4s after).
         result = await single(count=16, threshold=8,
                               crafted_liars=(0, 2, 4, 6, 8, 10, 12))
         self.assertEqual(result.record, DATA[9])
-        self.assertLessEqual(result.trailer_verifications, 4)
+        self.assertEqual(result.trailer_verifications, 1)
         self.assertEqual(
             result.suspected_faulty_server_ids,
             tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))

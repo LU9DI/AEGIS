@@ -2000,3 +2000,124 @@ Residuais: acima do teto volta bucket 1024B; existência do
 envelope PQ, timing, endpoints e nº de frames visíveis; custo
 de banda é do operador que opta. Sem claim privacidade/ZK.
 Só local, sem push/merge/deploy.
+
+## Ciclo 60: candidato direto por recorrencia de sindrome f=r-1 — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 58: CPU erasure-6 (8008 guesses x2 det/rand).
+Medido baseline neste clone: crafted mesma-mascara N=16 k=8
+7 mentirosos = 21,1s/run, 1 verificacao (perfil: 19898
+decodes de sindrome nas etapas erasure 2/4/6 det+rand).
+Analise: com redundancia r=m-k e f=r-1 erros, a sequencia de
+sindrome S_0..S_{r-1} por posicao de byte satisfaz a
+recorrencia do localizador grau f; n=f da 1 equacao GF(256)
+por posicao p/ f coeficientes: sistema linear direto, sem
+guesses. Unicidade implica f nao menor (multiplos do
+localizador verdadeiro dariam familia afim); solucao nao
+unica/inconsistente/raizes fora de xs = cai p/ etapas atuais
+inalteradas. Candidato direto so aceito maximal+consistente+
+tag-valido (candidate_blob/try_candidates existentes); tag
+invalido cai p/ erasure/enumeracao. Residual declarado:
+segundo tag-valido via outro candidato nao auditado quando o
+direto acerta (mesma classe dos residuais de ambiguidade ja
+declarados; auditoria erasure e pulada nesse caminho).
+Amostra de posicoes limitada (<=512, stride): mascara esparsa
+fora da amostra/rank deficiente cai p/ erasure. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: crafted 7 N=16k8 registro
+correto, suspeitos exatos, verificacoes <=4 e tempo <2s
+(medido no teste/bench, baseline 21,1s); generico 7 idem
+<=4; honesto/4/5/6 inalterados na suite; controle 8
+mentirosos segue fallback enumeracao (registro correto);
+regressao direcionada fast-decode verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 60 (2026-12-14, local): APROVADO — solve
+direto f=r-1 (generico), probe dispersao-1 sobre maior
+guess c/ decode exato redundancia-2 S1=x*S0 (crafted
+rank-1, onde o direto retorna None), cache de respostas
+escaladas (identidade reverificada) e mul GF inline na
+construcao de coeficientes. Medido crafted 7 N=16k8:
+21,1s -> mediana 1,40s (5 runs mesmo processo; 1o run
+1,72s), 1 verificacao, registro/suspeitos exatos; generico
+7: 1 verificacao via direto. Regressao fast-decode 2/2
+(35s; era 52s no ciclo 58), honesto/4/5/6 e fallback 8
+inalterados na suite. Residuais: segundo tag-valido via
+outro candidato nao auditado quando direto/probe acerta
+(declarado); probe so dispersao-1 (adversario imitando
+dispersao baixa em espurio gasta 1 verificacao e cai p/
+erasure); amostra <=512 posicoes no direto. Sem claim
+privacidade/ZK. So local.
+
+## Ciclo 61: rotacao de chave hibrida dual-key no server — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclos 57/59: pk hibrida pinada e a identidade da
+replica; rotacionar exige trocar pk em todos clientes e sk
+no server atomicamente (downtime ou janela de rejeicao).
+Desenho: hybrid_next_private_key opt-in no server (exige
+primary, distinta, sem HMAC): janela de rotacao aceita
+envelope selado p/ primary OU next; cliente pina uma das
+duas, sem mudanca de protocolo/fio. Migracao: publicar pk
+next, clientes migram, reiniciar server c/ primary=next.
+Abertura tenta SEMPRE as duas chaves quando next configurada
+(sem atalho que revele qual casou por timing grosseiro;
+custo 2x decapsulacao na janela, medido). Envelope valido
+sob as duas (nao esperado) = rejeita ambiguo. Sem claim
+privacidade/ZK; pk pinada segue identidade, operador
+distribui fora de banda.
+Limiar, aprovacao exige TODOS: loopback real geracoes
+mistas (cliente primary numa replica, next na outra) e
+ambas next recuperam registro correto; pk errada rejeitada
+sem resposta util; next sem primary, next==primary e
+next+HMAC rejeitados na construcao; helper de abertura
+tenta 2/2 chaves mesmo quando a 1a acerta (contado);
+overhead de abertura dual medido em ms; regressao hybrid
+direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 61 (2026-12-14, local): APROVADO —
+hybrid_next_private_key no server, abertura sempre tenta
+2/2 chaves (contado em teste), ambiguo rejeita. Loopback
+real 4 combinacoes de geracao (primary/next por replica)
+registro correto; pk errada rejeitada; next sem primary,
+next==primary e next+HMAC rejeitados na construcao.
+Overhead medido abertura: single mediana 0,558ms, dual
+1,172ms (50 runs, payload 500B) — custo da janela.
+Regressao hybrid 7/7. Residuais: janela dual aceita 2
+identidades pinadas (operador fecha a janela reiniciando
+c/ primary=next); distribuicao de pk fora de banda segue
+do operador; sem claim privacidade/ZK. So local.
+
+## Ciclo 62: padding hibrido exato fail-closed acima do default — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 59: payload acima do teto do pad opt-in
+volta a revelar bucket de 1024B silenciosamente. Desenho:
+pad_bytes>1024 passa a ser tamanho EXATO do plaintext
+preenchido: payload que nao cabe = PirRpcProtocolError no
+seal, nenhum frame maior e emitido (fail-closed, operador
+dimensiona o pad p/ maior payload esperado). Default 1024
+inalterado (bucket, compatibilidade). Request grande demais
+falha no cliente antes de conectar (server nao ve frame,
+requests_accepted=0); response grande demais falha no
+server sem frame de resposta (cliente recebe erro; existencia
+da falha e visivel, tamanho nao). Sem negociacao no fio,
+sem claim privacidade/ZK: existencia/timing/endpoints
+seguem visiveis.
+Limiar, aprovacao exige TODOS: pad8192 frame constante
+12563B p/ payload 0..7000B e payload 9000B rejeitado no
+seal (antes: frame 13931B); default 3007B bucket base
+inalterado e payload grande no default segue bucket;
+loopback threshold hibrido pad8192 dois lados registro
+correto; request acima do pad: erro antes de conectar,
+accepted=0 no server; response acima do pad do server:
+erro no cliente, sem registro; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 62 (2026-12-14, local): APROVADO — pad
+opt-in >1024 exato fail-closed no seal; default bucket
+3007B inalterado. Medido: pad8192 constante 12563B
+payload 0..7000B, payload 9000B rejeitado (antes frame
+13931B); loopback threshold pad8192 registro correto 5/5;
+request acima do pad erro antes de conectar c/
+requests_accepted inalterado no server; response acima do
+pad do server (registro 2000B, pad2048) erro no cliente
+sem registro e accepted=0 (frame construido antes de
+contar/escrever). Regressao: hybrid 7/7; direcionada
+hybrid/replay/stats/rate/two-server 29/29. Residuais:
+operador dimensiona pad (pad pequeno demais = falha de
+disponibilidade, nao vazamento de tamanho); existencia da
+falha/timing/endpoints visiveis; default segue revelando
+bucket. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.

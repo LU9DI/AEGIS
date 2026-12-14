@@ -2577,6 +2577,86 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(server_a.close(),
                                  server_b.close())
 
+    async def test_hybrid_dual_key_rotation_window(self):
+        # Cycle 61: server accepts primary or next pinned pk
+        # during rotation; mixed generations retrieve, wrong
+        # pk rejected, both keys always attempted.
+        from unittest import mock
+        records = tuple(bytes([i, i ^ 0xA5, 255 - i, i ^ 0x3C])
+                        for i in range(32))
+        pairs = [generate_hybrid_kem_keypair() for _ in range(4)]
+        (pk_a, sk_a), (pk_a2, sk_a2), (pk_b, sk_b), \
+            (pk_b2, sk_b2) = pairs
+        # Helper: 2/2 attempts even when the first succeeds.
+        frame = hybrid_kem_seal(pk_a, {"a": 1}, _REQUEST_DOMAIN)
+        calls = 0
+        real_open = pir_rpc.hybrid_kem_open
+        def counting_open(*args):
+            nonlocal calls
+            calls += 1
+            return real_open(*args)
+        with mock.patch.object(pir_rpc, "hybrid_kem_open",
+                               counting_open):
+            self.assertEqual(
+                pir_rpc._hybrid_kem_open_any(
+                    (sk_a, sk_a2), frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+            self.assertEqual(calls, 2)
+            frame2 = hybrid_kem_seal(
+                pk_a2, {"a": 2}, _REQUEST_DOMAIN)
+            self.assertEqual(
+                pir_rpc._hybrid_kem_open_any(
+                    (sk_a, sk_a2), frame2[4:], _REQUEST_DOMAIN),
+                {"a": 2})
+            self.assertEqual(calls, 4)
+        # Configuration errors.
+        for kwargs in (
+                {"hybrid_next_private_key": sk_a2},
+                {"hybrid_private_key": sk_a,
+                 "hybrid_next_private_key": sk_a},
+                {"shared_key": secrets.token_bytes(32),
+                 "hybrid_next_private_key": sk_a2}):
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="rot-x", **kwargs)
+        server_a = await AuthenticatedPirRpcServer(
+            records, server_id="replica-a",
+            hybrid_private_key=sk_a,
+            hybrid_next_private_key=sk_a2).start()
+        server_b = await AuthenticatedPirRpcServer(
+            records, server_id="replica-b",
+            hybrid_private_key=sk_b,
+            hybrid_next_private_key=sk_b2).start()
+        try:
+            for pk1, pk2 in ((pk_a, pk_b2), (pk_a2, pk_b),
+                             (pk_a2, pk_b2), (pk_a, pk_b)):
+                endpoints = (
+                    PirRpcEndpoint("replica-a", "127.0.0.1",
+                                   server_a.port,
+                                   hybrid_public_key=pk1),
+                    PirRpcEndpoint("replica-b", "127.0.0.1",
+                                   server_b.port,
+                                   hybrid_public_key=pk2))
+                result = await retrieve_two_server_pir_rpc(
+                    endpoints, len(records), 19,
+                    record_bytes=4, timeout_seconds=5)
+                self.assertEqual(result.record, records[19])
+            wrong_pk, _ = generate_hybrid_kem_keypair()
+            endpoints = (
+                PirRpcEndpoint("replica-a", "127.0.0.1",
+                               server_a.port,
+                               hybrid_public_key=wrong_pk),
+                PirRpcEndpoint("replica-b", "127.0.0.1",
+                               server_b.port,
+                               hybrid_public_key=pk_b))
+            with self.assertRaises(PirRpcError):
+                await retrieve_two_server_pir_rpc(
+                    endpoints, len(records), 19,
+                    record_bytes=4, timeout_seconds=2)
+        finally:
+            await asyncio.gather(server_a.close(),
+                                 server_b.close())
+
     async def test_hybrid_threshold_and_shared_mask_loopback(self):
         # Cycle 57: hybrid-only transport accepted by the
         # authenticated+encrypted threshold and shared-mask entry
@@ -2677,10 +2757,14 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             pk, {"q": ""}, _REQUEST_DOMAIN))
         self.assertEqual(default, 3007)
         self.assertGreater(padded, default)
-        above = len(hybrid_kem_seal(
-            pk, {"q": "A" * 9000}, _REQUEST_DOMAIN,
-            pad_bytes=8192))
-        self.assertGreater(above, padded)
+        # Cycle 62: opt-in pad is exact -- above the ceiling
+        # fails closed instead of a larger bucket frame
+        # (was 13931B in cycle 59); default stays bucketed.
+        with self.assertRaises(PirRpcProtocolError):
+            hybrid_kem_seal(pk, {"q": "A" * 9000},
+                            _REQUEST_DOMAIN, pad_bytes=8192)
+        self.assertGreater(len(hybrid_kem_seal(
+            pk, {"q": "A" * 9000}, _REQUEST_DOMAIN)), default)
         # Roundtrip at the constant size, both domains.
         for domain in (_REQUEST_DOMAIN, _RESPONSE_DOMAIN):
             frame = hybrid_kem_seal(
@@ -2736,5 +2820,48 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                     threshold=3, wait_for_all=True)
             self.assertEqual(result.record, data[19])
             self.assertEqual(result.replicas_answered, 5)
+            # Request above the exact pad: fails in the
+            # client seal before connecting; server sees no
+            # frame and accepts nothing.
+            accepted_before = servers[0].aggregate_stats[
+                "requests_accepted"]
+            small_pad = PirRpcEndpoint(
+                "pad-0", "127.0.0.1", servers[0].port,
+                hybrid_public_key=pairs[0][0],
+                hybrid_pad_bytes=2048)
+            with self.assertRaises(PirRpcProtocolError):
+                await pir_rpc._query_endpoint(
+                    small_pad, bytes(3000), 32, 48,
+                    timeout_seconds=2)
+            self.assertEqual(
+                servers[0].aggregate_stats["requests_accepted"],
+                accepted_before)
         finally:
             await asyncio.gather(*(s.close() for s in servers))
+        # Response above the server exact pad: no response
+        # frame, client error, no record.
+        big_records = tuple(bytes([i]) * 2000 for i in range(4))
+        pk_big, sk_big = generate_hybrid_kem_keypair()
+        pk_big2, sk_big2 = generate_hybrid_kem_keypair()
+        big_a = await AuthenticatedPirRpcServer(
+            big_records, server_id="big-a",
+            hybrid_private_key=sk_big,
+            hybrid_pad_bytes=2048).start()
+        big_b = await AuthenticatedPirRpcServer(
+            big_records, server_id="big-b",
+            hybrid_private_key=sk_big2,
+            hybrid_pad_bytes=2048).start()
+        try:
+            endpoints = (
+                PirRpcEndpoint("big-a", "127.0.0.1", big_a.port,
+                               hybrid_public_key=pk_big),
+                PirRpcEndpoint("big-b", "127.0.0.1", big_b.port,
+                               hybrid_public_key=pk_big2))
+            with self.assertRaises(PirRpcError):
+                await retrieve_two_server_pir_rpc(
+                    endpoints, 4, 1, record_bytes=2000,
+                    timeout_seconds=2)
+            self.assertEqual(
+                big_a.aggregate_stats["requests_accepted"], 0)
+        finally:
+            await asyncio.gather(big_a.close(), big_b.close())

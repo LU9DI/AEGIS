@@ -34,8 +34,8 @@ import time
 from typing import Sequence
 
 from .pir_two_server import (MAX_DATABASE_BYTES, MAX_RECORDS,
-    MAX_RECORD_BYTES, MAX_THRESHOLD_WORK_BYTES, gf256_div, gf256_mul,
-    gf256_table,
+    MAX_RECORD_BYTES, MAX_THRESHOLD_WORK_BYTES, _GF_EXP, _GF_LOG,
+    gf256_div, gf256_mul, gf256_table,
     make_query_pair)
 
 PROTOCOL = "AEGIS-PIR-RPC-v1"
@@ -272,13 +272,15 @@ def hybrid_kem_seal(recipient_public_key: bytes,
                     pad_bytes: int = _HYBRID_PAD_BUCKET) -> bytes:
     """Seal a payload dict to a hybrid recipient; framed bytes.
 
-    Plaintext is padded to at least ``pad_bytes`` (multiple of
-    1024): with a larger opt-in pad every frame up to that
-    payload ceiling has exactly the same size, so an observer
-    learns only that the payload fit the ceiling, not its
-    1024B bucket. Above the ceiling the size grows in 1024B
-    buckets again. Local sender policy, never negotiated on
-    the wire; the opener accepts any 1024B multiple."""
+    Default ``pad_bytes=1024`` pads plaintext to a 1024B
+    bucket (size reveals the bucket). A larger opt-in pad is
+    an exact constant size (cycle 62): every frame has
+    exactly that padded plaintext length, and a payload that
+    does not fit fails closed with PirRpcProtocolError
+    instead of emitting a larger bucket-sized frame -- the
+    operator sizes the pad for the largest expected payload.
+    Local sender policy, never negotiated on the wire; the
+    opener accepts any 1024B multiple."""
     _validate_hybrid_pad_bytes(pad_bytes)
     _validate_hybrid_key(recipient_public_key,
                          HYBRID_PUBLIC_KEY_BYTES,
@@ -301,6 +303,12 @@ def hybrid_kem_seal(recipient_public_key: bytes,
         recipient_public_key, kem_ct, ephemeral_pk)
     key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
     body = _canonical_json(payload)
+    if pad_bytes > _HYBRID_PAD_BUCKET \
+            and len(body) + 4 > pad_bytes:
+        raise PirRpcProtocolError(
+            "payload exceeds exact hybrid pad size; "
+            "failing closed instead of emitting a larger "
+            "bucket-sized frame")
     padded_len = max(
         pad_bytes,
         -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
@@ -374,6 +382,30 @@ def hybrid_kem_open(private_key: bytes, raw: bytes,
     payload = _parse_envelope_json(plaintext[4:4 + body_len])
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid hybrid payload")
+    return payload
+
+
+def _hybrid_kem_open_any(private_keys, raw: bytes,
+                         domain: bytes) -> dict[str, object]:
+    """Open with any of ``private_keys`` (rotation window).
+
+    Every key is always attempted, even after a success, so
+    gross timing does not reveal which generation matched;
+    the cost is one decapsulation per configured key, paid
+    only during an operator-configured rotation window. An
+    envelope valid under two keys is ambiguous: reject."""
+    payload = None
+    for private_key in private_keys:
+        try:
+            opened = hybrid_kem_open(private_key, raw, domain)
+        except PirRpcProtocolError:
+            continue
+        if payload is not None:
+            raise PirRpcProtocolError(
+                "hybrid envelope valid under multiple keys")
+        payload = opened
+    if payload is None:
+        raise PirRpcProtocolError("hybrid envelope opening failed")
     return payload
 
 
@@ -632,6 +664,7 @@ class AuthenticatedPirRpcServer:
         snapshot_merkle_root: bytes | None = None,
         allow_threshold_queries: bool = False,
         hybrid_private_key: bytes | None = None,
+        hybrid_next_private_key: bytes | None = None,
         hybrid_pad_bytes: int = _HYBRID_PAD_BUCKET,
     ) -> None:
         _validate_server_id(server_id)
@@ -653,6 +686,23 @@ class AuthenticatedPirRpcServer:
                 raise ValueError(
                     "hybrid envelope replaces the HMAC envelope; "
                     "configure one, not both (no downgrade path)")
+        if hybrid_next_private_key is not None:
+            # Rotation window (cycle 61): accept envelopes
+            # sealed to the current or the next pinned pk so
+            # clients can migrate pins without downtime; the
+            # operator then restarts with primary=next.
+            if hybrid_private_key is None:
+                raise ValueError(
+                    "hybrid_next_private_key requires a "
+                    "hybrid_private_key (rotation window)")
+            _validate_hybrid_key(hybrid_next_private_key,
+                                 HYBRID_PRIVATE_KEY_BYTES,
+                                 "hybrid_next_private_key")
+            if hmac.compare_digest(hybrid_next_private_key,
+                                   hybrid_private_key):
+                raise ValueError(
+                    "hybrid_next_private_key must differ from "
+                    "hybrid_private_key")
         if ssl_context is not None:
             _validate_server_tls_context(ssl_context)
         if shared_key is None and ssl_context is None \
@@ -727,6 +777,9 @@ class AuthenticatedPirRpcServer:
         self._key = bytes(shared_key) if shared_key is not None else None
         self._hybrid_sk = (bytes(hybrid_private_key)
                            if hybrid_private_key is not None else None)
+        self._hybrid_next_sk = (
+            bytes(hybrid_next_private_key)
+            if hybrid_next_private_key is not None else None)
         self._hybrid_pad_bytes = hybrid_pad_bytes
         self.ssl_context = ssl_context
         self.allow_remote = allow_remote
@@ -927,8 +980,11 @@ class AuthenticatedPirRpcServer:
             # envelope: a classic HMAC/TLS envelope is a
             # downgrade and fails closed with no response.
             if self._hybrid_sk is not None:
-                payload = hybrid_kem_open(
-                    self._hybrid_sk, raw, _REQUEST_DOMAIN)
+                payload = _hybrid_kem_open_any(
+                    (self._hybrid_sk,) if self._hybrid_next_sk
+                    is None else
+                    (self._hybrid_sk, self._hybrid_next_sk),
+                    raw, _REQUEST_DOMAIN)
             else:
                 payload = _verify_transport_envelope(raw, self._key, _REQUEST_DOMAIN)
             base_fields = {"protocol", "server_id", "nonce",
@@ -1003,7 +1059,6 @@ class AuthenticatedPirRpcServer:
                 answer = self._reference.answer_gf256_2d(query)
             else:
                 answer = self._reference.answer_gf256(query)
-            self._requests_accepted += 1
             response = {
                 "protocol": PROTOCOL,
                 "server_id": self.server_id,
@@ -1023,12 +1078,18 @@ class AuthenticatedPirRpcServer:
                     self._reference.record_bytes)
             if self.snapshot_merkle_root is not None:
                 response["merkle_root"] = self.snapshot_merkle_root
+            # Build the frame before counting/writing: an
+            # exact-pad overflow (cycle 62) or frame-limit
+            # failure emits no response frame at all.
             if self._hybrid_sk is not None:
-                _write_frame(writer, hybrid_kem_seal(
+                frame = hybrid_kem_seal(
                     reply_pk, response, _RESPONSE_DOMAIN,
-                    pad_bytes=self._hybrid_pad_bytes))
+                    pad_bytes=self._hybrid_pad_bytes)
             else:
-                _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
+                frame = _pack_transport_envelope(
+                    response, self._key, _RESPONSE_DOMAIN)
+            self._requests_accepted += 1
+            _write_frame(writer, frame)
             await asyncio.wait_for(writer.drain(), timeout=self._request_timeout_seconds)
         except (asyncio.IncompleteReadError, OSError, asyncio.TimeoutError):
             pass
@@ -2327,6 +2388,103 @@ def _gf256_dot(coeffs, data, positions) -> int:
 
 _SYNDROME_COEFF_CACHE: dict = {}
 _CONN_ROOTS_CACHE: dict = {}
+# (id(answer), coeff) -> (answer, scaled int). Identity is
+# rechecked on every hit, so a recycled id can never yield
+# another answer's scaled value. Bounded, cleared wholesale.
+_SCALED_ANSWER_CACHE: dict = {}
+
+
+def _scaled_answer_int(answer, coeff):
+    key = (id(answer), coeff)
+    hit = _SCALED_ANSWER_CACHE.get(key)
+    if hit is not None and hit[0] is answer:
+        return hit[1]
+    value = int.from_bytes(
+        answer if coeff == 1
+        else answer.translate(gf256_table(coeff)), "little")
+    if len(_SCALED_ANSWER_CACHE) >= 16384:
+        _SCALED_ANSWER_CACHE.clear()
+    _SCALED_ANSWER_CACHE[key] = (answer, value)
+    return value
+
+
+def _rs_syndrome_ints(coeff_rows, answers):
+    syndrome_ints = []
+    for coeffs in coeff_rows:
+        acc = 0
+        for coeff, answer in zip(coeffs, answers):
+            if coeff:
+                acc ^= _scaled_answer_int(answer, coeff)
+        syndrome_ints.append(acc)
+    return syndrome_ints
+
+
+def _rs_direct_error_candidate(answered, reconstruction,
+                               record_bytes):
+    """Direct locator solve for f = r-1 errors (cycle 60).
+
+    With redundancy r = m-k, syndromes S_0..S_{r-1} per byte
+    position obey the degree-f error-locator recurrence. For
+    f = r-1 the n=f step gives one GF(256) equation per byte
+    position in the f locator coefficients, so a unique
+    solution names the error positions with no erasure
+    guesses (8008 subsets at N=16). Uniqueness cannot occur
+    for fewer errors (multiples of the true locator form an
+    affine family of solutions); non-unique/inconsistent
+    systems, roots outside the answered xs, or a rank-
+    deficient sampled position set (<=512 positions, stride
+    sampled) return None and the caller falls through to the
+    existing stages unchanged. Proposal only: the caller
+    still requires maximal consistency + trailer tag."""
+    m = len(answered)
+    f = m - reconstruction - 1
+    if f < 2 or record_bytes < f:
+        return None
+    xs = tuple(x for x, _ in answered)
+    # Reuse the scored path's coefficient cache via a zero-
+    # cost candidate call would recompute folds; instead
+    # rebuild the (public) rows through the same cache key.
+    cached = _SYNDROME_COEFF_CACHE.get((xs, reconstruction))
+    if cached is None:
+        _rs_error_candidates_scored(
+            answered, reconstruction, record_bytes)
+        cached = _SYNDROME_COEFF_CACHE[(xs, reconstruction)]
+    coeff_rows, inv_xs = cached
+    syndrome_ints = _rs_syndrome_ints(
+        coeff_rows, [a for _, a in answered])
+    syndromes = [acc.to_bytes(record_bytes, "little")
+                 for acc in syndrome_ints]
+    stride = max(1, record_bytes // 512)
+    positions = range(0, record_bytes, stride)
+    # Rows: [S_{f-1}, ..., S_0 | S_f] per sampled position.
+    rows = [[syndromes[f - 1 - t][pos] for t in range(f)]
+            + [syndromes[f][pos]] for pos in positions]
+    # Gauss-Jordan over GF(256); require full rank (unique).
+    pivot_row = 0
+    where = [-1] * f
+    for col in range(f):
+        sel = next((i for i in range(pivot_row, len(rows))
+                    if rows[i][col]), None)
+        if sel is None:
+            return None
+        rows[pivot_row], rows[sel] = rows[sel], rows[pivot_row]
+        where[col] = pivot_row
+        inv = gf256_div(1, rows[pivot_row][col])
+        rows[pivot_row] = [gf256_mul(v, inv)
+                           for v in rows[pivot_row]]
+        for i, row in enumerate(rows):
+            if i != pivot_row and row[col]:
+                factor = row[col]
+                rows[i] = [a ^ gf256_mul(factor, b)
+                           for a, b in zip(row, rows[pivot_row])]
+        pivot_row += 1
+    if any(not any(row[:f]) and row[f] for row in rows):
+        return None
+    conn = (1,) + tuple(rows[where[t]][f] for t in range(f))
+    roots = tuple(sorted(
+        x for x, inv_x in zip(xs, inv_xs)
+        if _eval_gf256(conn, inv_x) == 0))
+    return roots if len(roots) == f else None
 
 
 def _rs_error_candidates(answered, reconstruction, record_bytes,
@@ -2359,20 +2517,23 @@ def _rs_error_candidates_scored(answered, reconstruction,
     xs = tuple(x for x, _ in answered)
     cached = _SYNDROME_COEFF_CACHE.get((xs, reconstruction))
     if cached is None:
+        # Inline GF mul via exp/log tables: this runs per
+        # distinct erasure subset (8008 at N=16 guess 6) and
+        # function-call mul dominated the probe cost.
+        exp, log = _GF_EXP, _GF_LOG
         weights = []
         for x in xs:
-            denom = 1
+            denom_log = 0
             for other_x in xs:
                 if other_x != x:
-                    denom = gf256_mul(denom, x ^ other_x)
-            weights.append(gf256_div(1, denom))
+                    denom_log += log[x ^ other_x]
+            weights.append(exp[255 - denom_log % 255]
+                           if denom_log % 255 else 1)
         rows = []
         coeffs = list(weights)
         for _ in range(m - reconstruction):
-            rows.append(tuple(
-                None if coeff == 1 else gf256_table(coeff)
-                if coeff else False for coeff in coeffs))
-            coeffs = [gf256_mul(coeff, x)
+            rows.append(tuple(coeffs))
+            coeffs = [exp[log[coeff] + log[x]] if coeff else 0
                       for coeff, x in zip(coeffs, xs)]
         if len(_SYNDROME_COEFF_CACHE) >= 16384:
             _SYNDROME_COEFF_CACHE.clear()
@@ -2380,15 +2541,29 @@ def _rs_error_candidates_scored(answered, reconstruction,
             tuple(rows), tuple(gf256_div(1, x) for x in xs))
     coeff_rows, inv_xs = cached
     answers = [answer for _, answer in answered]
-    syndrome_ints = []
-    for tables in coeff_rows:
-        acc = 0
-        for table, answer in zip(tables, answers):
-            if table is not False:
-                acc ^= int.from_bytes(
-                    answer if table is None
-                    else answer.translate(table), "little")
-        syndrome_ints.append(acc)
+    syndrome_ints = _rs_syndrome_ints(coeff_rows, answers)
+    if len(syndrome_ints) == 2:
+        # Redundancy 2 (max one error): exact vector check
+        # S_1 == x*S_0 byte-wise replaces fold/functional
+        # proposals. Stronger, not weaker: any maximal
+        # consistent candidate with <=1 error in this
+        # remainder satisfies it exactly, and fold-only
+        # spurious proposals would fail consistency anyway.
+        # This makes the largest erasure guess (remainder
+        # redundancy 2) cheap: no random functionals, no BM.
+        s0, s1 = syndrome_ints
+        if not s0:
+            return [((), 1, 1)] if not s1 else []
+        s0_bytes = s0.to_bytes(record_bytes, "little")
+        s1_bytes = s1.to_bytes(record_bytes, "little")
+        # x is forced by the ratio at any nonzero S_0 byte;
+        # one full-vector translate then confirms it.
+        pos = ((s0 & -s0).bit_length() - 1) // 8
+        x = gf256_div(s1_bytes[pos], s0_bytes[pos])
+        if x in xs and s0_bytes.translate(
+                gf256_table(x)) == s1_bytes:
+            return [((x,), 1, 1)]
+        return []
     if randomized:
         syndromes = [acc.to_bytes(record_bytes, "little")
                      for acc in syndrome_ints]
@@ -2672,7 +2847,16 @@ async def _retrieve_threshold_core(
         # trades the wait-all constant verification shape for cost
         # (documented at the entry points); a tag-valid record
         # outside the decoding radius is not detected here.
+        _candidate_blob_cache: dict = {}
+
         def candidate_blob(errors):
+            if errors in _candidate_blob_cache:
+                return _candidate_blob_cache[errors]
+            evaluated = _candidate_blob_uncached(errors)
+            _candidate_blob_cache[errors] = evaluated
+            return evaluated
+
+        def _candidate_blob_uncached(errors):
             """(blob, dispersion, clean_len) for a consistent,
             maximal candidate, else None. Dispersion = number of
             distinct error-magnitude vectors: crafted same-mask
@@ -2777,11 +2961,25 @@ async def _retrieve_threshold_core(
         # Stage 2 (session-randomized folds) runs only when the
         # deterministic chunk folds fail, e.g. a crafted mask
         # cancelling every chunk fold.
+        direct = None
         if not try_candidates(_rs_error_candidates(
                 answered, reconstruction, record_bytes), tried) \
                 and not try_candidates(_rs_error_candidates(
                     answered, reconstruction, record_bytes,
                     randomized=True), tried):
+            # Stage 2.5 (cycle 60): direct syndrome-recurrence
+            # solve for f=r-1 errors. A tag-valid maximal
+            # candidate is accepted without the erasure audit
+            # (declared ambiguity residual); anything else
+            # falls through to erasure stages unchanged.
+            direct = _rs_direct_error_candidate(
+                answered, reconstruction, record_bytes)
+            if direct is None or not try_candidates(
+                    [direct], tried):
+                direct = None
+        if record is None:
+            # Erasure stages: only when no stage above (fold,
+            # randomized, direct) produced a tag-valid record.
             # Stage 3, erasure-guess: guessing 2 erased positions
             # extends the radius by one liar (f=e+1) when both
             # guesses are liars, at <=C(m,2)<=66 syndrome decodes
@@ -2807,8 +3005,9 @@ async def _retrieve_threshold_core(
                 distinct = set()
                 for guess in itertools.combinations(
                         [x for x, _ in answered], guess_size):
+                    guess_set = set(guess)
                     remaining = [(x, a) for x, a in answered
-                                 if x not in guess]
+                                 if x not in guess_set]
                     if len(remaining) < reconstruction:
                         continue
                     for errors, count, total in \
@@ -2842,11 +3041,30 @@ async def _retrieve_threshold_core(
             # are indistinguishable without the trailer, so
             # trailer-verifying them is enumeration by another
             # name; enumeration below handles that regime.
+            # Cycle 60 probe: same-mask crafted errors make
+            # the syndrome rank-1, so the direct solve above
+            # cannot name them; but their true candidate is
+            # dispersion-1. The largest erasure guess leaves
+            # redundancy 2, whose exact decode (above) makes
+            # generating its maximal candidates cheap. Probe
+            # only a dispersion-1 candidate of size guess+1
+            # (f=r-1): one trailer verification, accepted
+            # without the full erasure audit (declared
+            # ambiguity residual); any other outcome falls
+            # through to the ascending stages unchanged, with
+            # the probed candidate already in `tried`.
+            probe_guess = len(answered) - reconstruction - 2
+            if probe_guess in (2, 4, 6):
+                ordered, dispersions = erasure_candidates(
+                    probe_guess, False)
+                if ordered and len(ordered[0]) == probe_guess + 1 \
+                        and dispersions[ordered[0]] == 1:
+                    try_candidates([ordered[0]], tried)
             resolved = False
             for guess_size, minimum in ((2, reconstruction + 3),
                                         (4, reconstruction + 6),
                                         (6, reconstruction + 8)):
-                if resolved is not False \
+                if resolved is not False or record is not None \
                         or len(answered) < minimum:
                     continue
                 ordered, dispersions = erasure_candidates(
