@@ -2978,3 +2978,113 @@ checks de campo; reply_pk de forma certa ainda paga scan
 ML-KEM (ciclo 65); TLS-unsigned segue encoding nao-
 canonico (ciclo 85). Sem claim privacidade/ZK. So local,
 sem push/merge/deploy.
+
+## Ciclo 87: MAC HMAC antes do parse do payload — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): frame
+assinado de 700.096B, verify honesto 4,249ms, MAC invalido
+1,739ms — o payload e parseado (JSON O(n)) ANTES de conferir
+o MAC, entao peer sem chave forca parse frame-sized e ainda
+distingue erro de JSON de erro de autenticacao (JSON invalido
++ MAC invalido responde "not valid JSON"). Desenho: template
+(ciclo 85) -> MAC sobre a substring -> so entao parse +
+redump canonico pos-MAC. Fio honesto byte-identico.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: MAC invalido em frame de
+700.096B rejeitado c/ _parse_envelope_json_calls=0 e
+_canonical_json_calls=0, mediana <=1,1ms/30 runs (baseline
+1,739ms); JSON invalido/duplicado/aninhado/non-dict com MAC
+invalido rejeitados como auth-failed sem parse; os mesmos
+com MAC valido sobre a substring seguem rejeitando pos-MAC;
+honesto pequeno e de 700KB identico; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 87 (2026-12-14, local): APROVADO — MAC
+conferido sobre a substring antes do parse; parse+redump
+so pos-MAC. Medido: MAC invalido em frame de 700.096B
+mediana 0,819ms/30 runs (baseline 1,739ms, limiar <=1,1ms)
+c/ parse_calls=0; JSON invalido/duplicado/aninhado/non-dict
+c/ MAC invalido = auth-failed sem parse, c/ MAC valido
+seguem rejeitando pos-MAC; honesto identico (parse 1x).
+Regressao: test_pir_rpc+remote_fail_closed+two_server+
+rpc_tls 151/151. Residuais: HMAC sobre substring segue
+O(n) pre-auth (inevitavel p/ autenticar); parse/redump
+honestos inalterados; TLS-unsigned segue encoding nao-
+canonico. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.
+
+## Ciclo 88: parse hibrido sem JSON (template no raw) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): envelope
+hibrido de 348.431B, _parse_hybrid_envelope honesto 1,377ms,
+variantes nao-canonicas 0,420-0,884ms — o parse JSON O(n)
+(ciclo 84 conferiu offsets DEPOIS de parsear) segue pre-auth
+e e o piso de toda rejeicao. Desenho: template fixo (ciclo
+83) conferido direto no raw — prefixo c/ alg, fim de cada
+campo b64 no proximo '"' (alfabeto b64 nao contem aspas),
+separadores e comprimentos deterministicos (ct bucket,
+eph 44, kem 1452, nonce 16), fatias decodificadas in-place.
+Sem JSON: escape/ordem/whitespace/v!=1/duplicado/extra nao
+casam o template. Mensagens preservadas: forma errada =
+"invalid hybrid envelope fields", encoding nao-canonico =
+"hybrid envelope is not canonical JSON". Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: variantes nao-canonicas de
+348.431B rejeitadas c/ _parse_envelope_json_calls=0,
+decode_calls=0 e mediana <=0,05ms/30 runs (baseline
+0,420-0,884ms); forma errada (gigante/curta/bucket) segue
+"invalid hybrid envelope fields" c/ decode=0; forma certa
+nao-b64/pad-bits segue rejeitando no decode; parse honesto
+mediana <=1,1ms (baseline 1,377ms), open/rotacao/padding
+identicos; regressao RPC verde. Abaixo=reprovado (reverter).
+Resultado ciclo 88 (2026-12-14, local): APROVADO — template
+conferido no raw (prefixo/separadores/sufixo/comprimentos),
+sem parse JSON do envelope; fatias decodificadas in-place.
+Medido: 5 variantes nao-canonicas de 348.431B rejeitadas
+mediana 0,001-0,008ms/30 runs (baseline 0,420-0,884ms,
+limiar <=0,05ms) c/ parse_calls=0 e decode_calls=0; forma
+errada segue "invalid hybrid envelope fields" c/ decode=0;
+parse honesto 0,657ms (baseline 1,377ms, limiar <=1,1ms),
+open/rotacao identicos (contagem ciclo 74: outer 0 + inner
+1). Regressao: direcionados 34/34; test_pir_rpc+
+remote_fail_closed+two_server+rpc_tls 152/152. Residuais:
+decode do ct forma-certa segue pre-auth (precisa p/ AEAD);
+payload interno segue parse+redump pos-AEAD; TLS-unsigned
+segue encoding nao-canonico. Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
+
+## Ciclo 89: envelope TLS-unsigned canonico estrito — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (mediana/30, 2 rodadas): frame
+TLS-unsigned de 700.020B honesto 3,611-4,406ms; variantes
+nao-canonicas ACEITAS: whitespace externo 2,757-3,902ms,
+escape externo 0,852-3,268ms, whitespace interno idem,
+ordem interna trocada aceita — ultimo envelope c/
+malleability de encoding (hibrido ciclos 68/84/88, HMAC
+85/87). Desenho: template fixo {"payload":<canonico>} no
+raw (o que _pack_transport_envelope emite), parse so da
+substring, redump canonico confere a substring (paridade
+c/ verify HMAC honesto, que ja paga parse+redump; TLS nao
+e modo de velocidade, e modo sem PSK). Fio honesto
+byte-identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: variantes externas
+(whitespace/escape/extra/ordem) rejeitadas c/
+_parse_envelope_json_calls=0 e mediana <=0,05ms/30 runs;
+internas nao-canonicas (whitespace/ordem/escape/1.0)
+rejeitadas; duplicado/non-dict/aninhado seguem
+PirRpcProtocolError; honesto pequeno e de 700KB identico,
+mediana honesta <=9ms/30 runs (baseline 3,611-4,406ms +
+redump); regressao RPC+TLS verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 89 (2026-12-14, local): APROVADO — template
+{"payload":<canonico>} conferido no raw antes do parse,
+substring parseada e conferida contra redump canonico.
+Medido: variantes externas de 700.020B rejeitadas mediana
+0,001-0,002ms/30 runs c/ parse_calls=0 (antes aceitavam a
+0,852-3,902ms); internas whitespace/ordem/escape/duplicado
+rejeitadas; honesto identico, mediana 6,299ms (baseline
+3,611-4,406ms, limiar <=9ms; custo = redump, paridade c/
+verify HMAC). Correcao de premissa do limiar: {"a":1.0} e
+JSON canonico do float 1.0 e segue aceito no envelope;
+tipagem int e dos checks de campo. Regressao: test_pir_rpc+
+remote_fail_closed+two_server+rpc_tls 153/153. Residuais:
+os 3 envelopes agora tem encoding unico; parse+redump
+honestos seguem O(n) nos caminhos HMAC/TLS e payload
+interno hibrido; decode ct forma-certa segue pre-auth.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.

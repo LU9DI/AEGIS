@@ -564,6 +564,65 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PirRpcProtocolError):
                 _verify_envelope(crafted, key, _REQUEST_DOMAIN)
 
+    def test_signed_envelope_mac_before_payload_parse(self):
+        # Cycle 87: an invalid MAC rejects without parsing
+        # the payload at all; malformed payloads with a valid
+        # MAC over their substring still reject post-MAC.
+        import hashlib
+        import hmac as hmac_module
+        from unittest import mock
+        key = secrets.token_bytes(32)
+        payload = {"q": "A" * 700000}
+        raw = _signed_envelope(payload, key, _REQUEST_DOMAIN)[4:]
+        bad_mac = bytearray(raw)
+        bad_mac[8] = ord("0") if bad_mac[8] != ord("0") else ord("1")
+        inners = (b"{bad json}", b'{"a":1,"a":2}', b"[1]",
+                  b'{"a":' + b"[" * 5000 + b"]" * 5000 + b"}")
+        calls = []
+        real_parse = pir_rpc._parse_envelope_json
+
+        def counting_parse(value):
+            calls.append(value)
+            return real_parse(value)
+
+        with mock.patch.object(pir_rpc, "_parse_envelope_json",
+                               counting_parse):
+            with self.assertRaises(PirRpcProtocolError):
+                _verify_envelope(bytes(bad_mac), key,
+                                 _REQUEST_DOMAIN)
+            for inner in inners:
+                crafted = (b'{"mac":"' + b"0" * 64
+                           + b'","payload":' + inner + b"}")
+                with self.assertRaises(PirRpcProtocolError) as ctx:
+                    _verify_envelope(crafted, key,
+                                     _REQUEST_DOMAIN)
+                self.assertIn("authentication failed",
+                              str(ctx.exception))
+            self.assertEqual(calls, [])
+            # Honest frames still parse exactly once.
+            self.assertEqual(
+                _verify_envelope(raw, key, _REQUEST_DOMAIN),
+                payload)
+            self.assertEqual(len(calls), 1)
+        # Same malformed inners, valid MAC: post-MAC parse /
+        # canonical checks still reject every one (the 5000-
+        # deep inner is valid canonical JSON, so the post-MAC
+        # variant uses nesting beyond the parser limit).
+        for inner in inners[:3] + (
+                b'{"a":' + b"[" * 100000 + b"]" * 100000 + b"}",):
+            mac = hmac_module.new(
+                key, _REQUEST_DOMAIN + inner,
+                hashlib.sha256).hexdigest()
+            crafted = (b'{"mac":"' + mac.encode()
+                       + b'","payload":' + inner + b"}")
+            with self.assertRaises(PirRpcProtocolError):
+                _verify_envelope(crafted, key, _REQUEST_DOMAIN)
+        small = _signed_envelope({"a": 1}, key,
+                                 _REQUEST_DOMAIN)[4:]
+        self.assertEqual(
+            _verify_envelope(small, key, _REQUEST_DOMAIN),
+            {"a": 1})
+
     async def test_rpc_field_encoded_shape_before_decode(self):
         # Cycle 86: giant session/nonce/query fields reject
         # from encoded length without decoding that field,
@@ -3656,9 +3715,9 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 pir_rpc._hybrid_kem_open_any(
                     prepared, frame[4:], _REQUEST_DOMAIN),
                 {"a": 1})
-            # 1 outer + 1 inner (was 2 outer + 1 inner);
-            # both keys still decapsulate.
-            self.assertEqual((parses, decaps), (2, 2))
+            # 0 outer (cycle 88: template on raw, no JSON)
+            # + 1 inner; both keys still decapsulate.
+            self.assertEqual((parses, decaps), (1, 2))
             for raw in (b'{"x":1}',
                         frame[4:].replace(b'"v":1', b'"v":1 ')):
                 parses = decaps = 0
@@ -3668,7 +3727,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     str(cm.exception),
                     "hybrid envelope opening failed")
-                self.assertEqual((parses, decaps), (1, 0))
+                self.assertEqual((parses, decaps), (0, 0))
         # Ambiguous: same prepared key twice still rejects.
         with self.assertRaises(PirRpcProtocolError):
             pir_rpc._hybrid_kem_open_any(
@@ -4262,3 +4321,132 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             pir_rpc._hybrid_kem_open_any(
                 prepared, raw, _REQUEST_DOMAIN),
             {"q": "A" * 262144})
+
+    def test_hybrid_parse_without_json(self):
+        # Cycle 88: the envelope template is checked on the
+        # raw bytes; no JSON parse runs for honest or
+        # non-canonical frames, wrong shapes keep the fields
+        # error, and open/rotation are identical.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(
+            pk, {"q": "A" * 262144}, _REQUEST_DOMAIN)
+        raw = frame[4:]
+        envelope = json.loads(raw)
+        variants = (
+            raw.replace(b'","eph_pk"', b'", "eph_pk"', 1),
+            raw.replace(b'"ct"', b'"\\u0063t"', 1),
+            raw.replace(b'"v":1}', b'"v":1.0}'),
+            raw.replace(b'"v":1}', b'"v":true}'),
+            json.dumps(
+                dict(reversed(list(envelope.items()))),
+                separators=(",", ":")).encode(),
+            raw[:-1] + b',"x":1}',
+            b'{"alg":"' + envelope["alg"].encode()
+            + b'","ct":123}',
+            raw.replace(b"MLKEM768", b"MLKEM1024"),
+        )
+        parse_calls = 0
+        decode_calls = 0
+        real_parse = pir_rpc._parse_envelope_json
+        real_decode = pir_rpc._decode_b64_bytes
+
+        def counting_parse(value):
+            nonlocal parse_calls
+            parse_calls += 1
+            return real_parse(value)
+
+        def counting_decode(value, field):
+            nonlocal decode_calls
+            decode_calls += 1
+            return real_decode(value, field)
+
+        with mock.patch.object(pir_rpc, "_parse_envelope_json",
+                               counting_parse), \
+                mock.patch.object(pir_rpc, "_decode_b64_bytes",
+                                  counting_decode):
+            for variant in variants:
+                parse_calls = decode_calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    pir_rpc._parse_hybrid_envelope(variant)
+                self.assertEqual((parse_calls, decode_calls),
+                                 (0, 0))
+            # Wrong shape, canonical template: fields error,
+            # still no decode.
+            for field in ("kem_ct", "eph_pk", "nonce", "ct"):
+                variant = dict(envelope)
+                variant[field] = "A" * 4000
+                parse_calls = decode_calls = 0
+                with self.assertRaises(PirRpcProtocolError) as cm:
+                    pir_rpc._parse_hybrid_envelope(
+                        pir_rpc._canonical_json(variant))
+                self.assertEqual(
+                    str(cm.exception),
+                    "invalid hybrid envelope fields")
+                self.assertEqual((parse_calls, decode_calls),
+                                 (0, 0))
+            # Honest parse: no JSON, four decodes.
+            parse_calls = decode_calls = 0
+            parsed = pir_rpc._parse_hybrid_envelope(raw)
+            self.assertEqual((parse_calls, decode_calls), (0, 4))
+            self.assertEqual(
+                [len(part) for part in parsed],
+                [1088, 32, 12, 263168 + 16])
+        self.assertEqual(
+            hybrid_kem_open(sk, raw, _REQUEST_DOMAIN),
+            {"q": "A" * 262144})
+
+    def test_tls_unsigned_envelope_canonical_strict(self):
+        # Cycle 89: the TLS-unsigned envelope is one wire
+        # encoding too -- outer template rejects before any
+        # parse, inner non-canonical payloads reject after
+        # it, honest frames verify identically.
+        from unittest import mock
+        payload = {"q": "A" * 700000}
+        raw = pir_rpc._pack_transport_envelope(
+            payload, None, _REQUEST_DOMAIN)[4:]
+        outer = (
+            raw.replace(b'{"payload":', b'{ "payload": ', 1),
+            raw.replace(b'"payload"', b'"\\u0070ayload"', 1),
+            b'{"x":1,"payload":{"a":1}}',
+            b'{"payload":{"a":1},"x":1}',
+            b" " + raw,
+            raw + b" ",
+            b'{"payload":[1]}',
+        )
+        inner = (
+            b'{"payload":{ "a": 1 }}',
+            b'{"payload":{"b":1,"a":2}}',
+            b'{"payload":{"\\u0061":1}}',
+            # {"a":1.0} is canonical JSON for the float
+            # value; downstream field checks own int typing.
+            b'{"payload":{"a":1,"a":2}}',
+        )
+        calls = 0
+        real_parse = pir_rpc._parse_envelope_json
+
+        def counting_parse(value):
+            nonlocal calls
+            calls += 1
+            return real_parse(value)
+
+        with mock.patch.object(pir_rpc, "_parse_envelope_json",
+                               counting_parse):
+            for variant in outer:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    pir_rpc._verify_transport_envelope(
+                        variant, None, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+            for variant in inner:
+                with self.assertRaises(PirRpcProtocolError):
+                    pir_rpc._verify_transport_envelope(
+                        variant, None, _REQUEST_DOMAIN)
+            self.assertEqual(
+                pir_rpc._verify_transport_envelope(
+                    raw, None, _REQUEST_DOMAIN), payload)
+        small = pir_rpc._pack_transport_envelope(
+            {"a": 1}, None, _REQUEST_DOMAIN)[4:]
+        self.assertEqual(
+            pir_rpc._verify_transport_envelope(
+                small, None, _REQUEST_DOMAIN), {"a": 1})

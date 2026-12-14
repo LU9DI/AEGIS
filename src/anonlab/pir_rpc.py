@@ -183,14 +183,20 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
            for byte in supplied_mac):
         raise PirRpcProtocolError("message authentication failed")
     payload_raw = raw[payload_start:-1]
-    payload = _parse_envelope_json(payload_raw)
-    if not isinstance(payload, dict):
-        raise PirRpcProtocolError("invalid message envelope fields")
+    # Cycle 87: authenticate the substring before parsing it.
+    # The MAC needs no JSON structure, so a peer without the
+    # key no longer forces a frame-sized parse (or learns
+    # whether the payload was even valid JSON) pre-auth; the
+    # parse and canonical re-dump below run only for a valid
+    # MAC, preserving every post-MAC rejection.
     expected_mac = hmac.new(
         key, domain + payload_raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(
             supplied_mac.decode("ascii"), expected_mac):
         raise PirRpcProtocolError("message authentication failed")
+    payload = _parse_envelope_json(payload_raw)
+    if not isinstance(payload, dict):
+        raise PirRpcProtocolError("invalid message envelope fields")
     try:
         canonical = _canonical_json(payload)
     except RecursionError as exc:
@@ -214,16 +220,41 @@ def _pack_transport_envelope(payload: dict[str, object], key: bytes | None, doma
     return len(encoded).to_bytes(4, "big") + encoded
 
 
+_TLS_ENVELOPE_PREFIX = b'{"payload":'
+
+
 def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> dict[str, object]:
     if key is not None:
         return _verify_envelope(raw, key, domain)
-    envelope = _parse_envelope_json(raw)
-    # This unsigned form is accepted only on a stream already protected by TLS.
-    if not isinstance(envelope, dict) or set(envelope) != {"payload"}:
+    # This unsigned form is accepted only on a stream already
+    # protected by TLS. Cycle 89: it is still one wire
+    # encoding, as for the hybrid (cycles 68/88) and signed
+    # (cycle 85) envelopes -- the fixed template is checked
+    # on the raw bytes before any parse, and the inner
+    # payload must be canonical JSON. Honest frames (the
+    # only form _pack_transport_envelope emits) are
+    # byte-identical; the canonical re-dump is parity with
+    # the signed verify, not a new class of honest cost.
+    _check_envelope_raw(raw)
+    prefix = _TLS_ENVELOPE_PREFIX
+    # A canonical dict payload ends in "}", so an honest
+    # envelope ends in "}}"; anything else (extra trailing
+    # field, non-dict payload) is off-template.
+    if len(raw) <= len(prefix) or not raw.startswith(prefix) \
+            or not raw.endswith(b"}}"):
         raise PirRpcProtocolError("invalid TLS message envelope")
-    payload = envelope["payload"]
+    payload_raw = raw[len(prefix):-1]
+    payload = _parse_envelope_json(payload_raw)
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid TLS message payload")
+    try:
+        canonical = _canonical_json(payload)
+    except RecursionError as exc:
+        raise PirRpcProtocolError(
+            "message JSON nesting is too deep") from exc
+    if canonical != payload_raw:
+        raise PirRpcProtocolError(
+            "TLS message payload is not canonical JSON")
     return payload
 
 
@@ -629,79 +660,58 @@ def _parse_hybrid_envelope(raw: bytes):
     Cycle 74: rotation opening used to re-parse, re-canonicalize
     and re-decode the same pre-auth envelope per configured
     key. Shape validation is key-independent; only the opening
-    below is per key."""
+    below is per key.
+
+    Cycle 88: no JSON parse at all. The canonical envelope is
+    the fixed template of cycle 83 around four base64 fields,
+    and the base64 alphabet contains no quote, so each field
+    ends at the next quote in the raw bytes. Checking the
+    prefix (alg included), separators, suffix (v=1) and the
+    deterministic field lengths on the raw frame rejects
+    every non-canonical encoding (whitespace, key order,
+    escapes, v 1.0/true, duplicate/extra/missing fields)
+    without a frame-sized JSON parse pre-authentication;
+    slices are decoded in place (cycle 84)."""
     _hybrid_crypto()
-    envelope = _parse_envelope_json(raw)
-    if not isinstance(envelope, dict) or set(envelope) != {
-            "v", "alg", "kem_ct", "eph_pk", "nonce", "ct"}:
-        raise PirRpcProtocolError("invalid hybrid envelope")
-    if type(envelope["v"]) is not int or envelope["v"] != 1 \
-            or envelope["alg"] != HYBRID_KEM_ALG:
-        raise PirRpcProtocolError(
-            "hybrid envelope version/alg rejected (no downgrade)")
-    # Cycle 82: encoded lengths are deterministic (kem_ct
-    # 1088B -> 1452 chars, eph_pk 32B -> 44, nonce 12B -> 16;
-    # ct is a 1024B-multiple plaintext + 16B tag). Reject an
-    # impossible shape from the string lengths alone instead
-    # of base64-decoding up to a frame-sized field
-    # pre-authentication just to fail the size check below.
-    # Non-str fields still reject in _decode_b64; the
-    # post-decode checks stay as defense in depth.
-    for field, encoded_len in (("kem_ct", 1452),
-                               ("eph_pk", 44),
-                               ("nonce", 16)):
-        value = envelope[field]
-        if isinstance(value, str) and len(value) != encoded_len:
-            raise PirRpcProtocolError(
-                "invalid hybrid envelope fields")
-    ct_text = envelope["ct"]
-    if isinstance(ct_text, str):
-        pad = 2 if ct_text.endswith("==") else \
-            1 if ct_text.endswith("=") else 0
-        decoded_len = len(ct_text) // 4 * 3 - pad
-        if len(ct_text) % 4 or decoded_len < _HYBRID_PAD_BUCKET + 16 \
-                or (decoded_len - 16) % _HYBRID_PAD_BUCKET:
-            raise PirRpcProtocolError(
-                "invalid hybrid envelope fields")
-    for field in ("kem_ct", "eph_pk", "nonce", "ct"):
-        if not isinstance(envelope[field], str):
-            _decode_b64(envelope[field], field)  # raises
-    # Cycle 68: one wire encoding per envelope. Field base64
-    # was already canonical, but the JSON was not: whitespace,
-    # key order, \u escapes, "v":true and "v":1.0 all opened
-    # the same envelope (encoding malleability / parser
-    # differentials). Seal emits canonical JSON, so honest
-    # frames are unchanged; reject before decapsulation.
-    # Cycle 80: v/alg are exact constants above, so the
-    # canonical form is this fixed template around the four
-    # fields; checking it avoids re-dumping a frame-sized
-    # envelope pre-authentication.
-    # Cycle 84: check the template by offsets in raw BEFORE
-    # decoding, and decode the raw slices in place. Exact
-    # total length plus separators at the parsed field
-    # lengths imply each slice is the field text itself: a
-    # JSON escape or multibyte char would make the slice
-    # longer than the parsed field. A non-canonical frame
-    # now rejects without base64-decoding a frame-sized ct
-    # pre-authentication, and the honest path copies neither
-    # the encoded fields nor a joined template.
+    _check_envelope_raw(raw)
     parts = _HYBRID_ENVELOPE_PARTS
-    field_lens = [len(envelope[field]) for field in
-                  ("ct", "eph_pk", "kem_ct", "nonce")]
-    if len(raw) != sum(len(part) for part in parts) \
-            + sum(field_lens):
+    if not raw.startswith(parts[0]):
         raise PirRpcProtocolError(
             "hybrid envelope is not canonical JSON")
     view = memoryview(raw)
     slices = []
-    pos = 0
-    for part, field_len in zip(parts, field_lens + [0]):
-        if view[pos:pos + len(part)] != part:
+    pos = len(parts[0])
+    for part, encoded_len in zip(
+            parts[1:], (None, 44, 1452, 16)):
+        end = raw.find(b'"', pos)
+        if end < 0:
             raise PirRpcProtocolError(
                 "hybrid envelope is not canonical JSON")
-        pos += len(part)
-        slices.append(view[pos:pos + field_len])
-        pos += field_len
+        if encoded_len is not None \
+                and end - pos != encoded_len:
+            # Cycle 82: deterministic encoded lengths reject
+            # from length alone, before any decode.
+            raise PirRpcProtocolError(
+                "invalid hybrid envelope fields")
+        slices.append(view[pos:end])
+        if view[end:end + len(part)] != part:
+            raise PirRpcProtocolError(
+                "hybrid envelope is not canonical JSON")
+        pos = end + len(part)
+    if pos != len(raw):
+        raise PirRpcProtocolError(
+            "hybrid envelope is not canonical JSON")
+    # Cycle 64/82: ct is a 1024B-multiple plaintext + 16B
+    # tag; an impossible shape can never open, so reject
+    # from the encoded length before decoding/decapsulating.
+    ct_text = slices[0]
+    pad = 2 if ct_text[-2:] == b"==" else \
+        1 if ct_text[-1:] == b"=" else 0
+    decoded_len = len(ct_text) // 4 * 3 - pad
+    if len(ct_text) % 4 or decoded_len < _HYBRID_PAD_BUCKET + 16 \
+            or (decoded_len - 16) % _HYBRID_PAD_BUCKET:
+        raise PirRpcProtocolError(
+            "invalid hybrid envelope fields")
     ciphertext = _decode_b64_bytes(slices[0], "ct")
     ephemeral_pk = _decode_b64_bytes(slices[1], "eph_pk")
     kem_ct = _decode_b64_bytes(slices[2], "kem_ct")
@@ -709,11 +719,6 @@ def _parse_hybrid_envelope(raw: bytes):
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
             or len(nonce) != 12 or len(ciphertext) < 16 + 4:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
-    # Cycle 64: plaintext is always a 1024B multiple >=1024,
-    # so ct (= plaintext + 16B tag) of any other shape can
-    # never open; reject before ML-KEM/X25519 decapsulation
-    # instead of after it. Well-shaped forgeries still pay
-    # decapsulation, bounded by the cycle-63 rate gate.
     if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
             len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
