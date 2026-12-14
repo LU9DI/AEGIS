@@ -1451,3 +1451,101 @@ settled=2 answered>=8 verificações>=11 elapsed<0,4; controle
 wait_all settled=4 answered=20 verificações=40; cancelamento
 chamador <1s. PaddedBatch 13/13; regressão final
 wait-all+batch 26/26. Sem claim priv/ZK. Só local.
+
+## PIR limiar: decodificação RS (síndrome+BM) opt-in fast_decode — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: wait_all enumera C(N,k) subconjuntos e verifica trailer em
+todos (N=8,k=5: 56 verificações RSA/slot) embora respostas sejam
+avaliações de polinômio grau<k (código RS): e=floor((m-k)/2) erros
+são corrigíveis por síndrome+Berlekamp-Massey com 1 verificação.
+Hipótese: fast_decode=True (opt-in, só wait_all; default intacto)
+adia enumeração, deriva localizador de erros de síndromes GF(256)
+(combinações determinísticas por blocos do registro), exige
+consistência de todas respostas não-erro c/ polinômio reconstruído
++ trailer válido; qualquer falha cai p/ enumeração+padding atuais
+(semântica preservada no fallback). Troca explícita: forma/timing
+constante do wait_all NÃO vale no fast path (verificações caem);
+usar c/ piso/bucket de liberação se timing importa. Ambiguidade:
+registro válido alternativo fora do raio e não é detectado no
+fast path (enumeração detectaria) — residual documentado.
+Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: N=5 k=3 wait_all fast honesto e
+1 mentiroso (todas posições): registro correto, verificações=1
+(vs 10), suspeitos exatos; 2 mentirosos (>e=1): fallback enumera,
+registro correto, suspeitos exatos, verificações>=10; 3
+mentirosos: abort sem registro; down 1: correto verificações=1
+unanswered exato; controle default wait_all verificações=10;
+fast sem wait_all rejeitado antes de qualquer query; regressão
+wait-all direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 45 (2026-12-14, local): APROVADO — fast_decode
+opt-in nas 4 entradas single (HMAC/RSA x 1D/2D via core), só
+wait_all, default intacto. N=5 k=3: honesto e 1 mentiroso todas
+posições + mentiroso esparso 1 byte verificações=1 (controle
+default 10), suspeitos exatos; down 1 verificações=1 unanswered
+exato; 2 mentirosos fallback enumeração >=10 suspeitos exatos;
+3 mentirosos abort; fast sem wait_all rejeitado c/ 0 queries.
+Regressão wait-all+batch 27/27. Residuais: forma constante não
+vale no fast path; ambiguidade fora do raio e não detectada;
+máscara crafted pode cancelar folds -> fallback (corretude via
+consistência+trailer). Sem claim priv/ZK. Só local.
+
+## PIR limiar batch: fast_decode RS nos slots — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap ciclo 45: fast_decode só single; batch wait_all segue
+enumerando B*C(N,k) (RSA+2D B=4 N=8 rec=5: 224 verificações RSA).
+Hipótese: fast_decode opt-in nas 4 entradas batch (HMAC/RSA x
+1D/2D via core batch->core slot), só wait_all, default intacto;
+fallback por slot preserva semântica/agregação de abort.
+Sem claim privacidade/ZK; forma constante não vale no fast path.
+Limiar, aprovação exige TODOS: HMAC batch B=4 N=5 k=3 wait_all
+fast honesto/1 mentiroso verificações=4 (controle default 40),
+registros corretos, suspeitos união exatos; down 1 verificações=4
+answered=16 unanswered exato; 2 mentirosos fallback >=40
+registros corretos suspeitos exatos; 3 mentirosos abort agregado
+settled=4 aborted=4; RSA+2D batch B=4 N=8 rec=5 fast honesto e
+1 mentiroso verificações=4 (vs 224 default); fast sem wait_all
+rejeitado c/ 0 queries; regressão batch direcionada verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 46 (2026-12-14, local): APROVADO — fast_decode
+nas 4 entradas batch via core, só wait_all, default intacto.
+HMAC B=4 N=5 k=3: honesto/1 mentiroso verificações=4 (controle
+40), down 1 verificações=4 answered=16 unanswered exato, 2
+mentirosos fallback >=40 suspeitos exatos, 3 mentirosos abort
+agregado settled=4 aborted=4, fast sem wait_all 0 queries.
+RSA+2D B=4 N=8 rec=5: honesto/1 mentiroso verificações=4
+(vs 224 default). Regressão batch+wait-all+RSA-2D-batch 35/36:
+1 falha timing pré-existente (cancelamento chamador completa
+antes dos 50ms) reproduzida no commit pré-ciclo b559a6f, sem
+relação c/ fast_decode. Sem claim priv/ZK. Só local.
+
+## PIR limiar: N até 12 gated por fast_decode — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: N<=8 porque enumeração C(N,k) explode (N=12,k=6: 924
+subconjuntos); RS fast_decode torna reconstrução O(m*(m-k))
+síndromes + 1 verificação, viabilizando mais réplicas/falhas.
+Hipótese: geradores de shares aceitam N<=12; entradas single/
+batch (1D/2D) aceitam N=9..12 SOMENTE c/ fast_decode+wait_all;
+default/early-exit seguem N<=8 (enumeração limitada). Fallback
+em N=12 pode enumerar até 924 subconjuntos (custo residual
+documentado, só quando fast falha). Sem claim privacidade/ZK;
+colusão >=k (1D) / >=t+1 (2D) segue fora de escopo.
+Limiar, aprovação exige TODOS: single 1D N=12 k=6 wait_all fast
+honesto e 3 mentirosos (=e): registro correto verificações=1
+suspeitos exatos; down2+2 mentirosos (m=10,e=2): verificações=1
+unanswered+suspeitos exatos; 2D N=12 t=2 rec=5 3 mentirosos:
+verificações=1 suspeitos exatos; batch B=2 N=12 k=6 3
+mentirosos: registros corretos verificações=2; controles N=12
+sem fast, N=12 fast early-exit e N=13 fast wait_all rejeitados
+antes de qualquer query; regressão wait-all/batch direcionada
+verde (exceto flake pré-existente ciclo 46). Abaixo=reprovado.
+Resultado ciclo 47 (2026-12-14, local): APROVADO — N=9..12 só
+c/ fast_decode+wait_all (single/batch, 1D/2D); default e
+early-exit N<=8 intactos. N=12 k=6 honesto/3 mentirosos
+verificações=1 (vs 924 subconjuntos enumeração), suspeitos
+exatos; down2+2 mentirosos verificações=1 unanswered+suspeitos
+exatos; 2D N=12 t=2 3 mentirosos verificações=1; batch B=2
+N=12 3 mentirosos verificações=2; gates N=12 sem fast / fast
+early-exit / N=13 rejeitados c/ 0 queries. Regressão
+wait-all+batch+two-server 43/44 (mesmo flake timing
+pré-existente do ciclo 46). Inventário 43 módulos/29 testes
+inalterado. Residuais: fallback N=12 pode enumerar 924
+subconjuntos; forma constante não vale no fast path;
+ambiguidade fora do raio e não detectada. Sem claim priv/ZK.
+Só local, sem push.

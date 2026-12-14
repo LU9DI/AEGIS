@@ -73,7 +73,7 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
     async def _batch(self, targets, batch_size=4, liars=(),
                      wait_for_all=False, delays=None,
                      min_duration_seconds=0.0, down=(),
-                     release_bucket_seconds=0.0):
+                     release_bucket_seconds=0.0, fast_decode=False):
         self.calls = []
         self.cancelled = []
         with mock.patch.object(pir_rpc, "_query_endpoint",
@@ -85,7 +85,7 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                     data_bytes=DATA_BYTES,
                     expected_snapshot_sha256=SNAPSHOT,
                     batch_size=batch_size, threshold=3,
-                    wait_for_all=wait_for_all,
+                    wait_for_all=wait_for_all, fast_decode=fast_decode,
                     min_duration_seconds=min_duration_seconds,
                     release_bucket_seconds=release_bucket_seconds)
 
@@ -228,6 +228,43 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.unique_trailer_verifications, 4)
         self.assertEqual(result.suspected_faulty_server_ids, ())
 
+
+    async def test_fast_decode_batch_one_verification_per_slot(self):
+        # Control: default wait-all B=4 x C(5,3)=40 verifications.
+        result = await self._batch([9], wait_for_all=True)
+        self.assertEqual(result.trailer_verifications, 40)
+        for liars in [(), (2,)]:
+            result = await self._batch([9, 10], wait_for_all=True,
+                                       fast_decode=True, liars=liars)
+            self.assertEqual(result.records, (DATA[9], DATA[10]))
+            self.assertEqual(result.trailer_verifications, 4)
+            self.assertEqual(result.replicas_answered, 20)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"bat-{p}" for p in liars))
+        result = await self._batch([9], wait_for_all=True,
+                                   fast_decode=True, down=(2,))
+        self.assertEqual(result.records, (DATA[9],))
+        self.assertEqual(result.trailer_verifications, 4)
+        self.assertEqual(result.replicas_answered, 16)
+        self.assertEqual(result.unanswered_server_ids, ("bat-2",))
+        # 2 liars > e=1 per slot: fallback enumeration per slot.
+        result = await self._batch([9, 10], wait_for_all=True,
+                                   fast_decode=True, liars=(1, 3))
+        self.assertEqual(result.records, (DATA[9], DATA[10]))
+        self.assertGreaterEqual(result.trailer_verifications, 40)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("bat-1", "bat-3"))
+        # 3 liars: aggregated abort over all settled slots.
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._batch([9], wait_for_all=True,
+                              fast_decode=True, liars=(0, 1, 2))
+        self.assertEqual(caught.exception.slots_settled, 4)
+        self.assertEqual(caught.exception.aborted_slots, 4)
+        self.assertGreaterEqual(
+            caught.exception.trailer_verifications, 40)
+        with self.assertRaises(ValueError):
+            await self._batch([9], fast_decode=True)
+        self.assertEqual(self.calls, [])
 
     async def test_wait_all_batch_unanswered_union(self):
         result = await self._batch([9], wait_for_all=True, down=(2,))

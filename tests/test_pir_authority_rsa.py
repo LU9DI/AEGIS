@@ -331,7 +331,8 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def _batch(self, targets, liars=(), wait_for_all=False,
                      public_key=None, batch_size=4, privacy_threshold=2,
-                     delays=None, min_duration_seconds=0.0):
+                     delays=None, min_duration_seconds=0.0,
+                     fast_decode=False):
         self.calls = []
 
         async def fake_query(endpoint, query, item_count, record_bytes,
@@ -359,7 +360,7 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
                     expected_snapshot_sha256=self.snapshot,
                     batch_size=batch_size,
                     privacy_threshold=privacy_threshold,
-                    wait_for_all=wait_for_all,
+                    wait_for_all=wait_for_all, fast_decode=fast_decode,
                     min_duration_seconds=min_duration_seconds)
 
     async def test_query_8x_smaller_count_constant_and_order(self):
@@ -449,6 +450,20 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertLess(time.monotonic() - start, 1.0)
+
+    async def test_fast_decode_rsa_2d_batch_4_vs_224(self):
+        # Default wait-all: B=4 x C(8,5)=224 RSA verifications.
+        # Fast decode (e=floor((8-5)/2)=1): 1 per slot.
+        for liars in [(), (6,)]:
+            result = await self._batch([5, 200], liars=liars,
+                                       wait_for_all=True,
+                                       fast_decode=True)
+            self.assertEqual(result.records,
+                             (self.BDATA[5], self.BDATA[200]))
+            self.assertEqual(result.trailer_verifications, 4)
+            self.assertEqual(result.unique_trailer_verifications, 4)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"rsab2-{i}" for i in liars))
 
     async def test_wait_all_verification_count_constant_vs_control(self):
         for liars in [(), (0,), (1, 6), (0, 3, 7)]:

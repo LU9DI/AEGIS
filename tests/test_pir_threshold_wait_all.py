@@ -20,6 +20,7 @@ from anonlab.pir_rpc import (
     augment_records_experimental,
     retrieve_experimental_pir_threshold_2d_authenticated_encrypted,
     retrieve_experimental_pir_threshold_authenticated_encrypted,
+    retrieve_experimental_pir_threshold_batch_authenticated_encrypted,
 )
 from anonlab.pir_two_server import PirReferenceServer
 
@@ -50,7 +51,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 server_hostname=f"wait-{i}.test") for i in range(5))
         return self._cached_endpoints
 
-    def _fake(self, liars=(), down=(), delays=None):
+    def _fake(self, liars=(), down=(), delays=None, sparse_liars=()):
         async def fake_query(endpoint, query, item_count, record_bytes,
                              timeout_seconds, session=None,
                              threshold_share_x=None, threshold_mode=None):
@@ -65,6 +66,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             if pos in down:
                 raise PirRpcError("down")
             answer = self.reference.answer_gf256(query)
+            if pos in sparse_liars:
+                answer = bytes([answer[0] ^ 0xFF]) + answer[1:]
             if pos in liars:
                 digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
                 mask = digest * (len(answer) // len(digest) + 1)
@@ -73,7 +76,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         return fake_query
 
     async def _retrieve(self, wait_for_all, min_duration_seconds=0.0,
-                        release_bucket_seconds=0.0, **fake_kw):
+                        release_bucket_seconds=0.0, fast_decode=False,
+                        **fake_kw):
         self.cancelled = []
         self.calls = 0
         with mock.patch.object(pir_rpc, "_query_endpoint",
@@ -82,7 +86,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 self._endpoints(), N, 9, epoch=EPOCH,
                 authority_key=self.authority_key, data_bytes=DATA_BYTES,
                 expected_snapshot_sha256=SNAPSHOT, threshold=3,
-                wait_for_all=wait_for_all,
+                wait_for_all=wait_for_all, fast_decode=fast_decode,
                 min_duration_seconds=min_duration_seconds,
                 release_bucket_seconds=release_bucket_seconds)
 
@@ -129,6 +133,159 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(result.unique_trailer_verifications, 5)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("wait-1", "wait-3"))
+
+    async def test_fast_decode_rs_one_verification_vs_control(self):
+        # Control: default wait-all enumerates C(5,3)=10 subsets.
+        result = await self._retrieve(True)
+        self.assertEqual(result.trailer_verifications, 10)
+        # Fast path: honest and 1 liar (e=floor((5-3)/2)=1) decode
+        # from syndromes with exactly 1 trailer verification.
+        result = await self._retrieve(True, fast_decode=True)
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.unique_trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids, ())
+        for liars in itertools.combinations(range(5), 1):
+            result = await self._retrieve(
+                True, fast_decode=True, liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.trailer_verifications, 1)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        # Sparse 1-byte liar: chunk folds still locate it.
+        result = await self._retrieve(
+            True, fast_decode=True, sparse_liars=(3,))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-3",))
+        # Down 1: m=4, e=0, still 1 verification, unanswered exact.
+        result = await self._retrieve(
+            True, fast_decode=True, down=(2,))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.unanswered_server_ids, ("wait-2",))
+        # 2 liars > e: fallback enumeration, semantics preserved.
+        for liars in itertools.combinations(range(5), 2):
+            result = await self._retrieve(
+                True, fast_decode=True, liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertGreaterEqual(result.trailer_verifications, 10)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        # 3 liars: abort, no record, padded verification count.
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._retrieve(True, fast_decode=True,
+                                 liars=(0, 1, 2))
+        self.assertGreaterEqual(
+            caught.exception.trailer_verifications, 10)
+        # Fast decode without wait-all: rejected before any query.
+        with self.assertRaises(ValueError):
+            await self._retrieve(False, fast_decode=True)
+        self.assertEqual(self.calls, 0)
+
+    async def test_fast_decode_scales_to_n12_gated(self):
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+
+        def endpoints(count):
+            return tuple(PirRpcEndpoint(
+                f"wait-{i}", "127.0.0.1", 22000 + i,
+                secrets.token_bytes(32), ssl_context=ctx,
+                server_hostname=f"wait-{i}.test")
+                for i in range(count))
+
+        def fake(liars=(), down=(), mode="1d"):
+            async def fake_query(endpoint, query, item_count,
+                                 record_bytes, timeout_seconds,
+                                 session=None, threshold_share_x=None,
+                                 threshold_mode=None):
+                self.calls += 1
+                pos = int(endpoint.server_id.split("-")[1])
+                if pos in down:
+                    raise PirRpcError("down")
+                answer = (self.reference.answer_gf256_2d(query)
+                          if mode == "2d" else
+                          self.reference.answer_gf256(query))
+                if pos in liars:
+                    digest = hashlib.sha256(
+                        f"liar-{pos}".encode()).digest()
+                    mask = digest * (len(answer) // len(digest) + 1)
+                    answer = bytes(a ^ b for a, b in zip(answer, mask))
+                return answer, SNAPSHOT
+            return fake_query
+
+        async def single(count=12, threshold=6, liars=(), down=(),
+                         wait_for_all=True, fast_decode=True):
+            self.calls = 0
+            with mock.patch.object(pir_rpc, "_query_endpoint",
+                                   fake(liars, down)):
+                return await \
+                    retrieve_experimental_pir_threshold_authenticated_encrypted(
+                        endpoints(count), N, 9, epoch=EPOCH,
+                        authority_key=self.authority_key,
+                        data_bytes=DATA_BYTES,
+                        expected_snapshot_sha256=SNAPSHOT,
+                        threshold=threshold,
+                        wait_for_all=wait_for_all,
+                        fast_decode=fast_decode)
+
+        # N=12 k=6 e=3: honest and 3 liars, 1 verification
+        # (enumeration would check C(12,6)=924 subsets).
+        for liars in [(), (1, 5, 11)]:
+            result = await single(liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.trailer_verifications, 1)
+            self.assertEqual(result.replicas_answered, 12)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        # Down 2 + 2 liars: m=10, e=2.
+        result = await single(liars=(3, 7), down=(0, 10))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-3", "wait-7"))
+        self.assertEqual(result.unanswered_server_ids,
+                         ("wait-0", "wait-10"))
+        # 2D N=12 t=2 rec=5 e=3 with 3 liars.
+        self.calls = 0
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               fake(liars=(2, 6, 9), mode="2d")):
+            result = await \
+                retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
+                    endpoints(12), N, 9, epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT,
+                    privacy_threshold=2, wait_for_all=True,
+                    fast_decode=True)
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-2", "wait-6", "wait-9"))
+        # Batch B=2 N=12 k=6, 3 liars: 1 verification per slot.
+        self.calls = 0
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               fake(liars=(0, 4, 8))):
+            result = await \
+                retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                    endpoints(12), N, [9, 10], epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT, batch_size=2,
+                    threshold=6, wait_for_all=True, fast_decode=True)
+        self.assertEqual(result.records, (DATA[9], DATA[10]))
+        self.assertEqual(result.trailer_verifications, 2)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-0", "wait-4", "wait-8"))
+        # Gates: N=12 without fast, fast early-exit, N=13 fast --
+        # all rejected before any query.
+        for kwargs in ({"fast_decode": False},
+                       {"wait_for_all": False},
+                       {"count": 13}):
+            with self.assertRaises(ValueError):
+                await single(**kwargs)
+            self.assertEqual(self.calls, 0)
 
     async def test_single_release_floor_vs_control(self):
         async def timed(**kwargs):
