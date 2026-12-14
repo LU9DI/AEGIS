@@ -1260,3 +1260,102 @@ class Cycles120To124Tests(unittest.TestCase):
         self.assertFalse(verify_key_record_domain(
             key_record_domain(weak), weak,
             minimum="ml-kem-768+x25519"))
+
+    def test_143_surface_no_reserved_bypass(self) -> None:
+        from anonlab.model import (EmbeddedAurix, SingleSurface,
+                                   TabWorkspace)
+        s = SingleSurface()
+        other = s.open_space("loja.aegis")
+        with self.assertRaises(TypeError):
+            s.open_space("aurix.embedded", _reserved=True)  # type: ignore[call-arg]
+        with self.assertRaises(TypeError):
+            TabWorkspace().open_tab("aurix.embedded", _reserved=True)  # type: ignore[call-arg]
+        ax = EmbeddedAurix(s)
+        s.grant("aurix.embedded", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            ax.transfer_selection(other, "trecho", now=1_000), "trecho")
+        ax.close()
+        self.assertIn(EmbeddedAurix(s).space_id, s.spaces())
+
+    def test_144_offline_prefetch_bounded_and_skips_bad(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        links = ("aurix:bad", "aurix:good")
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:home", "H", "h", links)])
+        calls = []
+
+        class Source:
+            def fetch(self, ref):
+                calls.append(ref)
+                if ref == "aurix:bad":
+                    return ContentItem(ref, "B", "b", ("https://x",))
+                return ContentItem(ref, "G", "g", ())
+
+        for budget in (0, -1, 65, True, 10**9):
+            with self.assertRaises(ValueError):
+                e.prefetch(Source(), "aurix:home", budget=budget)
+        self.assertEqual(calls, [])
+        self.assertEqual(e.prefetch(Source(), "aurix:home"), 1)
+        self.assertEqual(set(e.refs()), {"aurix:home", "aurix:good"})
+
+    def test_145_namespace_leet_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("g00gle", "goog1e", "micr0soft", "adm1n",
+                    "meu-g00gle"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("loja2026"), "loja2026")
+        self.assertEqual(alias_status("loja2026", []), "available")
+
+    def test_146_overlay_more_secret_formats(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("sk_live_" + "A" * 24,
+                    "sk_test_" + "A" * 24,
+                    "AIza" + "A" * 35,
+                    "https://user:pass123@exemplo.aegis/x",
+                    '{"access_token": "abc123"}',
+                    '{"senha": "abc123"}'):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        for ok in ("o token de acesso foi revogado",
+                   "https://exemplo.aegis/pagina"):
+            self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_147_pq_ml_kem_1024(self) -> None:
+        from anonlab.model import (KeyRecord, key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        big = KeyRecord("ml-kem-1024", bytes([7]) * 1568)
+        hybrid = KeyRecord("ml-kem-1024+x25519", bytes([7]) * 1600)
+        validate_key_record(big)
+        validate_key_record(hybrid)
+        for key in (bytes(1568) + bytes([7]) * 32,
+                    bytes([7]) * 1568 + bytes(32)):
+            with self.assertRaises(ValueError):
+                validate_key_record(
+                    KeyRecord("ml-kem-1024+x25519", key))
+        mid = KeyRecord("ml-kem-768", bytes([7]) * 1184)
+        self.assertNotEqual(key_record_domain(big),
+                            key_record_domain(mid))
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-1024+x25519"))
+        for weak in (mid, KeyRecord("ml-kem-768+x25519",
+                                    bytes([7]) * 1216)):
+            self.assertFalse(verify_key_record_domain(
+                key_record_domain(weak), weak,
+                minimum="ml-kem-1024+x25519"))

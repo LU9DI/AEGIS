@@ -4377,3 +4377,44 @@ Testes: ciclos 120-142 23/23; test_simulator 48/49,
 ausente). 43/29. AGPL provavel nao aplicada. Sem
 claim privacidade/ZK/PQ. So local, sem push/merge/
 deploy.
+
+## Ciclos 143-147: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+143 superficie: bypass _reserved removido da API
+publica (open_space/open_tab com _reserved recusam;
+impostor aurix.embedded nao abre); EmbeddedAurix
+abre/reabre e transfere com grant.
+144 offline: prefetch budget fora de 1..64 (bool/
+negativo/zero/enorme) recusa sem buscar; item
+invalido do source e pulado sem cachear e nao aborta
+os seguintes; prefetch legitimo inalterado.
+145 namespace: marca/reservado em leetspeak
+(g00gle, goog1e, micr0soft, adm1n, segmento
+meu-g00gle) recusado em normalize/status/register
+e claim nao verifica; alias com digito legitimo ok.
+146 overlay: segredos recusados em paste e
+confirmacao (sk_live/sk_test, AIza..., URL com
+senha userinfo, JSON "access_token": "valor");
+texto legitimo sobre token sem valor passa.
+147 PQ (sem claim PQ): ml-kem-1024 (1568) e
+ml-kem-1024+x25519 (1600) validam, componente zero
+recusado, dominio distinto do 768, minimum
+hybrid-1024 recusa 768/hybrid-768; hybrid-768 ok.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Resultado ciclos 143-147 (2026-12-14, local): TODOS
+APROVADOS — 143 _reserved publico removido
+(TypeError space/tab), Embedded abre/reabre/transfere;
+144 budget 0/-1/65/bool/1e9 recusa sem buscar, item
+invalido pulado e seguinte cacheado (1); 145 leet
+g00gle/goog1e/micr0soft/adm1n/meu-g00gle recusado
+5/5 normalize/status/register/claim, loja2026 ok;
+146 sk_live/sk_test/AIza/URL-senha/JSON recusados
+6/6 paste+confirmacao, legitimos passam; 147
+ml-kem-1024/hybrid-1024 validam, componente zero
+recusado, dominio != 768, minimum hybrid-1024
+recusa 768/hybrid-768. Testes: 143-147 5/5;
+test_simulator 53/54, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local,
+sem push/merge/deploy.

@@ -282,13 +282,16 @@ def normalize_alias(alias: object) -> str:
     folded = "".join(
         ch for ch in _unicodedata.normalize("NFKD", alias)
         if not _unicodedata.combining(ch)).lower()
-    # Cycle 140: brand/reserved as a hyphen segment is the
-    # same impersonation (google-login), not a distinct name.
-    if not _ALIAS_RE.match(folded) or folded in _RESERVED_ALIASES \
-            or folded in _OBVIOUS_BRAND_ALIASES or any(
-                seg in _RESERVED_ALIASES
-                or seg in _OBVIOUS_BRAND_ALIASES
-                for seg in folded.split("-")):
+    # Cycles 140/145: brand/reserved as a hyphen segment or
+    # in leetspeak (google-login, g00gle, adm1n) is the same
+    # impersonation, not a distinct name. "1" reads as i or l.
+    def _leet(seg: str) -> tuple[str, ...]:
+        base = seg.translate(str.maketrans("034578", "oeastb"))
+        return (base.replace("1", "i"), base.replace("1", "l"))
+    if not _ALIAS_RE.match(folded) or any(
+            variant in _RESERVED_ALIASES
+            or variant in _OBVIOUS_BRAND_ALIASES
+            for seg in folded.split("-") for variant in _leet(seg)):
         raise ValueError(f"invalid or reserved alias: {alias!r}")
     return folded
 
@@ -447,7 +450,14 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\bxox[baprs]-[A-Za-z0-9-]{10,}"
     r"|\bauthorization\s*:\s*(?:basic|bearer)\s+\S+"
     r"|\b(?:access[_-]?token|refresh[_-]?token|"
-    r"client[_-]?secret|pwd)\s*[:=]\s*\S+)")
+    r"client[_-]?secret|pwd)\s*[:=]\s*\S+"
+    # Cycle 146: payment/Google keys, URL userinfo password,
+    # quoted JSON labelled secrets.
+    r"|\bsk_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|\bAIza[A-Za-z0-9_-]{35}\b"
+    r"|https?://[^\s/@:]+:[^\s/@]+@"
+    r'|"(?:access_token|refresh_token|client_secret|'
+    r'password|senha|api_key)"\s*:\s*"[^"]+")')
 
 
 @dataclass(frozen=True, slots=True)
@@ -496,14 +506,22 @@ class TabWorkspace:
             raise ValueError(f"invalid origin: {origin!r}")
         return canonical
 
-    def open_tab(self, origin: str, *,
-                 _reserved: bool = False) -> int:
+    def open_tab(self, origin: str) -> int:
         origin = self._canonical_origin(origin)
-        # Cycle 138: aurix.embedded is the embedded engine's
-        # principal; a common tab/space must not impersonate
+        # Cycles 138/143: aurix.embedded is the embedded
+        # engine's principal; no public flag may impersonate
         # it and inherit its grants.
-        if origin == "aurix.embedded" and not _reserved:
+        if origin == "aurix.embedded":
             raise ValueError("origin is reserved")
+        return self._create_tab(origin)
+
+    def _open_reserved_tab(self, origin: str) -> int:
+        origin = self._canonical_origin(origin)
+        if origin != "aurix.embedded":
+            raise ValueError("not the reserved origin")
+        return self._create_tab(origin)
+
+    def _create_tab(self, origin: str) -> int:
         tab_id = self._next_id
         self._next_id += 1
         self._tabs[tab_id] = origin
@@ -701,9 +719,13 @@ class SingleSurface:
         self._pins: dict[int, int] = {}  # space id -> tab view id
         self._next_tab = 1
 
-    def open_space(self, origin: str, *,
-                   _reserved: bool = False) -> int:
-        space_id = self._ws.open_tab(origin, _reserved=_reserved)
+    def open_space(self, origin: str) -> int:
+        space_id = self._ws.open_tab(origin)
+        self._spaces.append(space_id)
+        return space_id
+
+    def _open_reserved_space(self, origin: str) -> int:
+        space_id = self._ws._open_reserved_tab(origin)
         self._spaces.append(space_id)
         return space_id
 
@@ -881,7 +903,7 @@ class EmbeddedAurix:
         self._surface = surface
         self._engine = engine if engine is not None \
             else _default_aurix_stub()
-        self.space_id = surface.open_space(AURIX_ORIGIN, _reserved=True)
+        self.space_id = surface._open_reserved_space(AURIX_ORIGIN)
         self._history: list[ContentItem] = []
 
     def _require_open(self) -> None:
@@ -1111,16 +1133,21 @@ class OfflineFirstEngine:
     def prefetch(self, source: ContentEngine, ref: str,
                  budget: int = 8) -> int:
         """Predictive prefetch: cache linked content before offline."""
+        # Cycle 144: bounded work; a broken/hostile source
+        # item is skipped, never cached, never aborts rest.
+        if not isinstance(budget, int) or isinstance(budget, bool) \
+                or not 1 <= budget <= 64:
+            raise ValueError("budget must be an integer in 1..64")
         current = self.fetch(ref)
         fetched = 0
         for link in current.links[:budget]:
             if link in self._cache:
                 continue
             try:
-                item = source.fetch(link)
+                item = _validate_content_item(source.fetch(link))
             except Exception:
                 continue
-            if isinstance(item, ContentItem) and item.ref == link:
+            if item.ref == link:
                 self.put(item)
                 fetched += 1
         return fetched
@@ -1307,6 +1334,8 @@ KEY_ALGORITHM_SIZES = _MappingProxyType({
     "x25519": 32,
     "ml-kem-768": 1184,
     "ml-kem-768+x25519": 1184 + 32,
+    "ml-kem-1024": 1568,
+    "ml-kem-1024+x25519": 1568 + 32,
 })
 
 
@@ -1324,9 +1353,9 @@ def validate_key_record(record: object) -> KeyRecord:
             or len(record.public_key) != \
             KEY_ALGORITHM_SIZES[record.algorithm] \
             or not any(record.public_key) \
-            or (record.algorithm == "ml-kem-768+x25519" and (
-                not any(record.public_key[:1184])
-                or not any(record.public_key[1184:]))):
+            or (record.algorithm.endswith("+x25519") and (
+                not any(record.public_key[:-32])
+                or not any(record.public_key[-32:]))):
         # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record
@@ -1343,7 +1372,8 @@ def key_record_domain(record: KeyRecord) -> str:
 
 
 KEY_ALGORITHM_STRENGTH = _MappingProxyType({
-    "x25519": 1, "ml-kem-768": 2, "ml-kem-768+x25519": 3})
+    "x25519": 1, "ml-kem-768": 2, "ml-kem-1024": 3,
+    "ml-kem-768+x25519": 4, "ml-kem-1024+x25519": 5})
 
 
 def verify_key_record_domain(domain: object, record: object,
