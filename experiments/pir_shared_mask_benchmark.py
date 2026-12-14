@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from anonlab.cli import write_output_text  # noqa: E402
 from anonlab.pir_rpc import (  # noqa: E402
     AuthenticatedPirRpcServer,
     ExperimentalPirAbort,
@@ -205,7 +206,7 @@ def main() -> int:
     report = asyncio.run(run())
     text = json.dumps(report, indent=2) + "\n"
     if args.output:
-        args.output.write_text(text)
+        write_output_text(args.output, text)
     print(text, end="")
     failures = check(report)
     for failure in failures:
