@@ -7416,3 +7416,162 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([67 * ((7 * i) % 3 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_808_surface_close_middle_unpinned_keeps_pins(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        c = s.open_space("docs.aegis"); s.focus(a)
+        ta = s.pin_tab(a); tc = s.pin_tab(c); s.close_space(b)
+        self.assertEqual(s.tabs(), (ta, tc))
+        self.assertEqual(s.spaces(), (a, c))
+        self.assertEqual(s.active_space, a)
+
+    def test_809_offline_accent_insensitive_search(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia prático", "conteúdo comum", ()),))
+        self.assertEqual(
+            [i.ref for i in e.search("pratico")], ["aurix:guia"])
+        self.assertEqual(
+            [i.ref for i in e.search("conteudo")], ["aurix:guia"])
+        self.assertEqual(e.search("ausente"), ())
+
+    def test_810_namespace_short_algebra_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaalgebra", "algebrameta"))
+        self.assertEqual(normalize_alias("lojaalgebra"),
+                         "lojaalgebra")
+
+    def test_811_overlay_otitis_labelled(self):
+        self._overlay_bad(
+            ("otite: exemplo", "otitis: exemplo"),
+            "a otite do personagem esta no livro")
+
+    def test_812_pq_ml_kem_coeffs_multiple139(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [139 * ((37 * i) % 23 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_813_surface_duplicate_grant_revoke_blocks(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        g1 = s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        g2 = s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        self.assertIs(g1, g2)
+        self.assertEqual(s.overlay_paste(a, "ola", now=1_000), "ola")
+        s.revoke(g1)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "ola", now=1_000)
+
+    def test_814_offline_prefetch_then_cached(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = lambda r, links=(): ContentItem(
+            r, "Titulo", "conteudo", links)
+        e = OfflineFirstEngine((item("aurix:guia", ("aurix:dois",)),))
+        source = OfflineFirstEngine((item("aurix:dois"),))
+        self.assertEqual(e.prefetch(source, "aurix:guia"), 1)
+        self.assertEqual(e.prefetch(source, "aurix:guia"), 0)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:dois"))
+
+    def test_815_namespace_short_trigonometria_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatrigonometria", "trigonometrymeta"))
+        self.assertEqual(normalize_alias("lojatrigonometry"),
+                         "lojatrigonometry")
+
+    def test_816_overlay_conjunctivitis_labelled(self):
+        self._overlay_bad(
+            ("conjuntivite: exemplo", "conjunctivitis: exemplo"),
+            "a conjuntivite do personagem esta no livro")
+
+    def test_817_pq_ml_kem_rho_multiple71(self):
+        rho = bytes([71 * ((7 * i) % 3 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_818_surface_same_origin_close_one_keeps_grant(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        s.close_space(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+        self.assertEqual(s.overlay_paste(b, "ola", now=1_000), "ola")
+
+    def test_819_offline_overwrite_swaps_search_index(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia", "conteudo antigo", ()),))
+        e.put(ContentItem(
+            "aurix:guia", "Guia", "conteudo renovado", ()))
+        self.assertEqual(e.search("antigo"), ())
+        self.assertEqual(
+            [i.ref for i in e.search("renovado")], ["aurix:guia"])
+
+    def test_820_namespace_short_aritmetica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaaritmetica", "arithmeticmeta"))
+        self.assertEqual(normalize_alias("lojaarithmetic"),
+                         "lojaarithmetic")
+
+    def test_821_overlay_gastritis_labelled(self):
+        self._overlay_bad(
+            ("gastrite: exemplo", "gastritis: exemplo"),
+            "a gastrite do personagem esta no livro")
+
+    def test_822_pq_ml_kem_coeffs_period32(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 32]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_823_surface_focus_unknown_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.focus(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_824_offline_flush_sender_raises_keeps_rest(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("nota", "primeira")
+        e.queue_action("nota", "segunda")
+        e.queue_action("nota", "terceira")
+        sent = []
+        def sender(action):
+            if sent:
+                raise RuntimeError("offline")
+            sent.append(action)
+            return True
+        self.assertEqual(e.flush_actions(sender), 1)
+        self.assertEqual(sent, [("nota", "primeira")])
+        self.assertEqual(e.pending_actions,
+                         (("nota", "segunda"),
+                          ("nota", "terceira")))
+
+    def test_825_namespace_short_logica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metalogica", "logicmeta"))
+        self.assertEqual(normalize_alias("lojologic"),
+                         "lojologic")
+
+    def test_826_overlay_hepatitis_labelled(self):
+        self._overlay_bad(
+            ("hepatite: exemplo", "hepatitis: exemplo"),
+            "a hepatite do personagem esta no livro")
+
+    def test_827_pq_ml_kem_rho_multiple73(self):
+        rho = bytes([73 * ((7 * i) % 3 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

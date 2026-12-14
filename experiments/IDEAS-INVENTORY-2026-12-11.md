@@ -7061,3 +7061,78 @@ Testes: 788-807 20/20; test_simulator 713/714 local
 ausente, fora do diff).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 808-827: limiares pre-fixados (2026-12-14, antes de implementar)
+808 superficie: fechar space do meio nao-ativo e
+sem pin mantem tabs pinadas (ordem), spaces
+restantes e active.
+809 offline: busca sem acento acha titulo e corpo
+acentuados; termo ausente retorna ().
+810 namespace: curto + algebra
+(metaalgebra, algebrameta) recusado;
+lojaalgebra ok.
+811 overlay: otite/otitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+812 PQ (sem claim PQ): coeficientes t multiplos de 139
+recusados puro/hibrido; legitimo valida.
+813 superficie: grant duplicado exato idempotente;
+revogar uma vez bloqueia overlay_paste.
+814 offline: prefetch traz link faltante (1);
+segundo prefetch do mesmo ref traz 0 (cache).
+815 namespace: curto + trigonometria/trigonometry
+(metatrigonometria, trigonometrymeta) recusado;
+lojatrigonometry ok.
+816 overlay: conjuntivite/conjunctivitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+817 PQ (sem claim PQ): rho todos multiplos de 71
+nao-constante recusado puro/hibrido; legitimo valida.
+818 superficie: mesma origem em 2 spaces; fechar um
+mantem o outro, active e grant de paste.
+819 offline: put sobrescrevendo troca o indice:
+token antigo some, token novo acha o item.
+820 namespace: curto + aritmetica/arithmetic
+(metaaritmetica, arithmeticmeta) recusado;
+lojaarithmetic ok.
+821 overlay: gastrite/gastritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+822 PQ (sem claim PQ): coeficientes t periodo 32
+exato recusados puro/hibrido; legitimo valida.
+823 superficie: focus em space desconhecido
+recusado; spaces/active/tabs intactos.
+824 offline: sender levanta na 2a acao: 1a entregue,
+restantes ficam na fila na ordem.
+825 namespace: curto + logica/logic
+(metalogica, logicmeta) recusado; lojologic ok.
+826 overlay: hepatite/hepatitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+827 PQ (sem claim PQ): rho todos multiplos de 73
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 808-827 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 808 fechar meio sem pin
+mantem tabs/spaces/active. 809 busca sem acento
+acha titulo/corpo, ausente (). 810 metaalgebra/
+algebrameta recusados; lojaalgebra ok. 811
+otite/otitis recusados. 812 t multiplo de 139
+recusado puro/hibrido. 813 grant duplicado
+idempotente, revoke bloqueia paste. 814 prefetch
+1, segundo 0. 815 metatrigonometria/
+trigonometrymeta recusados; lojatrigonometry ok.
+816 conjuntivite/conjunctivitis recusados. 817
+rho multiplo de 71 recusado puro/hibrido. 818
+mesma origem fechar um mantem outro/grant. 819
+overwrite troca indice de busca. 820
+metaaritmetica/arithmeticmeta recusados;
+lojaarithmetic ok. 821 gastrite/gastritis
+recusados. 822 t periodo 32 exato recusado
+puro/hibrido. 823 focus desconhecido recusado,
+estado intacto. 824 sender levanta: 1 entregue,
+resto na ordem. 825 metalogica/logicmeta
+recusados; lojologic ok. 826 hepatite/hepatitis
+recusados. 827 rho multiplo de 73 recusado
+puro/hibrido.
+Testes: 808-827 20/20; test_simulator 734/734 local.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
