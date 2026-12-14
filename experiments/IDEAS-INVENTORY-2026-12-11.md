@@ -7717,3 +7717,65 @@ Testes: 968-987 20/20; test_simulator 893/894 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 988-1007: limiares pre-fixados (2026-12-14, antes de implementar)
+988 superficie: pin de dois spaces tabs na ordem exata,
+active intacto.
+989 offline: busca token repetido retorna item uma vez.
+990 namespace: curto + lexicografia/lexicography
+(metalexicografia, lexicographymeta) recusado;
+lojalexicography ok.
+991 overlay: vesiculite/vesiculitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+992 PQ (sem claim PQ): coeficientes t multiplos de 191
+recusados puro/hibrido; legitimo valida.
+993 superficie: fechar space desconhecido ValueError,
+active/spaces intactos.
+994 offline: put novo refs ordem insercao, fetch exato.
+995 namespace: curto + toponimia/toponymy
+(metatoponimia, toponymymeta) recusado; lojatoponymy ok.
+996 overlay: funiculite/funiculitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+997 PQ (sem claim PQ): rho todos multiplos de 163
+nao-constante recusado puro/hibrido; legitimo valida.
+998 superficie: focus troca active exato, spaces intactos.
+999 offline: busca token ausente vazia, refs intactos.
+1000 namespace: curto + antroponimia/anthroponymy
+(metaantroponimia, anthroponymymeta) recusado;
+lojaanthroponymy ok.
+1001 overlay: deferentite/deferentitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1002 PQ (sem claim PQ): coeficientes t periodo 41
+exato recusados puro/hibrido; legitimo valida.
+1003 superficie: pin repetido mesmo tab id, tabs unitario.
+1004 offline: fila pending ordem exata de enqueue.
+1005 namespace: curto + hidronimia/hydronymy
+(metahidronimia, hydronymymeta) recusado;
+lojahydronymy ok.
+1006 overlay: coliculite/colliculitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1007 PQ (sem claim PQ): rho todos multiplos de 167
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 988-1007: veredito (2026-12-14)
+988 pin dois tabs ordem exata. 989 busca repetida uma vez.
+990 lexicografia/lexicography vestido recusado.
+991 vesiculite/vesiculitis recusados. 992 t multiplo de
+191 recusado puro/hibrido. 993 fechar desconhecido
+ValueError. 994 put refs/fetch exatos. 995 toponimia/
+toponymy vestido recusado. 996 funiculite/funiculitis
+recusados. 997 rho multiplo de 163 recusado puro/hibrido.
+998 focus troca active. 999 busca ausente vazia.
+1000 antroponimia/anthroponymy vestido recusado.
+1001 deferentite/deferentitis recusados. 1002 t periodo
+41 exato recusado puro/hibrido. 1003 pin repetido mesmo
+tab. 1004 pending ordem exata. 1005 hidronimia/hydronymy
+vestido recusado. 1006 coliculite/colliculitis recusados.
+1007 rho multiplo de 167 recusado puro/hibrido.
+Testes: 988-1007 20/20; test_simulator 913/914 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
