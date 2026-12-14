@@ -385,7 +385,8 @@ def normalize_alias(alias: object) -> str:
         return bool(stripped) and stripped != t and (
                 _short_affix(stripped)
                                   or _short_combo(stripped)
-                                  or _short_affix2(stripped))
+                                  or _short_affix2(stripped)
+                                  or _short_dressed(stripped))
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
@@ -432,7 +433,11 @@ def normalize_alias(alias: object) -> str:
                  | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
         words = ("oficial", "verificado", "online",
                  "site", "app", "web", "ajuda", "suporte",
-                 "conta")  # cycle 270
+                 "conta",  # cycle 270
+                 "login", "entrar", "seguro",  # cycle 290
+                 "brasil", "br",  # cycle 295
+                 "original", "autentico",
+                 "confiavel")  # cycle 300
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -452,7 +457,8 @@ def normalize_alias(alias: object) -> str:
             or _edit1(variant) or _reversed(variant)
             or _short_affix(variant) or _short_combo(variant)
             or _short_affix2(variant) or variant in _devoweled
-            or _digit_short(variant) or _vowel_swap(variant)
+            or _digit_short(variant) or _digit_short(seg)
+            or _vowel_swap(variant)
             or _short_near(variant, seg)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg) or _digit_affix(seg)
@@ -707,7 +713,14 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:c[o\u00f3]digo[ _-]?de[ _-]?acesso|access[ _-]?code"
     r"|auth[ _-]?code)\s*[:=]\s*\S+"
     r"|\b(?:iban|conta[ _-]?banc[a\u00e1]ria|bank[ _-]?account)"
-    r"\s*[:=]\s*\S+)")
+    r"\s*[:=]\s*\S+"
+    # Cycle 291: labelled private key (PT/EN prose form).
+    # Cycle 296: labelled identity document. Cycle 301:
+    # labelled address/postal code. Cycle 306: phone.
+    r"|\b(?:chave[ _-]?privada|private[ _-]?key)\s*[:=]\s*\S+"
+    r"|\b(?:rg|passaporte|passport)\s*[:=]\s*\S+"
+    r"|\b(?:cep|endere[c\u00e7]o|address)\s*[:=]\s*\S+"
+    r"|\b(?:telefone|whatsapp|phone)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -772,6 +785,12 @@ class TabWorkspace:
                 label.translate(str.maketrans("0134578", "oieastb"))
                 in ("aurix", "aegis", "embedded")
                 and label not in ("aurix", "aegis", "embedded")
+                for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 293/303: aurix/embedded concatenated into
+        # a label (aurixembedded, aurixloja) impersonates it.
+        if canonical != "aurix.embedded" and any(
+                ("aurix" in label or "embedded" in label)
                 for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycle 273: aurix/embedded as a hyphen component
@@ -907,6 +926,8 @@ class TabWorkspace:
             raise ValueError("payload must be non-empty text")
         if len(text.encode("utf-8")) > MAX_OVERLAY_PAYLOAD_BYTES:
             raise ValueError("payload exceeds overlay size bound")
+        if any(c in _SPOOF_CHARS for c in text):  # cycle 289
+            raise ValueError("payload has spoofing characters")
         if _CREDENTIAL_PATTERNS.search(text):
             raise PermissionError(
                 "payload looks like a credential; refusing to paste")
@@ -1216,7 +1237,12 @@ def _check_local_ref(ref: object) -> str:
             # Cycle 268: empty segment. Cycle 278: second
             # colon. Cycle 283: authority/matrix dressing.
             or "" in ref[len("aurix:"):].split("/")
-            or any(c in ref[len("aurix:"):] for c in ":@;")):
+            or any(c in ref[len("aurix:"):] for c in ":@;+=")
+            # Cycle 294: spoofing chars in ref/link.
+            or any(c in _SPOOF_CHARS for c in ref)
+            # Cycle 298: segment edge "-" or "." dressing.
+            or any(seg[:1] in "-." or seg[-1:] in "-."
+                   for seg in ref[len("aurix:"):].split("/"))):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
 
@@ -1928,6 +1954,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 17 == 0 for c in coeffs):
         return True
+    if all(c % 19 == 0 for c in coeffs):  # cycle 292
+        return True
+    if all(coeffs[i] == coeffs[i % 5]  # cycle 302
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 4]
            for i in range(len(coeffs))) and not all(
                coeffs[i] == coeffs[i % 2]
@@ -1949,6 +1980,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
             rho0[i] == rho0[i % 3] for i in range(32)):
         return True
     if all(b % 16 == 0 for b in rho0):
+        return True
+    if all(b % 8 == 0 for b in rho0):  # cycle 307
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 297
+            rho0[i] == rho0[i % 4] for i in range(32)) and not all(
+            rho0[i] == rho0[i % 2] for i in range(32)):
         return True
     if len(set(rho0)) > 1 and any(
             all(rho0[i + 1] == rho0[i] * r % 256

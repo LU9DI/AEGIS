@@ -5144,3 +5144,83 @@ puro/hibrido. Testes: 268-287 20/20; test_simulator
 193/194, 1 erro ambiente pre-existente (cryptography
 ausente). 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 288-307: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+288 superficie: ref local com "+" ou "=" recusado antes
+da engine; ref legitimo abre.
+289 offline: texto de rascunho/fila com bidi/zero-width
+recusado sem gravar/enfileirar; texto legitimo passa.
+290 namespace: curto marca/reservado + login/entrar/
+seguro concatenado (metalogin, entrarmeta, metaseguro)
+recusado normalize/status/register, claim nao verifica;
+lojaseguro ok.
+291 overlay: chave privada/private key rotulada recusada
+paste+confirmacao; texto legitimo passa.
+292 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 19 recusado puro/hibrido; legitimo valida.
+293 superficie: origem com rotulo aurixembedded/
+embeddedaurix recusada open+grant; aurix.embedded transfere.
+294 offline: item com link bidi/zero-width recusado no
+put sem entrar no cache; item legitimo entra.
+295 namespace: curto marca/reservado + brasil/br
+concatenado (metabr, apibrasil, brmeta) recusado
+normalize/status/register, claim nao verifica; lojabr ok.
+296 overlay: rg/passaporte/passport rotulado recusado
+paste+confirmacao; texto legitimo passa.
+297 PQ (sem claim PQ): ml-kem com rho de periodo 4 exato
+nao-constante (nao periodo 2) recusado puro/hibrido;
+legitimo valida.
+298 superficie: ref local com segmento comecando/terminando
+em "-" ou "." recusado antes da engine; ref legitimo abre.
+299 offline: prefetch de item bidi/zero-width nao entra no
+cache; item legitimo do mesmo lote entra.
+300 namespace: curto marca/reservado + original/autentico/
+confiavel concatenado (metaoriginal, autenticometa)
+recusado normalize/status/register, claim nao verifica;
+lojaoriginal ok.
+301 overlay: cep/endereco rotulado recusado
+paste+confirmacao; texto legitimo passa.
+302 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 5 exato recusado puro/hibrido; legitimo valida.
+303 superficie: origem com rotulo contendo aurix/embedded
+concatenado (aurixloja, lojaembedded) recusada open+grant;
+aurix.embedded transfere.
+304 offline: sync_from_peer com item bidi/zero-width aplica
+0 sem entrar no cache; peer legitimo aplica.
+305 namespace: curto marca/reservado vestido com digito
+interno (meta2online, api2024ajuda) recusado
+normalize/status/register, claim nao verifica; loja2online ok.
+306 overlay: telefone/whatsapp rotulado recusado
+paste+confirmacao; texto legitimo passa.
+307 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+multiplos de 8 (nem todos de 16) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 288-307 (2026-12-14): 20/20 aprovados nos
+limiares. 288 ref com +/= recusado. 289 rascunho/fila
+bidi/zero-width recusados sem gravar. 290 metalogin/
+entrarmeta/metaseguro recusados; lojaseguro ok. 291
+chave privada/private key recusados paste+confirmacao.
+292 t multiplo de 19 recusado puro/hibrido. 293
+aurixembedded/embeddedaurix recusados open+grant,
+aurix.embedded transfere. 294 link bidi/zero-width
+recusado sem entrar. 295 metabr/apibrasil/brmeta
+recusados; lojabr ok. 296 rg/passaporte/passport
+recusados paste+confirmacao. 297 rho periodo 4 nao-2
+recusado puro/hibrido. 298 segmento com borda -/.
+recusado. 299 prefetch bidi nao entra, legitimo entra.
+300 metaoriginal/autenticometa/metaconfiavel recusados;
+lojaoriginal ok. 301 cep/endereco recusados
+paste+confirmacao. 302 t periodo 5 recusado
+puro/hibrido. 303 aurixloja/lojaembedded recusados
+open+grant, aurix.embedded transfere. 304 peer
+bidi/zero-width aplica 0, legitimo aplica. 305
+meta2online/api2024ajuda recusados; loja2online ok.
+306 telefone/whatsapp recusados paste+confirmacao.
+307 rho multiplo de 8 recusado puro/hibrido. Testes:
+288-307 20/20; test_simulator 213/214, 1 erro ambiente
+pre-existente (cryptography ausente). 43/29. AGPL
+provavel nao aplicada. Sem claim privacidade/ZK/PQ.
+So local, sem push/merge/deploy.
