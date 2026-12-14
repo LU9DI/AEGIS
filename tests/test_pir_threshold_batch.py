@@ -8,6 +8,7 @@ import hashlib
 import itertools
 import secrets
 import ssl
+import time
 import unittest
 from unittest import mock
 
@@ -67,7 +68,8 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
         return fake_query
 
     async def _batch(self, targets, batch_size=4, liars=(),
-                     wait_for_all=False, delays=None):
+                     wait_for_all=False, delays=None,
+                     min_duration_seconds=0.0):
         self.calls = []
         self.cancelled = []
         with mock.patch.object(pir_rpc, "_query_endpoint",
@@ -79,7 +81,8 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                     data_bytes=DATA_BYTES,
                     expected_snapshot_sha256=SNAPSHOT,
                     batch_size=batch_size, threshold=3,
-                    wait_for_all=wait_for_all)
+                    wait_for_all=wait_for_all,
+                    min_duration_seconds=min_duration_seconds)
 
     async def test_request_count_constant_vs_unpadded_control(self):
         # Positive control: unpadded 1 vs 4 targets -> 5 vs 20 calls.
@@ -122,6 +125,19 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                 await self._batch([5, 60], liars=liars)
 
     async def test_invalid_rejected_before_any_query(self):
+        for bad_floor in (-1, float("nan"), float("inf"), "1", True, 61):
+            self.calls = []
+            with mock.patch.object(pir_rpc, "_query_endpoint",
+                                   self._fake()):
+                with self.assertRaises(ValueError):
+                    await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                        self._endpoints(), N, [1], epoch=EPOCH,
+                        authority_key=self.authority_key,
+                        data_bytes=DATA_BYTES,
+                        expected_snapshot_sha256=SNAPSHOT,
+                        batch_size=4, threshold=3,
+                        min_duration_seconds=bad_floor)
+            self.assertEqual(self.calls, [])
         for targets, batch_size in [([1, 2], 1), ([1], 0), ([1], 17),
                                     ([N], 4), ([], 4)]:
             self.calls = []
@@ -150,6 +166,28 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.records,
                              tuple(DATA[t] for t in targets))
             self.assertEqual(result.suspected_faulty_server_ids, ())
+
+    async def test_release_floor_timing_vs_control(self):
+        delays = [0, 0, 0, 1.0, 1.0]
+
+        async def timed(**kwargs):
+            start = time.monotonic()
+            result = await self._batch([9], wait_for_all=True, **kwargs)
+            return time.monotonic() - start, result
+
+        fast, result = await timed()
+        self.assertEqual(result.records, (DATA[9],))
+        slow, _ = await timed(delays=delays)
+        self.assertGreaterEqual(slow - fast, 0.2)  # control leaks
+        floored_fast, result = await timed(min_duration_seconds=1.6)
+        self.assertEqual(len(self.calls), 20)
+        self.assertEqual(result.records, (DATA[9],))
+        floored_slow, _ = await timed(delays=delays,
+                                      min_duration_seconds=1.6)
+        for elapsed in (floored_fast, floored_slow):
+            self.assertGreaterEqual(elapsed, 1.6)
+            self.assertLessEqual(elapsed, 2.6)
+        self.assertLessEqual(abs(floored_slow - floored_fast), 0.25)
 
     async def test_wait_all_suspected_union_exact(self):
         for size in (1, 2):

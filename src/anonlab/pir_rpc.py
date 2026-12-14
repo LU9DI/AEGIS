@@ -1830,6 +1830,7 @@ class ExperimentalThresholdPirTransfer:
     collusion_threshold: int = 2  # set by the entry point
     privacy_threshold: int = 2  # shares that reveal nothing in the model
     authenticated_messages: int = 0
+    trailer_verifications: int = 0  # subsets trailer-checked
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     suspected_faulty_server_ids: tuple[str, ...] = ()
     transport: str = ("loopback TLS (verified CA+hostname, TLS 1.2+) + "
@@ -1890,6 +1891,7 @@ async def _retrieve_threshold_core(
     # subsets from scratch on every arrival.
     found: set[bytes] = set()
     valid_members: set[int] = set()
+    verifications = 0
     _lagrange_cache: dict[tuple[int, ...], tuple[int, ...]] = {}
     _scaled_cache: dict[tuple[int, int], int] = {}
     # One stdlib HMAC pre-fed with the fixed tag prefix
@@ -1912,6 +1914,7 @@ async def _retrieve_threshold_core(
                 trailer, tagger.digest()[:EXPERIMENTAL_TAG_BYTES])
 
     def verified_records(answered, new_count):
+        nonlocal verifications
         if len(answered) < reconstruction or not new_count:
             return found
         old, fresh = answered[:-new_count], answered[-new_count:]
@@ -1938,6 +1941,7 @@ async def _retrieve_threshold_core(
                 combined ^= scaled
             blob = combined.to_bytes(record_bytes, "little")
             data, trailer = blob[:data_bytes], blob[data_bytes:]
+            verifications += 1
             if verify_trailer(data, trailer):
                 found.add(data)
                 valid_members.update(x for x, _ in subset)
@@ -1991,7 +1995,7 @@ async def _retrieve_threshold_core(
     suspected = tuple(sorted(
         x for x, _ in answered if x not in valid_members)) \
         if wait_for_all else ()
-    return record, len(answered), suspected
+    return record, len(answered), suspected, verifications
 
 
 async def retrieve_experimental_pir_threshold_authenticated_encrypted(
@@ -2033,7 +2037,8 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
     queries = make_experimental_threshold_queries(
         item_count, target_index, server_count=len(endpoints),
         threshold=threshold)
-    record, answered, suspected = await _retrieve_threshold_core(
+    record, answered, suspected, verifications = \
+        await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
@@ -2049,6 +2054,7 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
         collusion_threshold=threshold - 1,
         privacy_threshold=threshold - 1,
         authenticated_messages=2 * answered,
+        trailer_verifications=verifications,
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected))
 
@@ -2090,7 +2096,8 @@ async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
         item_count, target_index, server_count=len(endpoints),
         privacy_threshold=privacy_threshold)
     reconstruction = 2 * privacy_threshold + 1
-    record, answered, suspected = await _retrieve_threshold_core(
+    record, answered, suspected, verifications = \
+        await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
@@ -2106,6 +2113,7 @@ async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
         collusion_threshold=privacy_threshold,
         privacy_threshold=privacy_threshold,
         authenticated_messages=2 * answered,
+        trailer_verifications=verifications,
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected),
         transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
@@ -2167,7 +2175,8 @@ async def retrieve_experimental_pir_threshold_rsa_authenticated_encrypted(
             authority_public_key, epoch=epoch, index=target_index,
             data=data, signature=trailer)
 
-    record, answered, suspected = await _retrieve_threshold_core(
+    record, answered, suspected, verifications = \
+        await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
@@ -2184,6 +2193,7 @@ async def retrieve_experimental_pir_threshold_rsa_authenticated_encrypted(
         collusion_threshold=threshold - 1,
         privacy_threshold=threshold - 1,
         authenticated_messages=2 * answered,
+        trailer_verifications=verifications,
         authority="rsa-pkcs1v15-sha256 signature (public key only)",
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected))
@@ -2204,6 +2214,7 @@ class ExperimentalThresholdBatchPirTransfer:
     privacy_threshold: int = 2
     authenticated_messages: int = 0
     replicas_answered: int = 0  # summed over slots
+    trailer_verifications: int = 0  # summed over slots
     suspected_faulty_server_ids: tuple[str, ...] = ()
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     experimental: bool = True
@@ -2211,6 +2222,45 @@ class ExperimentalThresholdBatchPirTransfer:
 
 
 async def _retrieve_threshold_batch_core(
+    *args, min_duration_seconds=0.0, **kwargs,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Release-floor wrapper around the batch core.
+
+    With min_duration_seconds > 0, success and abort are both
+    released no earlier than the floor (monotonic clock), so
+    completion timing below the floor does not distinguish fast
+    honest, slow-replica, and aborting batches. Local validation
+    errors (ValueError, raised before any query is sent) and
+    caller cancellation are immediate. Work exceeding the floor
+    still leaks its magnitude; per-replica arrival times are not
+    hidden. Default 0 keeps prior behavior."""
+    if isinstance(min_duration_seconds, bool) \
+            or not isinstance(min_duration_seconds, (int, float)) \
+            or not math.isfinite(min_duration_seconds) \
+            or not 0 <= min_duration_seconds <= 60:
+        raise ValueError(
+            "min_duration_seconds must be a finite number in 0..60")
+    if not min_duration_seconds:
+        return await _retrieve_threshold_batch_core_inner(
+            *args, **kwargs)
+    started = time.monotonic()
+    try:
+        result = await _retrieve_threshold_batch_core_inner(
+            *args, **kwargs)
+    except (asyncio.CancelledError, ValueError):
+        raise
+    except BaseException:
+        remaining = min_duration_seconds - (time.monotonic() - started)
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        raise
+    remaining = min_duration_seconds - (time.monotonic() - started)
+    if remaining > 0:
+        await asyncio.sleep(remaining)
+    return result
+
+
+async def _retrieve_threshold_batch_core_inner(
     endpoints, item_count, target_indices, *, epoch, authority_key,
     data_bytes, expected_snapshot_sha256, batch_size, threshold,
     timeout_seconds, wait_for_all,
@@ -2232,8 +2282,9 @@ async def _retrieve_threshold_batch_core(
     wait_for_all=True instead collects every answer in every slot
     (constant B*N shape, no cancellations, latency = slowest
     replica/timeout) and reports suspected_faulty_server_ids as
-    the union over slots (suspicion, not proof). Timing is out of
-    scope. No privacy/ZK claim."""
+    the union over slots (suspicion, not proof). Completion
+    timing is padded only when min_duration_seconds > 0 (see the
+    wrapper). No privacy/ZK claim."""
     if not isinstance(wait_for_all, bool):
         raise ValueError("wait_for_all must be a bool")
     if not isinstance(batch_size, int) or isinstance(batch_size, bool) \
@@ -2289,7 +2340,8 @@ async def _retrieve_threshold_batch_core(
             else make_experimental_threshold_queries(
                 item_count, target, server_count=len(endpoints),
                 threshold=threshold))
-        record, answered, _suspected = await _retrieve_threshold_core(
+        record, answered, _suspected, _verifications = \
+            await _retrieve_threshold_core(
             endpoints, item_count, target, epoch=epoch,
             authority_key=authority_key, data_bytes=data_bytes,
             expected_snapshot_sha256=expected_snapshot_sha256,
@@ -2301,7 +2353,7 @@ async def _retrieve_threshold_batch_core(
             trailer_bytes=trailer_bytes,
             verify_trailer=(verify_factory(target)
                             if verify_factory is not None else None))
-        return record, answered, _suspected
+        return record, answered, _suspected, _verifications
 
     tasks = [asyncio.ensure_future(run_slot(target))
              for _, target in slots]
@@ -2314,10 +2366,13 @@ async def _retrieve_threshold_batch_core(
         raise
     records: list[bytes] = [b""] * len(target_indices)
     answered = 0
+    verifications = 0
     suspected: set[int] = set()
-    for (position, _), (record, slot_answered, slot_suspected) in zip(
+    for (position, _), (record, slot_answered, slot_suspected,
+                        slot_verifications) in zip(
             slots, results, strict=True):
         answered += slot_answered
+        verifications += slot_verifications
         suspected.update(slot_suspected)
         if position is not None:
             records[position] = record
@@ -2333,6 +2388,7 @@ async def _retrieve_threshold_batch_core(
         privacy_threshold=privacy,
         authenticated_messages=2 * answered,
         replicas_answered=answered,
+        trailer_verifications=verifications,
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in sorted(suspected)),
         authority=authority_label)
@@ -2351,6 +2407,7 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
     threshold: int = 3,
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
+    min_duration_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval, HMAC-tag authority.
 
@@ -2361,7 +2418,30 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256,
         batch_size=batch_size, threshold=threshold,
-        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all)
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        min_duration_seconds=min_duration_seconds)
+
+
+def _rsa_batch_verify_factory(authority_public_key, epoch):
+    """Per-target RSA trailer verifier factory for the batch core.
+
+    Validates the public key type up front so a misconfigured
+    batch is rejected before any query is sent."""
+    from .pir_authority_rsa import (
+        ExperimentalRsaAuthorityPublicKey,
+        verify_experimental_record_signature)
+    if not isinstance(authority_public_key,
+                      ExperimentalRsaAuthorityPublicKey):
+        raise ValueError(
+            "authority_public_key must be an RSA authority public key")
+
+    def verify_factory(target):
+        def verify_trailer(data, trailer):
+            return verify_experimental_record_signature(
+                authority_public_key, epoch=epoch, index=target,
+                data=data, signature=trailer)
+        return verify_trailer
+    return verify_factory
 
 
 async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
@@ -2377,6 +2457,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
     threshold: int = 3,
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
+    min_duration_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval, RSA public authority.
 
@@ -2387,27 +2468,15 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
     a signature-valid record. Trailer is the modulus size (256
     bytes at RSA-2048) instead of 16. No privacy/ZK/proof-of-
     computation claim."""
-    from .pir_authority_rsa import (
-        ExperimentalRsaAuthorityPublicKey,
-        verify_experimental_record_signature)
-    if not isinstance(authority_public_key,
-                      ExperimentalRsaAuthorityPublicKey):
-        raise ValueError(
-            "authority_public_key must be an RSA authority public key")
-
-    def verify_factory(target):
-        def verify_trailer(data, trailer):
-            return verify_experimental_record_signature(
-                authority_public_key, epoch=epoch, index=target,
-                data=data, signature=trailer)
-        return verify_trailer
-
+    verify_factory = _rsa_batch_verify_factory(
+        authority_public_key, epoch)
     return await _retrieve_threshold_batch_core(
         endpoints, item_count, target_indices, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256,
         batch_size=batch_size, threshold=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        min_duration_seconds=min_duration_seconds,
         trailer_bytes=authority_public_key.signature_bytes,
         verify_factory=verify_factory,
         authority_label="rsa-pkcs1v15-sha256 signature (public key only)")
@@ -2426,6 +2495,7 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
     privacy_threshold: int = 2,
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
+    min_duration_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval with 2D O(sqrt(n)) queries.
 
@@ -2435,11 +2505,55 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
     N=6..8 answers reconstruct, so up to N-(2t+1) lying/down
     replicas are tolerated. t shares are uniform and independent
     of the target in the model; collusion of >=t+1 replicas,
-    metadata and timing are out of scope. No privacy/ZK claim."""
+    metadata are out of scope; completion timing is padded
+    only with min_duration_seconds > 0. No privacy/ZK claim."""
     return await _retrieve_threshold_batch_core(
         endpoints, item_count, target_indices, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256,
         batch_size=batch_size, threshold=None,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        min_duration_seconds=min_duration_seconds,
+        mode="2d", privacy_threshold=privacy_threshold)
+
+
+async def retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_indices: Sequence[int],
+    *,
+    epoch: int,
+    authority_public_key,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    batch_size: int,
+    privacy_threshold: int = 2,
+    timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
+    min_duration_seconds: float = 0.0,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Padded batch retrieval: RSA public authority + 2D queries.
+
+    Composition of the RSA batch (public-key-only verification,
+    256-byte trailer at RSA-2048, client cannot forge a valid
+    record) with the 2D batch (rows+cols-byte queries instead of
+    item_count, reconstruction 2t+1 of N=6..8). Same padded/
+    wait-all semantics as the other batch entry points. t shares
+    are uniform and independent of the target in the model;
+    collusion of >=t+1 replicas and metadata are out of scope;
+    completion timing is padded only with
+    min_duration_seconds > 0. No privacy/ZK/proof-of-
+    computation claim."""
+    verify_factory = _rsa_batch_verify_factory(
+        authority_public_key, epoch)
+    return await _retrieve_threshold_batch_core(
+        endpoints, item_count, target_indices, epoch=epoch,
+        authority_key=None, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        batch_size=batch_size, threshold=None,
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        min_duration_seconds=min_duration_seconds,
+        trailer_bytes=authority_public_key.signature_bytes,
+        verify_factory=verify_factory,
+        authority_label="rsa-pkcs1v15-sha256 signature (public key only)",
         mode="2d", privacy_threshold=privacy_threshold)

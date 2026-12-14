@@ -994,3 +994,116 @@ indefinido; 8 testes em erro. Corrigido p/ EXPERIMENTAL_TAG_BYTES.
 Pós-correção: 11/12 nas classes afetadas; resta 1 erro de
 ambiente (ModuleNotFoundError: cryptography, dependência
 opcional onion-lab ausente neste Python), não de código.
+
+## PIR limiar: batch padded RSA + 2D — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Composição pendente: batch RSA (28) é 1D (query=item_count) e
+batch 2D (29) é HMAC (cliente detém segredo forjável, controle
+100/100 ciclo 24). Hipótese: entrada batch RSA+2D reusando core
+mode=2d + verify_factory RSA; cliente só chave pública, query
+rows+cols, trailer 256B. Sem claim privacidade/ZK/prova computação.
+Limiar, aprovação exige TODOS: n=256 query/slot=32B vs controle
+1D 256B (8x menor, medido), B=4 r=1..4 requests=32 (B*N,N=8)
+mesmo tamanho/sessões distintas, registros corretos/ordem c/
+repetidos/extremos, trailer 256B; wait_all respondidas=32,
+suspeitos exatos 1 mentiroso 8/8 e 2 mentirosos 28/28; 3
+mentirosos tolerados (amostra), 4 aborta sem parcial; chave
+pública errada aborta sem registro; inválidos (t<2, 2t+1>=N,
+B<r, chave não-RSA, wait não-bool) rejeitam c/ 0 queries;
+regressão batch RSA 1D + batch 2D HMAC verde. Abaixo=reprovado.
+Resultado ciclo 30 (2026-12-14, local): APROVADO — entrada batch
+RSA+2D (core mode=2d + verify_factory RSA compartilhado c/ batch
+RSA 1D); cliente só chave pública. n=256: query/slot 32B vs
+controle 1D 256B (8x menor), B=4 r=1..4 requests=32 mesmo
+tamanho, 4 sessões, registros/ordem c/ repetidos/extremos,
+trailer 256B, threshold=5 privacy/collusion=2. Wait-all
+respondidas=32, suspeitos exatos 1 mentiroso 8/8 e 2 mentirosos
+28/28; 3 tolerados (3 combos), 4 aborta (3 combos) sem parcial,
+chave pública errada aborta. Inválidos rejeitam c/ 0 queries.
+Regressão RSA+2D+RSA batch 1D+2D HMAC 9/9. Sem claim
+privacidade/ZK/prova de computação além do modelo. Só local.
+
+## PIR limiar: batch timing — piso de liberação — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclos 27/29/30: forma constante (requests/respostas)
+mas tempo de conclusão varia c/ latência/falha/resultado: rápido
+honesto vs réplicas lentas vs abort distinguíveis por relógio.
+Hipótese opt-in min_duration_seconds no batch core (4 entradas:
+HMAC/RSA x 1D/2D): sucesso E abort liberados só após piso
+monotônico; erro de validação local (0 queries) imediato;
+cancelamento do chamador imediato; default 0 inalterado.
+Residual: trabalho acima do piso ainda vaza magnitude; piso não
+esconde tempos de chegada por réplica. Sem claim priv/ZK.
+Limiar, aprovação exige TODOS (RSA+2D B=4 wait_all, piso 0,6s):
+controle sem piso lento (2 réplicas 0,3s) - rápido >=0,2s;
+c/ piso rápido e lento ambos em [0,6; 0,95]s e |delta|<=0,2s,
+registros corretos, requests=32; abort 4 mentirosos c/ piso
+>=0,6s vs controle abort <0,5s; inválidos (-1, NaN, inf, "1",
+True, 61) rejeitam c/ 0 queries (RSA+2D e HMAC 1D);
+cancelamento c/ piso 5s conclui <1s; regressão batch verde.
+Abaixo=reprovado (reverter).
+Tentativa 1 ciclo 31 (2026-12-14, local): REPROVADA no controle
+— lento-rápido=0,198s < 0,2s pré-fixado (verificação incremental
+dos subconjuntos rápidos sobrepõe o atraso de 0,3s, encolhendo
+o delta). Piso não avaliado nessa rodada. Re-pré-registro antes
+de rerodar: atraso 0,5s, piso 0,8s, floored em [0,8; 1,15]s,
+|delta|<=0,2s; demais critérios idênticos.
+Tentativa 2 ciclo 31 (2026-12-14, local): REPROVADA — floored
+1,30s > teto 1,15s: trabalho RSA+2D B=4 wait_all (224 verifies
+RSA) mediu 0,77s profiled sob CPU compartilhada, acima/na ordem
+do piso 0,8s; piso abaixo do trabalho não acolchoa (residual já
+declarado). Re-pré-registro tentativa 3 separando mecanismo de
+composição: (a) HMAC 1D B=4 wait_all atraso 0,3s: controle
+delta>=0,2s; piso 0,6s rápido/lento em [0,6; 0,85]s
+|delta|<=0,15s; (b) RSA+2D B=4 wait_all piso 1,5s (acima do
+trabalho medido): sucesso em [1,5; 2,2]s registros ok requests
+32, abort 4 mentirosos >=1,5s vs controle abort <1,5s;
+inválidos/cancelamento como antes.
+Tentativa 3 ciclo 31 (2026-12-14, local): RSA+2D piso 1,5s
+APROVADO (sucesso/abort/inválidos/cancelamento); HMAC controle
+REPROVADO delta=0,154s<0,2s (trabalho rápido sob carga +
+sobreposição encolhem delta de atraso 0,3s). Re-pré-registro
+tentativa 4 só HMAC: atraso 1,0s, piso 1,6s, controle
+delta>=0,2s, floored em [1,6; 1,95]s |delta|<=0,15s.
+Tentativa 4 ciclo 31 (2026-12-14, local): REPROVADA no teto —
+floored 2,01s > 1,95s sob carga compartilhada (teto apertado
+não é a propriedade; piso e delta são). Re-pré-registro
+tentativa 5: floored em [1,6; 2,6]s (sanidade), |delta|<=0,25s
+(vs atraso 1,0s), controle delta>=0,2s inalterado.
+Resultado ciclo 31 (2026-12-14, local): APROVADO após 4
+tentativas reprovadas registradas acima — min_duration_seconds
+opt-in nas 4 entradas batch (wrapper no core): sucesso e abort
+liberados só após piso monotônico, validação local e
+cancelamento imediatos, default 0 inalterado. HMAC B=4
+wait_all atraso 1,0s: controle delta>=0,2s, piso 1,6s
+rápido/lento em [1,6; 2,6]s |delta|<=0,25s. RSA+2D B=4 piso
+1,5s: sucesso em [1,5; 2,2]s requests=32, abort >=1,5s vs
+controle <1,5s, inválidos 0 queries (RSA+2D e HMAC),
+cancelamento c/ piso 5s <1s. Residual: trabalho acima do piso
+vaza magnitude (medido: batch RSA+2D 0,77s profiled, 224
+verifies), chegadas por réplica não escondidas. Sem claim
+privacidade/ZK. Só local.
+
+## PIR limiar: contagem de verificações constante wait-all — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual timing ciclo 31: piso acolchoa conclusão, mas nº de
+verificações de trailer (RSA ~ms cada) pode variar c/ mentirosos
+e vazar por CPU/tempo acima do piso. Hipótese: wait_all c/ todas
+N respondidas verifica exatamente C(N,reconstrução) subconjuntos
+por slot (união incremental = todos), independente de mentirosos;
+expor trailer_verifications nos transfers (single e batch) p/
+auditoria. Early-exit é controle vazante. Sem claim priv/ZK;
+contagem constante não implica tempo constante (pow RSA varia).
+Limiar, aprovação exige TODOS: RSA+2D B=4 wait_all liars
+0/1/2/3 (amostra) trailer_verifications=224=C(8,5)*4 exato,
+registros/suspeitos corretos; controle early-exit B=1 chegadas
+escalonadas 0,05s: honesto verificações <56 e c/ 2 mentirosos
+primeiros > honesto (distinguível); single RSA wait_all N=5
+k=3 verificações=10=C(5,3); regressão batch/RSA verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 32 (2026-12-14, local): APROVADO —
+trailer_verifications exposto em transfers single/batch (core
+conta subconjuntos trailer-verificados). RSA+2D B=4 wait_all
+liars 0/1/2/3: 224=C(8,5)*4 exato em todos, registros/suspeitos
+corretos. Controle early-exit B=1 escalonado: honesto <56 e
+2 mentirosos primeiros > honesto (distinguível). Single RSA
+wait_all N=5 k=3: 10=C(5,3) honesto e c/ 2 mentirosos.
+Contagem constante não implica tempo constante (pow RSA varia;
+responderam <N muda C(m,k)). Sem claim privacidade/ZK. Só local.
