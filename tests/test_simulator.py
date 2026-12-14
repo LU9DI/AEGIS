@@ -5981,3 +5981,187 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 31] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_628_surface_transfer_invalid_id(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        s.grant("loja.aegis", "blog.aegis", "paste-text", 9_999)
+        for bad in (True, float(a), str(a), None, a + 99):
+            with self.assertRaises(PermissionError):
+                s.transfer_selection(bad, b, "ola", now=1_000)  # type: ignore[arg-type]
+            with self.assertRaises(PermissionError):
+                s.transfer_selection(a, bad, "ola", now=1_000)  # type: ignore[arg-type]
+        self.assertEqual(
+            s.transfer_selection(a, b, "ola", now=1_000), "ola")
+
+    def test_629_offline_embedded_follow_non_link(self):
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        inicio = e.open("aurix:inicio")
+        for bad in ("aurix:inicio", "aurix:inexistente",
+                    "https://x.aegis/", None, 7):
+            with self.assertRaises(ValueError):
+                e.follow(bad)  # type: ignore[arg-type]
+            self.assertEqual(e.current, inicio)
+        guia = e.follow("aurix:guia")
+        self.assertEqual(e.current, guia)
+
+    def test_630_namespace_short_quasar_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaquasar", "quasarmeta"))
+        self.assertEqual(normalize_alias("lojaquasar"),
+                         "lojaquasar")
+
+    def test_631_overlay_numbness_labelled(self):
+        self._overlay_bad(
+            ("dormência: exemplo", "numbness: exemplo"),
+            "a dormencia do personagem esta no livro")
+
+    def test_632_pq_ml_kem_coeffs_multiple97(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [97 * ((37 * i) % 34 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_633_surface_overlay_paste_invalid_id(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in (True, float(a), str(a), None, a + 99):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(bad, "texto", now=1_000)  # type: ignore[arg-type]
+        self.assertEqual(
+            s.overlay_paste(a, "texto", now=1_000), "texto")
+
+    def test_634_offline_embedded_back_no_history(self):
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        with self.assertRaises(ValueError):
+            e.back()
+        self.assertIsNone(e.current)
+        inicio = e.open("aurix:inicio")
+        with self.assertRaises(ValueError):
+            e.back()
+        self.assertEqual(e.current, inicio)
+        e.open("aurix:guia")
+        self.assertEqual(e.back(), inicio)
+        self.assertEqual(e.current, inicio)
+
+    def test_635_namespace_short_pulsar_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metapulsar", "pulsarmeta"))
+        self.assertEqual(normalize_alias("lojapulsar"),
+                         "lojapulsar")
+
+    def test_636_overlay_itch_labelled(self):
+        self._overlay_bad(
+            ("coceira: exemplo", "itch: exemplo"),
+            "a coceira do personagem esta no livro")
+
+    def test_637_pq_ml_kem_rho_multiple3(self):
+        rho = bytes([3, 12, 27, 6, 45, 18, 60, 9, 33, 51, 15,
+                     72, 21, 39, 57, 24, 66, 30, 48, 75, 36, 54,
+                     42, 69, 78, 84, 90, 96, 102, 108, 114, 120])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_638_surface_issue_confirmation_invalid_id(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in (True, float(a), str(a), None, a + 99):
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    bad, Instruction("texto", "user"),  # type: ignore[arg-type]
+                    now=1_000, ttl=60)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+
+    def test_639_offline_queue_bad_kind_no_enqueue(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for bad in ("", "   ", None, 7, b"enviar"):
+            with self.assertRaises(ValueError):
+                e.queue_action(bad, "texto")  # type: ignore[arg-type]
+        self.assertEqual(e.pending_actions, ())
+        self.assertEqual(e.queue_action("enviar", "texto"), 1)
+        self.assertEqual(e.pending_actions,
+                         (("enviar", "texto"),))
+
+    def test_640_namespace_short_magnetar_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metamagnetar", "magnetarmeta"))
+        self.assertEqual(normalize_alias("lojamagnetar"),
+                         "lojamagnetar")
+
+    def test_641_overlay_palpitations_labelled(self):
+        self._overlay_bad(
+            ("palpitação: exemplo", "palpitations: exemplo"),
+            "a palpitacao do personagem esta no livro")
+
+    def test_642_pq_ml_kem_coeffs_period22(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 22]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_643_surface_grant_non_str_origin_no_create(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        for bad in (b"loja.aegis", None, 7):
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)  # type: ignore[arg-type]
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "texto", now=1_000)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            s.overlay_paste(a, "texto", now=1_000), "texto")
+
+    def test_644_offline_embedded_open_invalid_ref_no_engine(self):
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   SingleSurface)
+        item = ContentItem("aurix:guia", "Guia", "alpha", ())
+        calls = []
+
+        class Fonte:
+            def search(self, query):
+                return (item,)
+
+            def fetch(self, ref):
+                calls.append(ref)
+                return item
+
+        e = EmbeddedAurix(SingleSurface(), Fonte())
+        for bad in (b"aurix:guia", None, "https://x.aegis/", 7):
+            with self.assertRaises(ValueError):
+                e.open(bad)  # type: ignore[arg-type]
+        self.assertEqual(calls, [])
+        self.assertIsNone(e.current)
+        self.assertEqual(e.open("aurix:guia"), item)
+        self.assertEqual(calls, ["aurix:guia"])
+
+    def test_645_namespace_short_exoplaneta_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaexoplaneta", "exoplanetmeta"))
+        self.assertEqual(normalize_alias("lojaexoplaneta"),
+                         "lojaexoplaneta")
+
+    def test_646_overlay_fainting_labelled(self):
+        self._overlay_bad(
+            ("desmaio: exemplo", "fainting: exemplo"),
+            "o desmaio do personagem esta no livro")
+
+    def test_647_pq_ml_kem_rho_multiple5(self):
+        rho = bytes([5, 20, 45, 10, 75, 30, 100, 15, 55, 85,
+                     25, 120, 35, 65, 95, 40, 110, 50, 80, 125,
+                     60, 90, 70, 115, 130, 140, 150, 160, 170,
+                     180, 190, 200])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

@@ -6428,3 +6428,74 @@ Testes: 608-627 20/20; test_simulator 533/534, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 628-647: limiares pre-fixados (2026-12-14, antes de implementar)
+628 superficie: transfer_selection id invalido/desconhecido
+PermissionError sem transferir; valido transfere com grant.
+629 offline: EmbeddedAurix follow ref nao-link/invalida
+ValueError sem mudar current; follow valido navega.
+630 namespace: curto + quasar (metaquasar, quasarmeta)
+recusado; lojaquasar ok.
+631 overlay: dormencia/numbness rotulado recusado
+paste+confirmacao; texto legitimo passa.
+632 PQ (sem claim PQ): coeficientes t multiplos de 97
+recusados puro/hibrido; legitimo valida.
+633 superficie: overlay_paste id invalido/desconhecido
+PermissionError; paste valido com grant passa.
+634 offline: EmbeddedAurix back sem historico suficiente
+ValueError sem mudar current; open/open/back volta.
+635 namespace: curto + pulsar (metapulsar, pulsarmeta)
+recusado; lojapulsar ok.
+636 overlay: coceira/itch rotulado recusado
+paste+confirmacao; texto legitimo passa.
+637 PQ (sem claim PQ): rho todos multiplos de 3
+nao-constante recusado puro/hibrido; legitimo valida.
+638 superficie: issue confirmacao id invalido
+PermissionError sem emitir; issue valido executa.
+639 offline: queue_action kind vazio/nao-str/espacos
+ValueError sem enfileirar; valido pending=1.
+640 namespace: curto + magnetar (metamagnetar,
+magnetarmeta) recusado; lojamagnetar ok.
+641 overlay: palpitacao/palpitations rotulado recusado
+paste+confirmacao; texto legitimo passa.
+642 PQ (sem claim PQ): coeficientes t periodo 22 exato
+recusados puro/hibrido; legitimo valida.
+643 superficie: grant origem/destino nao-str ValueError
+sem criar grant; grant valido concede.
+644 offline: EmbeddedAurix open ref invalida ValueError
+sem chamar engine nem mudar current; open valido abre.
+645 namespace: curto + exoplaneta/exoplanet
+(metaexoplaneta, exoplanetmeta) recusado; lojaexoplaneta ok.
+646 overlay: desmaio/fainting rotulado recusado
+paste+confirmacao; texto legitimo passa.
+647 PQ (sem claim PQ): rho todos multiplos de 5
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 628-647 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 628 transfer id invalido
+recusado, valido transfere. 629 follow nao-link mantem
+current, valido navega. 630 metaquasar/quasarmeta
+recusados; lojaquasar ok. 631 dormencia/numbness
+recusados paste+confirmacao. 632 t multiplo de 97
+recusado puro/hibrido. 633 overlay_paste id invalido
+recusado, valido passa. 634 back sem historico mantem
+current, open/open/back volta. 635 metapulsar/
+pulsarmeta recusados; lojapulsar ok. 636 coceira/itch
+recusados. 637 rho multiplo de 3 recusado puro/hibrido.
+638 issue id invalido sem emitir, valido executa.
+639 queue kind ruim nao enfileira, valido pending=1.
+640 metamagnetar/magnetarmeta recusados; lojamagnetar
+ok. 641 palpitacao/palpitations recusados. 642 t
+periodo 22 exato (divisores excluidos) recusado
+puro/hibrido. 643 grant origem/destino nao-str sem
+criar, valido concede. 644 open ref invalida sem
+engine/current, valido abre. 645 metaexoplaneta/
+exoplanetmeta recusados; lojaexoplaneta ok. 646
+desmaio/fainting recusados. 647 rho multiplo de 5
+recusado puro/hibrido.
+Testes: 628-647 20/20; test_simulator 553/554, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
