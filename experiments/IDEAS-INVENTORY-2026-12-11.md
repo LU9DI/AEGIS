@@ -8091,3 +8091,69 @@ Testes: 1088-1107 20/20; test_simulator 1013/1014 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1108-1127: limiares pre-fixados (2026-12-14, antes de implementar)
+1108 superficie: pin dois, unpin segundo, tabs so primeiro,
+spaces/active intactos.
+1109 offline: busca token do titulo retorna item exato.
+1110 namespace: curto + astrofisica/astrophysics
+(metaastrofisica, astrophysicsmeta) recusado;
+lojaastrophysics ok.
+1111 overlay: entropio/entropion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1112 PQ (sem claim PQ): coeficientes t multiplos de 233
+recusados puro/hibrido; legitimo valida.
+1113 superficie: fechar desconhecido ValueError,
+spaces/tabs/active intactos.
+1114 offline: fetch ref desconhecida ValueError,
+refs intactas.
+1115 namespace: curto + cosmologia/cosmology
+(metacosmologia, cosmologymeta) recusado; lojacosmology ok.
+1116 overlay: pterigio/pterygium rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1117 PQ (sem claim PQ): rho todos multiplos de 233
+nao-constante recusado puro/hibrido; legitimo valida.
+1118 superficie: pin dois, fechar primeiro, tabs so
+segundo, spaces restantes/active intactos.
+1119 offline: busca token ausente retorna vazio exato.
+1120 namespace: curto + geofisica/geophysics
+(metageofisica, geophysicsmeta) recusado; lojageophysics ok.
+1121 overlay: lagoftalmo/lagophthalmos rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1122 PQ (sem claim PQ): coeficientes t periodo 47
+exato recusados puro/hibrido; legitimo valida.
+1123 superficie: unpin sem pin ValueError,
+tabs/spaces/active intactos.
+1124 offline: sobrescrever draft le novo exato.
+1125 namespace: curto + topografia/topography
+(metatopografia, topographymeta) recusado; lojatopography ok.
+1126 overlay: simblefaro/symblepharon rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1127 PQ (sem claim PQ): rho todos multiplos de 239
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1108-1127: veredito (2026-12-14)
+1108 unpin segundo mantem primeiro. 1109 busca token titulo.
+1110 astrofisica/astrophysics vestido recusado.
+1111 entropio/entropion recusados.
+1112 t multiplo de 233 recusado puro/hibrido.
+1113 fechar desconhecido ValueError. 1114 fetch
+desconhecida ValueError, refs intactas.
+1115 cosmologia/cosmology recusado.
+1116 pterigio/pterygium recusados.
+1117 rho multiplo de 233 recusado puro/hibrido.
+1118 fechar primeiro remove pin, segundo/active intactos.
+1119 busca ausente vazio. 1120 geofisica/geophysics
+vestido recusado. 1121 lagoftalmo/lagophthalmos recusados.
+1122 t periodo 47 exato recusado puro/hibrido.
+1123 unpin sem pin ValueError. 1124 draft sobrescrito exato.
+1125 topografia/topography vestido recusado.
+1126 simblefaro/symblepharon recusados. 1127 rho multiplo
+de 239 recusado puro/hibrido.
+Testes: 1108-1127 20/20; test_simulator 1033/1034 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

@@ -9649,3 +9649,146 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([229 * pat[i] for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1108_surface_unpin_second_keeps_first(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        ta = s.pin_tab(a); s.pin_tab(b); s.unpin_tab(b)
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1109_offline_search_title_token_exact(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem("aurix:guia", "Manual completo", "texto", ())
+        e = OfflineFirstEngine((item,))
+        self.assertEqual(e.search("manual"), (item,))
+
+    def test_1110_namespace_short_astrofisica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaastrofisica", "astrophysicsmeta"))
+        self.assertEqual(normalize_alias("lojaastrophysics"),
+                         "lojaastrophysics")
+
+    def test_1111_overlay_entropion_labelled(self):
+        self._overlay_bad(
+            ("entropio: exemplo", "entropion: exemplo"),
+            "o entropio do personagem esta no livro")
+
+    def test_1112_pq_ml_kem_coeffs_multiple233(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [233 * ((37 * i) % 14 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1113_surface_close_unknown_raises(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.close_space(999999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1114_offline_fetch_unknown_raises(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:alfa", "Alfa", "um", ()),))
+        with self.assertRaises(ValueError):
+            e.fetch("aurix:beta")
+        self.assertEqual(e.refs(), ("aurix:alfa",))
+
+    def test_1115_namespace_short_cosmologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacosmologia", "cosmologymeta"))
+        self.assertEqual(normalize_alias("lojacosmology"),
+                         "lojacosmology")
+
+    def test_1116_overlay_pterygium_labelled(self):
+        self._overlay_bad(
+            ("pterigio: exemplo", "pterygium: exemplo"),
+            "o pterigio do personagem esta no livro")
+
+    def test_1117_pq_ml_kem_rho_multiple233(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([233 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1118_surface_close_first_pinned(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        s.pin_tab(a); tb = s.pin_tab(b); s.close_space(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1119_offline_search_absent_token_empty(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:guia", "Guia", "capitulo final", ()),))
+        self.assertEqual(e.search("inexistente"), ())
+
+    def test_1120_namespace_short_geofisica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metageofisica", "geophysicsmeta"))
+        self.assertEqual(normalize_alias("lojageophysics"),
+                         "lojageophysics")
+
+    def test_1121_overlay_lagophthalmos_labelled(self):
+        self._overlay_bad(
+            ("lagoftalmo: exemplo", "lagophthalmos: exemplo"),
+            "o lagoftalmo do personagem esta no livro")
+
+    def test_1122_pq_ml_kem_coeffs_period47(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111,
+               222, 123, 321, 432, 654, 987, 1111, 2222, 3141,
+               2718, 1618, 2026, 2027, 1359, 246]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 47]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1123_surface_unpin_without_pin_raises(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.unpin_tab(a)
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1124_offline_draft_overwrite_exact(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:nota", "primeiro texto")
+        e.save_draft("aurix:nota", "segundo texto")
+        self.assertEqual(e.draft("aurix:nota"), "segundo texto")
+
+    def test_1125_namespace_short_topografia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metatopografia", "topographymeta"))
+        self.assertEqual(normalize_alias("lojatopography"),
+                         "lojatopography")
+
+    def test_1126_overlay_symblepharon_labelled(self):
+        self._overlay_bad(
+            ("simblefaro: exemplo", "symblepharon: exemplo"),
+            "o simblefaro do personagem esta no livro")
+
+    def test_1127_pq_ml_kem_rho_multiple239(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([239 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
