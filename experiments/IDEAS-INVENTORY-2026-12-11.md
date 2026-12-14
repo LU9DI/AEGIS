@@ -6985,3 +6985,79 @@ Testes: 768-787 20/20; test_simulator 693/694 local
 ausente, fora do diff).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 788-807: limiares pre-fixados (2026-12-14, antes de implementar)
+788 superficie: fechar space ativo pinado mantem tab
+do outro; active vira o restante.
+789 offline: peer sync traz 2 faltantes de 3 e
+preserva ordem (existente primeiro, novos ao fim).
+790 namespace: curto + pneumatica/pneumatics
+(metapneumatica, pneumaticsmeta) recusado;
+lojapneumatics ok.
+791 overlay: pneumonia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+792 PQ (sem claim PQ): coeficientes t multiplos de 137
+recusados puro/hibrido; legitimo valida.
+793 superficie: unpin da tab do meio mantem ordem
+das restantes e spaces/active intactos.
+794 offline: busca maiuscula acha item minusculo;
+termo ausente retorna ().
+795 namespace: curto + cibernetica/cybernetics
+(metacibernetica, cyberneticsmeta) recusado;
+lojacybernetics ok.
+796 overlay: faringite/pharyngitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+797 PQ (sem claim PQ): rho todos multiplos de 61
+nao-constante recusado puro/hibrido; legitimo valida.
+798 superficie: overlay_paste com grant expirado
+recusado; grant novo no mesmo space passa.
+799 offline: queue kind com hifen/underscore aceito;
+flush entrega na ordem e esvazia.
+800 namespace: curto + estatistica/statistics
+(metaestatistica, statisticsmeta) recusado;
+lojastatistics ok.
+801 overlay: laringite/laryngitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+802 PQ (sem claim PQ): coeficientes t periodo 31
+exato recusados puro/hibrido; legitimo valida.
+803 superficie: focus no space do meio nao reordena
+spaces; active vira o focado.
+804 offline: export/import preserva links do item;
+fetch importado devolve links iguais.
+805 namespace: curto + geometria/geometry
+(metageometria, geometrymeta) recusado;
+lojageometry ok.
+806 overlay: amigdalite/tonsillitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+807 PQ (sem claim PQ): rho todos multiplos de 67
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 788-807 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 788 fechar ativo pinado
+mantem outra tab, active restante. 789 peer sync 2
+faltantes na ordem. 790 metapneumatica/
+pneumaticsmeta recusados; lojapneumatics ok. 791
+pneumonia rotulado recusado paste+confirmacao. 792
+t multiplo de 137 recusado puro/hibrido. 793 unpin
+do meio mantem ordem/spaces/active. 794 busca
+maiuscula acha, ausente (). 795 metacibernetica/
+cyberneticsmeta recusados; lojacybernetics ok. 796
+faringite/pharyngitis recusados. 797 rho multiplo
+de 61 recusado puro/hibrido. 798 overlay_paste
+grant expirado recusado, novo passa. 799 queue kind
+hifen/underscore flush na ordem. 800
+metaestatistica/statisticsmeta recusados;
+lojastatistics ok. 801 laringite/laryngitis
+recusados. 802 t periodo 31 exato recusado
+puro/hibrido. 803 focus meio sem reordenar spaces.
+804 snapshot preserva links. 805 metageometria/
+geometrymeta recusados; lojageometry ok. 806
+amigdalite/tonsillitis recusados. 807 rho multiplo
+de 67 recusado puro/hibrido.
+Testes: 788-807 20/20; test_simulator 713/714 local
+(1 erro pre-existente de ambiente: cryptography
+ausente, fora do diff).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
