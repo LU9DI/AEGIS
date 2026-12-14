@@ -3088,3 +3088,121 @@ os 3 envelopes agora tem encoding unico; parse+redump
 honestos seguem O(n) nos caminhos HMAC/TLS e payload
 interno hibrido; decode ct forma-certa segue pre-auth.
 Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 90: reply_pk validado depois dos checks baratos — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30):
+_validate_hybrid_public_key(reply_pk) 0,109ms (scan
+ML-KEM 0,011ms + probe X25519 o resto). No _handle ele
+roda logo apos o decode do reply_pk, ANTES de
+session/nonce/issued_at/query (decode+mascara): quem
+sela p/ a chave publica (qualquer um) forca scan+probe
+por token mesmo c/ os outros campos malformados, que
+rejeitariam por centavos. Desenho: mover decode+validacao
+do reply_pk p/ depois de todos os checks baratos de
+campo/query, ainda antes de rate-token/nonce (ciclo 65:
+reply_pk invalido nao queima nonce) e da resposta.
+Fio honesto identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: query/session/nonce/
+issued_at malformados c/ reply_pk forma-certa rejeitados
+c/ validacoes de reply_pk=0 (baseline 1/request);
+reply_pk invalido c/ resto valido segue rejeitando antes
+do nonce (mesmo nonce depois aceito honesto, validacao
+=1); honesto identico/aceito; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 90 (2026-12-14, local): APROVADO —
+decode+validacao do reply_pk movidos p/ depois de
+session/nonce/issued_at/query+mascara, antes de
+rate-token/nonce. Medido por contagem: 5 variantes
+malformadas c/ reply_pk forma-certa rejeitadas c/
+validacoes=0 (baseline 1, ~0,109ms cada); reply_pk
+invalido c/ resto valido validacao=1 e rejeitado sem
+queimar nonce (mesmo nonce aceito honesto em seguida);
+honesto identico. Regressao: direcionados 2/2;
+test_pir_rpc 119/119. Residuais: reply_pk forma-certa
+c/ resto valido segue pagando scan+probe (necessario
+antes do nonce, ciclo 65) e o seal da resposta revalida
+scan; decode ct forma-certa segue pre-auth. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 91: decode do ct depois do exchange X25519 — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30, chave
+preparada): envelope c/ ct de 350.912 chars (payload
+262.144B) e eph_pk low-order rejeitado em 0,753ms — o
+_parse_hybrid_envelope decodifica o ct inteiro (decode
+~0,65ms) ANTES do exchange que rejeita o eph. Residual
+nomeado nos ciclos 88-90. Desenho: parse valida forma e
+decodifica so os campos pequenos (kem/eph/nonce); o ct
+fica como fatia e so decodifica depois do exchange
+(ciclo 70) e antes da decapsulacao, memoizado no
+envelope parseado p/ a rotacao nao decodificar 2x
+(inclusive falha memoizada). Ct invalido segue
+rejeitando antes da decapsulacao; duplamente invalido
+(ct+eph) passa a responder opening-failed. Fio honesto
+identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: eph low-order c/ ct
+gigante rejeitado c/ decode_ct=0, decaps=0 e mediana
+<=0,35ms/30 runs (baseline 0,753ms); ct nao-b64/pad-bits
+c/ eph valido rejeitado c/ decaps=0; honesto gigante
+identico e rotacao (2 chaves) c/ decode_ct=1 no total;
+parse honesto decodifica so 3 campos pequenos;
+regressao RPC verde. Abaixo=reprovado (reverter).
+Resultado ciclo 91 (2026-12-14, local): APROVADO — parse
+decodifica so kem/eph/nonce; ct decodifica apos o
+exchange e antes da decapsulacao, memoizado (bytes ou
+erro) no envelope parseado. Medido: eph low-order c/ ct
+de 350.912 chars rejeitado mediana 0,075ms/30 runs
+(baseline 0,753ms, limiar <=0,35ms) c/ decode_ct=0 e
+decaps=0; ct nao-b64 e pad-bits rejeitados c/ decaps=0;
+honesto gigante identico, rotacao 2 chaves decode_ct=1;
+parse honesto 3 decodes pequenos. Regressao:
+direcionados 5/5 (incl. ciclos 64/74/80/88 ajustados
+p/ nova forma interna do parse). Residuais: ct
+forma-certa c/ eph valido segue decodificando pre-auth
+(precisa p/ AEAD, agora pos-exchange); parse+redump
+honestos O(n). Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.
+
+## Ciclo 92: seal sem parse-back do payload — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30):
+_canonical_hybrid_payload c/ payload de 262.144B
+1,02-1,09ms, dos quais o dump canonico 0,71ms — o resto
+e o parse-back de validacao (ciclo 71: dump+parse+
+compara), O(bytes) em todo seal honesto (query/answer
+grandes pagam 2x serializacao). Desenho: validador
+recursivo por tipo, O(nos) e nao O(bytes): dict c/
+chaves str, valores str/int/float-finito/bool/None/
+list/dict aninhados; qualquer outro tipo (tuple, bytes,
+set, chave nao-str, NaN/Infinity aninhados) rejeita
+antes do KEM, como hoje. Dump segue unico e c/ os
+mesmos erros (int gigante/recursao -> protocol error).
+O que o validador aceita, o dump emite canonico e o
+opener aceita (parse+redump dele inalterados). Fio
+honesto byte-identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: seal de payload 262.144B
+c/ _parse_envelope_json_calls=0 (baseline 1) e
+_canonical_hybrid_payload mediana <=0,95ms/30 runs
+(baseline 1,02-1,09ms); invalidos do ciclo 71 +
+aninhados (tuple/chave-int/NaN/bytes/set) rejeitados
+c/ derive=0; honesto aninhado e gigante identicos ao
+abrir; regressao RPC verde. Abaixo=reprovado (reverter).
+Resultado ciclo 92 (2026-12-14, local): APROVADO —
+validador recursivo por tipo (pilha explicita, O(nos))
+substitui dump+parse+compara; dump unico segue dono de
+int gigante/recursao, mensagens de rejeicao preservadas.
+Medido: seal payload 262.144B c/ parse_calls=0
+(baseline 1); _canonical_hybrid_payload mediana
+0,68-0,70ms/30 runs em 3 rodadas (baseline 1,02-1,09ms,
+limiar <=0,95ms); 13 invalidos incl. aninhados
+rejeitados c/ derive=0; honesto aninhado/gigante
+identico. Regressao: direcionados 3/3; primeira rodada
+completa achou 2 testes antigos assumindo o mecanismo
+anterior (bypass do ciclo 69 via mock do parse, decode
+do ct no parse do ciclo 84) — ajustados p/ o mecanismo
+novo sem afrouxar assercoes; test_pir_rpc+
+remote_fail_closed+two_server+rpc_tls 153/153.
+Residuais: parse+redump honestos O(n) nos caminhos
+HMAC/TLS e payload interno hibrido (opener); reply_pk
+valido segue scan+probe e seal da resposta revalida
+scan; ct forma-certa c/ eph valido decodifica pre-auth
+pos-exchange. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.

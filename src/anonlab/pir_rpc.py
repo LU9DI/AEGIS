@@ -477,20 +477,51 @@ def _canonical_hybrid_payload(payload: object) -> bytes:
     (int/bool keys become strings, tuples become lists), and
     leaked a raw TypeError for bytes. Require a dict whose
     canonical JSON parses back to exactly itself, so what
-    is sealed is what opens."""
+    is sealed is what opens.
+
+    Cycle 92: that round-trip was dump+parse+compare,
+    O(bytes) on every honest seal. A type walk is O(nodes)
+    and decides the same set: dicts with str keys and
+    str/int/finite-float/bool/None/list/dict values are
+    exactly what canonical JSON emits and the opener
+    parses back unchanged; tuples and non-str keys (which
+    JSON would silently alter), non-finite floats and
+    unserializable types reject with the same errors as
+    before. The single dump below still owns huge-int and
+    deep-nesting failures."""
     if not isinstance(payload, dict):
         raise PirRpcProtocolError(
             "hybrid payload must be a dict")
+    stack = [payload]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise PirRpcProtocolError(
+                        "hybrid payload does not round-trip "
+                        "through canonical JSON")
+                stack.append(item)
+        elif isinstance(value, list):
+            stack.extend(value)
+        elif isinstance(value, float):
+            if not math.isfinite(value):
+                raise PirRpcProtocolError(
+                    "message contains a non-JSON constant")
+        elif isinstance(value, (str, int, type(None))):
+            continue
+        elif isinstance(value, tuple):
+            raise PirRpcProtocolError(
+                "hybrid payload does not round-trip through "
+                "canonical JSON")
+        else:
+            raise PirRpcProtocolError(
+                "hybrid payload is not JSON-serializable")
     try:
-        body = _canonical_json(payload)
+        return _canonical_json(payload)
     except (TypeError, ValueError, RecursionError) as exc:
         raise PirRpcProtocolError(
             "hybrid payload is not JSON-serializable") from exc
-    if _parse_envelope_json(body) != payload:
-        raise PirRpcProtocolError(
-            "hybrid payload does not round-trip through "
-            "canonical JSON")
-    return body
 
 
 def _validate_hybrid_domain(domain) -> None:
@@ -712,24 +743,27 @@ def _parse_hybrid_envelope(raw: bytes):
             or (decoded_len - 16) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError(
             "invalid hybrid envelope fields")
-    ciphertext = _decode_b64_bytes(slices[0], "ct")
     ephemeral_pk = _decode_b64_bytes(slices[1], "eph_pk")
     kem_ct = _decode_b64_bytes(slices[2], "kem_ct")
     nonce = _decode_b64_bytes(slices[3], "nonce")
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
-            or len(nonce) != 12 or len(ciphertext) < 16 + 4:
+            or len(nonce) != 12:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
-    if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
-            len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
-        raise PirRpcProtocolError("invalid hybrid envelope fields")
-    return kem_ct, ephemeral_pk, nonce, ciphertext
+    # Cycle 91: the ct slice is NOT decoded here. It is the
+    # only frame-sized field, and decoding it pre-auth let
+    # a low-order eph_pk (rejected by the cycle-70 exchange
+    # in the opener) force a frame-sized decode first. The
+    # opener decodes it after the exchange, before
+    # decapsulation, and memoizes bytes-or-error in slot 4
+    # so a rotation window decodes at most once.
+    return [kem_ct, ephemeral_pk, nonce, slices[0], None]
 
 
 def _hybrid_kem_open_parsed(prepared, parsed,
                             domain: bytes) -> dict[str, object]:
     _, _, _, _, X25519PublicKey, ChaCha20Poly1305, _ = \
         _hybrid_crypto()
-    kem_ct, ephemeral_pk, nonce, ciphertext = parsed
+    kem_ct, ephemeral_pk, nonce, ct_text, ciphertext = parsed
     mlkem_sk, x_sk, recipient_pk = prepared
     transcript = _hybrid_transcript(
         recipient_pk, kem_ct, ephemeral_pk)
@@ -737,10 +771,29 @@ def _hybrid_kem_open_parsed(prepared, parsed,
     # public key rejects before paying ML-KEM decapsulation
     # pre-authentication (bounded by the cycle-63 rate gate
     # either way; this just stops paying the KEM for frames
-    # that can never open).
+    # that can never open). Cycle 91: it also rejects
+    # before the frame-sized ct decode; a malformed ct
+    # still rejects before decapsulation below.
     try:
         ss_x25519 = x_sk.exchange(
             X25519PublicKey.from_public_bytes(ephemeral_pk))
+    except Exception as exc:
+        raise PirRpcProtocolError(
+            "hybrid envelope opening failed") from exc
+    if isinstance(ciphertext, PirRpcProtocolError):
+        raise ciphertext
+    if ciphertext is None:
+        try:
+            ciphertext = _decode_b64_bytes(ct_text, "ct")
+            if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
+                    len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
+                raise PirRpcProtocolError(
+                    "invalid hybrid envelope fields")
+        except PirRpcProtocolError as exc:
+            parsed[4] = exc
+            raise
+        parsed[4] = ciphertext
+    try:
         ss_mlkem = mlkem_sk.decapsulate(kem_ct)
     except Exception as exc:
         raise PirRpcProtocolError(
@@ -1500,9 +1553,9 @@ class AuthenticatedPirRpcServer:
             # Cycle 86: cheap identity/mode checks first, and
             # every field's encoded length is checked before
             # its decode (_decode_b64_sized), so a giant
-            # reply_pk/session/nonce/query rejects from its
-            # string length instead of after a frame-sized
-            # decode (and, for reply_pk, the ML-KEM scan).
+            # session/nonce/query rejects from its string
+            # length instead of after a frame-sized decode
+            # (reply_pk likewise, cycle 90 below).
             if payload["protocol"] != PROTOCOL or payload["server_id"] != self.server_id:
                 raise PirRpcProtocolError("wrong protocol or server identity")
             session_text = payload.get("session")
@@ -1521,19 +1574,6 @@ class AuthenticatedPirRpcServer:
                 threshold_x = payload["share_x"]
                 threshold_mode = payload["query_mode"]
             reply_pk = None
-            if self._hybrid_prepared is not None:
-                reply_pk = _decode_b64_sized(
-                    payload["reply_pk"], "reply_pk",
-                    HYBRID_PUBLIC_KEY_BYTES,
-                    "reply_pk has an invalid size")
-                # Cycle 65: an unusable reply_pk must fail
-                # here, before nonce/answer work, not at
-                # response-seal time after burning the nonce.
-                try:
-                    _validate_hybrid_public_key(
-                        reply_pk, "reply_pk")
-                except ValueError as exc:
-                    raise PirRpcProtocolError(str(exc)) from exc
             if session_text is not None:
                 _decode_b64_sized(
                     session_text, "session", NONCE_BYTES,
@@ -1571,6 +1611,23 @@ class AuthenticatedPirRpcServer:
                     self._reference.validate_gf256_query(query)
             except ValueError as exc:
                 raise PirRpcProtocolError("query mask is malformed") from exc
+            # Cycle 90: reply_pk validation (ML-KEM scan +
+            # X25519 probe, ~0.11ms) runs only after every
+            # cheap field/query check above, so a request
+            # malformed elsewhere rejects without paying it;
+            # still before the rate token/nonce below, so an
+            # unusable reply_pk fails before burning the
+            # nonce (cycle 65), not at response-seal time.
+            if self._hybrid_prepared is not None:
+                reply_pk = _decode_b64_sized(
+                    payload["reply_pk"], "reply_pk",
+                    HYBRID_PUBLIC_KEY_BYTES,
+                    "reply_pk has an invalid size")
+                try:
+                    _validate_hybrid_public_key(
+                        reply_pk, "reply_pk")
+                except ValueError as exc:
+                    raise PirRpcProtocolError(str(exc)) from exc
             # An aggregate token bucket limits total endpoint work without storing
             # per-client identifiers, which could become an anonymity side channel.
             # Rate-limit before recording the nonce so rejected/over-limit or
