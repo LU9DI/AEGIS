@@ -1107,3 +1107,83 @@ corretos. Controle early-exit B=1 escalonado: honesto <56 e
 wait_all N=5 k=3: 10=C(5,3) honesto e c/ 2 mentirosos.
 Contagem constante não implica tempo constante (pow RSA varia;
 responderam <N muda C(m,k)). Sem claim privacidade/ZK. Só local.
+
+## PIR limiar: piso de liberação single — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 31: piso min_duration_seconds só no batch; single
+(HMAC 1D/2D, RSA 1D) conclui no tempo do trabalho, distinguindo
+rápido/lento/abort por relógio. Hipótese: mesmo wrapper de piso
+generalizado nas 3 entradas single, default 0 inalterado, sucesso
+E abort após piso monotônico, validação local/cancelamento
+imediatos. Residual: trabalho acima do piso vaza magnitude;
+chegadas por réplica não escondidas. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: HMAC single wait_all atraso 1,0s
+(2 réplicas): controle lento-rápido>=0,5s; piso 1,6s rápido/lento
+em [1,6;2,6]s |delta|<=0,25s registro correto; RSA single piso
+0,8s sucesso>=0,8s, abort 3 mentirosos c/ piso>=0,8s vs controle
+abort<0,8s; inválidos (-1,NaN,inf,"1",True,61) rejeitam c/ 0
+queries nas 3 entradas; cancelamento c/ piso 5s <1s; regressão
+batch/wait-all/RSA verde. Abaixo=reprovado (reverter).
+Resultado ciclo 33 (2026-12-14, local): APROVADO —
+_with_release_floor generalizado (batch reusa), min_duration_seconds
+opt-in nas 3 entradas single (HMAC 1D/2D, RSA 1D), default 0.
+HMAC wait_all atraso 1,0s: controle delta>=0,5s, piso 1,6s
+rápido/lento em [1,6;2,6]s |delta|<=0,25s. RSA piso 0,8s:
+sucesso/abort>=0,8s vs controle abort<0,8s. Inválidos 0 queries
+nas 3 entradas, cancelamento piso 5s <1s. Regressão direcionada:
+wait-all+RSA single 7/7, piso batch HMAC+RSA+2D 2/2. Residual:
+trabalho acima do piso vaza magnitude. Sem claim priv/ZK. Só local.
+
+## PIR limiar: custo de verificações — únicas vs subconjuntos — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Ciclo 32 fixou contagem de subconjuntos wait-all (224 RSA+2D B=4),
+mas custo real depende de quantas reconstruções são distintas:
+honesto todos subconjuntos dão mesmo (data,trailer); c/ mentirosos
+quase todas distintas. Dedup cortaria verifies no honesto mas
+quebraria trabalho constante (CPU variaria c/ mentirosos).
+Hipótese: expor unique_trailer_verifications (distintos
+(data,trailer) por slot, somado no batch) SEM dedup — verifica
+todo subconjunto, contagem/trabalho constantes preservados;
+únicas medem teto de dedup e dimensionam piso. Sem claim priv/ZK.
+Limiar, aprovação exige TODOS: RSA+2D B=4 wait_all honesto
+subconjuntos=224 únicas=4 (1/slot); 3 mentirosos subconjuntos=224
+únicas>100 registros/suspeitos corretos; single HMAC wait_all
+honesto 10/1, 2 mentirosos 10 e únicas>=5; custo unitário RSA
+verify medido (200x, process_time) <2ms/verify registrado;
+regressão direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 34 (2026-12-14, local): APROVADO —
+unique_trailer_verifications exposto single/batch (distintos
+(data,trailer)/slot), sem dedup: todo subconjunto ainda verificado.
+RSA+2D B=4 wait_all honesto 224 subconjuntos/4 únicas; 3 mentirosos
+224/>100 únicas, registros/suspeitos corretos. Single HMAC honesto
+10/1, 2 mentirosos 10/>=5. Custo unitário RSA verify medido
+0,352ms mediana (5x200, process_time; min 0,318 max 0,362):
+224 verifies ~79ms estimados, fração pequena do trabalho batch
+(~0,77s profiled ciclo 31, dominado por reconstrução/respostas).
+Dedup honesto economizaria ~77ms de verify mas quebraria trabalho
+constante (4 vs >100 únicas) — rejeitado como default por medição.
+Regressão direcionada 3/3. Sem claim priv/ZK. Só local.
+
+## PIR limiar: single RSA + 2D c/ piso — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Composição pendente: RSA+2D só existe batch (ciclo 30); single é
+HMAC 1D/2D ou RSA 1D (query=item_count). Hipótese: entrada single
+RSA+2D reusando core 2D + verify RSA por alvo, c/ wait_for_all e
+min_duration_seconds (ciclos 33/34: piso, contagem/únicas).
+Cliente só chave pública, query rows+cols, trailer 256B.
+Sem claim privacidade/ZK/prova de computação.
+Limiar, aprovação exige TODOS: n=256 query=32B vs controle 1D
+256B (8x menor, medido), N=8 t=2 reconstrução 5, registro correto
+alvos extremos; wait_all honesto verificações=56=C(8,5) únicas=1
+suspeitos vazio; 3 mentirosos tolerados suspeitos exatos
+(amostra 3 combos), 4 aborta; chave pública errada aborta;
+piso 0,8s sucesso/abort>=0,8s vs controle abort<0,8s; inválidos
+(t<2, 2t+1>=N, chave não-RSA, wait não-bool, piso inválido)
+rejeitam c/ 0 queries; regressão RSA single/batch direcionada
+verde. Abaixo=reprovado (reverter).
+Resultado ciclo 35 (2026-12-14, local): APROVADO — entrada single
+RSA+2D (core 2D + verify RSA, wait_for_all/min_duration_seconds).
+n=256 query 32B vs controle 1D 256B, alvos 0/255 corretos,
+wait_all honesto 56 verificações/1 única suspeitos vazio;
+3 mentirosos tolerados suspeitos exatos (3 combos), 4 aborta
+(2 combos), chave errada aborta. Piso 0,8s sucesso/abort>=0,8s
+vs controle abort<0,8s; inválidos 0 queries. Regressão RSA
+single+batch 1D 6/6. Sem claim privacidade/ZK/prova computação.
+Só local.

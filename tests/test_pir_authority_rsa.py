@@ -27,6 +27,7 @@ from anonlab.pir_rpc import (
     make_experimental_threshold_queries,
     retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypted,
     retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted,
+    retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted,
     retrieve_experimental_pir_threshold_rsa_authenticated_encrypted,
 )
 from anonlab.pir_two_server import PirReferenceServer
@@ -136,12 +137,15 @@ class RsaThresholdRetrievalTests(unittest.IsolatedAsyncioTestCase):
             ssl_context=ctx, server_hostname=f"rsa-{i}.test")
             for i in range(5))
 
-    async def _retrieve(self, target, liars=(), wait_for_all=False):
+    async def _retrieve(self, target, liars=(), wait_for_all=False,
+                        min_duration_seconds=0.0):
+        self.calls = 0
         reference = PirReferenceServer(self.augmented)
 
         async def fake_query(endpoint, query, item_count, record_bytes,
                              timeout_seconds, session=None,
                              threshold_share_x=None, threshold_mode=None):
+            self.calls += 1
             answer = reference.answer_gf256(query)
             pos = int(endpoint.server_id.split("-")[1])
             if pos in liars:
@@ -157,7 +161,8 @@ class RsaThresholdRetrievalTests(unittest.IsolatedAsyncioTestCase):
                     authority_public_key=self.private.public_key,
                     data_bytes=DATA_BYTES,
                     expected_snapshot_sha256=self.snapshot, threshold=3,
-                    wait_for_all=wait_for_all)
+                    wait_for_all=wait_for_all,
+                    min_duration_seconds=min_duration_seconds)
 
     async def test_honest_and_liars(self):
         for target in (0, 17, 63):
@@ -184,6 +189,31 @@ class RsaThresholdRetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.trailer_verifications, 10)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("rsa-1", "rsa-3"))
+
+    async def test_single_release_floor_success_abort_invalid(self):
+        async def timed(**kwargs):
+            start = time.monotonic()
+            try:
+                result = await self._retrieve(9, wait_for_all=True,
+                                              **kwargs)
+                return time.monotonic() - start, result
+            except ExperimentalPirAbort:
+                return time.monotonic() - start, None
+
+        elapsed, result = await timed(min_duration_seconds=0.8)
+        self.assertGreaterEqual(elapsed, 0.8)
+        self.assertEqual(result.record, DATA[9])
+        abort_control, result = await timed(liars=(0, 1, 2))
+        self.assertIsNone(result)
+        self.assertLess(abort_control, 0.8)
+        abort_floored, result = await timed(
+            liars=(0, 1, 2), min_duration_seconds=0.8)
+        self.assertIsNone(result)
+        self.assertGreaterEqual(abort_floored, 0.8)
+        for bad in (-1, float("nan"), float("inf"), "1", True, 61):
+            with self.assertRaises(ValueError):
+                await self._retrieve(9, min_duration_seconds=bad)
+            self.assertEqual(self.calls, 0)
 
 class RsaBatchRetrievalTests(unittest.IsolatedAsyncioTestCase):
     # Smaller database: RSA trailer makes answers 272B; semantics
@@ -429,6 +459,14 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
                              tuple(f"rsab2-{i}" for i in liars))
             # C(8,5) subsets per slot x B=4, liar-independent.
             self.assertEqual(result.trailer_verifications, 224)
+            if not liars:
+                # Honest: every subset reconstructs the same blob.
+                self.assertEqual(result.unique_trailer_verifications, 4)
+            if len(liars) == 3:
+                # Lying subsets reconstruct distinct garbage: dedup
+                # would save ~nothing here and break constant work.
+                self.assertGreater(
+                    result.unique_trailer_verifications, 100)
         # Positive control: early-exit count leaks liar placement
         # under staggered arrivals (B=1, 0.05s spacing).
         delays = [0.05 * i for i in range(8)]
@@ -440,6 +478,94 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lying.records, (self.BDATA[5],))
         self.assertGreater(lying.trailer_verifications,
                            honest.trailer_verifications)
+
+    async def _single(self, target, liars=(), wait_for_all=False,
+                      public_key=None, privacy_threshold=2,
+                      min_duration_seconds=0.0):
+        self.calls = []
+
+        async def fake_query(endpoint, query, item_count, record_bytes,
+                             timeout_seconds, session=None,
+                             threshold_share_x=None, threshold_mode=None):
+            self.calls.append((endpoint.server_id, len(query),
+                               threshold_mode))
+            answer = self.reference.answer_gf256_2d(query)
+            pos = int(endpoint.server_id.split("-")[1])
+            if pos in liars:
+                digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
+                mask = digest * (len(answer) // len(digest) + 1)
+                answer = bytes(a ^ b for a, b in zip(answer, mask))
+            return answer, self.snapshot
+
+        with mock.patch.object(pir_rpc, "_query_endpoint", fake_query):
+            return await \
+                retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted(
+                    self._endpoints(), self.BN, target, epoch=EPOCH,
+                    authority_public_key=public_key
+                    or self.private.public_key,
+                    data_bytes=self.BDATA_BYTES,
+                    expected_snapshot_sha256=self.snapshot,
+                    privacy_threshold=privacy_threshold,
+                    wait_for_all=wait_for_all,
+                    min_duration_seconds=min_duration_seconds)
+
+    async def test_single_rsa_2d_floor_and_verifies(self):
+        control = make_experimental_threshold_queries(
+            self.BN, 9, server_count=5, threshold=3)
+        self.assertEqual(len(control[0][1]), 256)
+        for target in (0, 255):
+            result = await self._single(target, wait_for_all=True)
+            self.assertEqual(result.record, self.BDATA[target])
+            self.assertEqual(result.query_bytes_per_server, 32)
+            self.assertEqual(result.response_bytes_per_server,
+                             self.BDATA_BYTES + 256)
+            self.assertEqual(result.threshold, 5)
+            self.assertEqual(result.trailer_verifications, 56)
+            self.assertEqual(result.unique_trailer_verifications, 1)
+            self.assertEqual(result.suspected_faulty_server_ids, ())
+            self.assertTrue(all(size == 32
+                                for _, size, _ in self.calls))
+        for liars in [(0, 1, 2), (3, 5, 7), (0, 4, 7)]:
+            result = await self._single(200, liars=liars,
+                                        wait_for_all=True)
+            self.assertEqual(result.record, self.BDATA[200])
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"rsab2-{i}" for i in liars))
+        for liars in [(0, 1, 2, 3), (4, 5, 6, 7)]:
+            with self.assertRaises(ExperimentalPirAbort):
+                await self._single(200, liars=liars, wait_for_all=True)
+        wrong = generate_experimental_rsa_authority_key(2048).public_key
+        with self.assertRaises(ExperimentalPirAbort):
+            await self._single(5, public_key=wrong)
+
+        async def timed(**kwargs):
+            start = time.monotonic()
+            try:
+                result = await self._single(5, wait_for_all=True,
+                                            **kwargs)
+                return time.monotonic() - start, result
+            except ExperimentalPirAbort:
+                return time.monotonic() - start, None
+
+        elapsed, result = await timed(min_duration_seconds=0.8)
+        self.assertGreaterEqual(elapsed, 0.8)
+        self.assertEqual(result.record, self.BDATA[5])
+        abort_control, result = await timed(liars=(0, 1, 2, 3))
+        self.assertIsNone(result)
+        self.assertLess(abort_control, 0.8)
+        abort_floored, result = await timed(
+            liars=(0, 1, 2, 3), min_duration_seconds=0.8)
+        self.assertIsNone(result)
+        self.assertGreaterEqual(abort_floored, 0.8)
+        for kwargs in ({"privacy_threshold": 1},
+                       {"privacy_threshold": 4},
+                       {"public_key": b"x" * 32},
+                       {"wait_for_all": "yes"},
+                       {"min_duration_seconds": -1},
+                       {"min_duration_seconds": True}):
+            with self.assertRaises(ValueError):
+                await self._single(1, **kwargs)
+            self.assertEqual(self.calls, [])
 
     async def test_invalid_rejected_before_any_query(self):
         for kwargs, targets in [
