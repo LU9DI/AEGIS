@@ -2219,3 +2219,104 @@ Regressao: hybrid 10/10; test_pir_rpc.py inteiro 95/95
 pk (pin fora de banda); pk ML-KEM fraca mas bem-formada nao
 detectada; probe X25519 por request no reply_pk. Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 66: validacao de sk hibrida (degenerada + rotacao parcial) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 65: pk validada, sk so tem tamanho checado.
+Baseline medido: server aceita sk zero/0xff/repetida (publicamente
+adivinhavel: quem conhece a sk derivada abre envelopes e
+impersona a replica) e rotacao com next compartilhando o seed
+ML-KEM ou a parte X25519 com a atual (componente comprometido
+sobrevive a rotacao). Desenho: _validate_hybrid_private_key
+rejeita componente padronizado (seed ML-KEM 64B com <16 bytes
+distintos ou X25519 32B com <8 distintos; precedente do
+_validate_key HMAC; nao prova entropia) aplicada no server
+(atual e next) e no hybrid_kem_open; rotacao exige os dois
+componentes distintos. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: server rejeita sk zero/ff/
+repetida/padrao curto e cada componente degenerado isolado,
+como atual e como next; hybrid_kem_open com sk zero =
+ValueError; rotacao mesmo-seed e mesmo-X rejeitadas; 20
+keypairs honestos aceitos (sem falso positivo amostrado) e
+loopback hibrido honesto inalterado; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 66 (2026-12-14, local): APROVADO —
+_validate_hybrid_private_key (seed <16 distintos ou X25519
+<8 distintos rejeita) no server atual/next e no open;
+rotacao exige ambos componentes distintos. Medido: 6 sks
+degeneradas rejeitadas como atual e como next (baseline:
+aceitas), open com sk zero = ValueError, rotacao mesmo-seed
+e mesmo-X rejeitadas (baseline: aceitas), 20/20 keypairs
+honestos aceitos, loopback com rotacao registro correto.
+Regressao hybrid 11/11. Residuais: padrao com muitos bytes
+distintos (ex. sequencia) nao detectado; nao prova entropia.
+Sem claim privacidade/ZK. So local.
+
+## Ciclo 67: chaves hibridas preparadas uma vez no server — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual: hybrid_kem_open reconstroi a chave ML-KEM do seed
+e deriva a pk do destinatario a cada envelope. Baseline
+medido neste clone (mediana 100 runs): open honesto 0,837ms,
+dos quais preparar (from_seed+pk derivada) 0,472ms (56%);
+decapsulacao 0,121ms, X25519 0,081ms. Na janela de rotacao o
+custo de preparo e pago 2x/request. Desenho: server prepara
+(mlkem_sk, x_sk, recipient_pk) uma vez na construcao (atual e
+next) e abre com o objeto preparado; hybrid_kem_open publico
+mantem assinatura preparando por chamada (reply_sk de uso
+unico no cliente, sem cache de segredo). Server nao guarda
+mais os bytes crus da sk alem do objeto preparado. Sem claim
+privacidade/ZK; e custo de CPU por request dentro do teto do
+ciclo 63.
+Limiar, aprovacao exige TODOS: mediana do open preparado
+<=0,55ms e >=35% abaixo do open nao-preparado medido na mesma
+sessao (50 runs cada); preparo contado 1x na construcao do
+server (2x com rotacao) e 0x adicional por request honesto;
+rotacao segue tentando as 2 chaves (2 aberturas preparadas) e
+loopback hibrido/rotacao inalterados; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 67 (2026-12-14, local): APROVADO — server
+prepara (mlkem_sk, x_sk, recipient_pk) na construcao e abre
+preparado; open publico segue lazy (forma invalida rejeita
+antes do preparo, ciclo 64 intacto) e reply do cliente nao
+cacheia segredo. Medido mesma sessao, mediana 50 runs:
+nao-preparado 0,578ms -> preparado 0,211ms (-63,5%; baseline
+pre-registro era 0,837ms, variancia de maquina; limiar era
+<=0,55ms e >=35% abaixo). Preparo contado: 2x construcao com
+rotacao, 3o server +1, request honesto sem preparo de server
+(so os 2 reply one-shot do cliente). Rotacao segue 2
+tentativas; regressao hybrid 12/12. Residuais: objeto
+preparado guarda material secreto em memoria pelo tempo de
+vida do server (antes eram os bytes crus; sem copia extra);
+decapsulacao/X25519 por request inalterados. Sem claim
+privacidade/ZK. So local.
+
+## Ciclo 68: envelope hibrido canonico estrito antes da decapsulacao — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual: base64 dos campos ja e canonico (_decode_b64), mas o
+JSON do envelope nao: baseline medido, 5 variantes do MESMO
+envelope honesto abrem hoje — whitespace/indentacao, ordem de
+chaves invertida, "v":true (bool==1 em Python), "v":1.0 e
+escape \u004d no alg. Maleabilidade de codificacao: N frames
+distintos p/ o mesmo envelope, divergencia potencial entre
+parsers, e tipo de v nao estrito. Desenho: open exige
+raw == _canonical_json(envelope) e v inteiro estrito (nao
+bool/float), checado apos parse/campos e antes de
+decodificar/decapsular; seal ja emite canonico, fio honesto
+inalterado. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: as 5 variantes rejeitadas c/
+derive_calls=0 (proxy da decapsulacao); controle positivo
+canonico adulterado (ct forma-valida) derive_calls=1 e
+rejeitado; roundtrip honesto default/pad8192 e loopback
+inalterados; regressao hybrid verde (teste ciclo 64 passa a
+emitir canonico). Abaixo=reprovado (reverter).
+Resultado ciclo 68 (2026-12-14, local): APROVADO — open exige
+v inteiro estrito e raw == JSON canonico antes de
+decodificar/decapsular. Medido: 5/5 variantes nao-canonicas
+(whitespace, ordem invertida, v:true, v:1.0, escape \u)
+rejeitadas c/ derive_calls=0 (baseline: 5/5 abriam); controle
+canonico adulterado derive_calls=1 e rejeitado; roundtrip
+default/pad8192 inalterados; helpers dos testes tamper/ciclo
+64 passaram a emitir canonico (intencao preservada).
+Regressao: hybrid 13/13; test_pir_rpc+fail_closed+two_server
+118/118 (237s). Residuais: payload interno segue JSON nao
+necessariamente canonico (dentro do AEAD, so quem sela
+controla); custo de re-serializar o envelope no open
+(~tamanho do frame, antes da decapsulacao). Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.

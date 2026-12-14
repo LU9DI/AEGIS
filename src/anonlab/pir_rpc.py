@@ -235,6 +235,23 @@ def _validate_hybrid_key(key, size, name):
     _hybrid_crypto()  # opt-in configured: fail closed early
 
 
+def _validate_hybrid_private_key(key, name="hybrid_private_key"):
+    """Reject degenerate/patterned hybrid private keys.
+
+    Cycle 66: length alone accepted all-zero/repeated-byte
+    private keys, which are publicly guessable -- anyone can
+    derive the matching public key, open envelopes sealed to
+    it and impersonate the replica. Same bounded patterned-key
+    check as _validate_key for HMAC keys, per component
+    (ML-KEM seed 64B, X25519 32B); it catches patterned keys
+    only and does not prove entropy, so keys must still come
+    from generate_hybrid_kem_keypair()/a CSPRNG."""
+    _validate_hybrid_key(key, HYBRID_PRIVATE_KEY_BYTES, name)
+    if len(set(key[:64])) < 16 or len(set(key[64:])) < 8:
+        raise ValueError(
+            f"{name} must not be degenerate or patterned")
+
+
 def _validate_hybrid_public_key(key, name="hybrid_public_key",
                                 probe_x25519=True):
     """Reject structurally invalid hybrid public keys early.
@@ -373,20 +390,61 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     return len(encoded).to_bytes(4, "big") + encoded
 
 
+def _prepare_hybrid_private_key(private_key: bytes):
+    """Expand a hybrid private key once: (mlkem_sk, x_sk, pk).
+
+    Cycle 67: seed expansion + recipient-pk derivation was
+    0.472ms of the 0.837ms median open, paid per envelope
+    (twice per request in a rotation window). Long-lived
+    servers prepare once at construction; the one-shot client
+    reply path keeps preparing per call, so no reply secret
+    is cached. Caller validates the key first."""
+    _, _, mlkem, X25519PrivateKey, _, _, _ = _hybrid_crypto()
+    mlkem_sk = mlkem.MLKEM768PrivateKey.from_seed_bytes(
+        private_key[:64])
+    x_sk = X25519PrivateKey.from_private_bytes(private_key[64:])
+    recipient_pk = (mlkem_sk.public_key().public_bytes_raw()
+                    + x_sk.public_key().public_bytes_raw())
+    return mlkem_sk, x_sk, recipient_pk
+
+
 def hybrid_kem_open(private_key: bytes, raw: bytes,
                     domain: bytes) -> dict[str, object]:
     """Open a hybrid envelope; any tamper/downgrade rejects."""
-    _validate_hybrid_key(private_key, HYBRID_PRIVATE_KEY_BYTES,
-                         "hybrid_private_key")
-    _, _, mlkem, X25519PrivateKey, X25519PublicKey, \
-        ChaCha20Poly1305, _ = _hybrid_crypto()
+    _validate_hybrid_private_key(private_key)
+    # Lazy prepare: malformed shapes (cycle 64) are rejected
+    # before paying seed expansion on this one-shot path.
+    return _hybrid_kem_open_lazy(
+        lambda: _prepare_hybrid_private_key(private_key),
+        raw, domain)
+
+
+def _hybrid_kem_open_prepared(prepared, raw: bytes,
+                              domain: bytes) -> dict[str, object]:
+    return _hybrid_kem_open_lazy(lambda: prepared, raw, domain)
+
+
+def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
+                          domain: bytes) -> dict[str, object]:
+    _, _, _, _, X25519PublicKey, ChaCha20Poly1305, _ = \
+        _hybrid_crypto()
     envelope = _parse_envelope_json(raw)
     if not isinstance(envelope, dict) or set(envelope) != {
             "v", "alg", "kem_ct", "eph_pk", "nonce", "ct"}:
         raise PirRpcProtocolError("invalid hybrid envelope")
-    if envelope["v"] != 1 or envelope["alg"] != HYBRID_KEM_ALG:
+    if type(envelope["v"]) is not int or envelope["v"] != 1 \
+            or envelope["alg"] != HYBRID_KEM_ALG:
         raise PirRpcProtocolError(
             "hybrid envelope version/alg rejected (no downgrade)")
+    # Cycle 68: one wire encoding per envelope. Field base64
+    # was already canonical, but the JSON was not: whitespace,
+    # key order, \u escapes, "v":true and "v":1.0 all opened
+    # the same envelope (encoding malleability / parser
+    # differentials). Seal emits canonical JSON, so honest
+    # frames are unchanged; reject before decapsulation.
+    if raw != _canonical_json(envelope):
+        raise PirRpcProtocolError(
+            "hybrid envelope is not canonical JSON")
     kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
     ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
     nonce = _decode_b64(envelope["nonce"], "nonce")
@@ -402,11 +460,7 @@ def hybrid_kem_open(private_key: bytes, raw: bytes,
     if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
             len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
-    mlkem_sk = mlkem.MLKEM768PrivateKey.from_seed_bytes(
-        private_key[:64])
-    x_sk = X25519PrivateKey.from_private_bytes(private_key[64:])
-    recipient_pk = (mlkem_sk.public_key().public_bytes_raw()
-                    + x_sk.public_key().public_bytes_raw())
+    mlkem_sk, x_sk, recipient_pk = get_prepared()
     transcript = _hybrid_transcript(
         recipient_pk, kem_ct, ephemeral_pk)
     try:
@@ -435,9 +489,9 @@ def hybrid_kem_open(private_key: bytes, raw: bytes,
     return payload
 
 
-def _hybrid_kem_open_any(private_keys, raw: bytes,
+def _hybrid_kem_open_any(prepared_keys, raw: bytes,
                          domain: bytes) -> dict[str, object]:
-    """Open with any of ``private_keys`` (rotation window).
+    """Open with any of ``prepared_keys`` (rotation window).
 
     Every key is always attempted, even after a success, so
     gross timing does not reveal which generation matched;
@@ -445,9 +499,10 @@ def _hybrid_kem_open_any(private_keys, raw: bytes,
     only during an operator-configured rotation window. An
     envelope valid under two keys is ambiguous: reject."""
     payload = None
-    for private_key in private_keys:
+    for prepared in prepared_keys:
         try:
-            opened = hybrid_kem_open(private_key, raw, domain)
+            opened = _hybrid_kem_open_prepared(
+                prepared, raw, domain)
         except PirRpcProtocolError:
             continue
         if payload is not None:
@@ -729,9 +784,7 @@ class AuthenticatedPirRpcServer:
             raise ValueError(
                 "hybrid_pad_bytes requires a hybrid_private_key")
         if hybrid_private_key is not None:
-            _validate_hybrid_key(hybrid_private_key,
-                                 HYBRID_PRIVATE_KEY_BYTES,
-                                 "hybrid_private_key")
+            _validate_hybrid_private_key(hybrid_private_key)
             if shared_key is not None:
                 raise ValueError(
                     "hybrid envelope replaces the HMAC envelope; "
@@ -745,14 +798,20 @@ class AuthenticatedPirRpcServer:
                 raise ValueError(
                     "hybrid_next_private_key requires a "
                     "hybrid_private_key (rotation window)")
-            _validate_hybrid_key(hybrid_next_private_key,
-                                 HYBRID_PRIVATE_KEY_BYTES,
-                                 "hybrid_next_private_key")
-            if hmac.compare_digest(hybrid_next_private_key,
-                                   hybrid_private_key):
+            _validate_hybrid_private_key(
+                hybrid_next_private_key,
+                "hybrid_next_private_key")
+            # Cycle 66: rotation must replace both components;
+            # sharing the ML-KEM seed or the X25519 part keeps
+            # a possibly compromised component alive.
+            if hmac.compare_digest(hybrid_next_private_key[:64],
+                                   hybrid_private_key[:64]) \
+                    or hmac.compare_digest(
+                        hybrid_next_private_key[64:],
+                        hybrid_private_key[64:]):
                 raise ValueError(
                     "hybrid_next_private_key must differ from "
-                    "hybrid_private_key")
+                    "hybrid_private_key in both components")
         if ssl_context is not None:
             _validate_server_tls_context(ssl_context)
         if shared_key is None and ssl_context is None \
@@ -825,10 +884,15 @@ class AuthenticatedPirRpcServer:
         )
         self.server_id = server_id
         self._key = bytes(shared_key) if shared_key is not None else None
-        self._hybrid_sk = (bytes(hybrid_private_key)
-                           if hybrid_private_key is not None else None)
-        self._hybrid_next_sk = (
-            bytes(hybrid_next_private_key)
+        # Cycle 67: expand once here, not per request; the
+        # raw private-key bytes are not retained separately.
+        self._hybrid_prepared = (
+            _prepare_hybrid_private_key(
+                bytes(hybrid_private_key))
+            if hybrid_private_key is not None else None)
+        self._hybrid_next_prepared = (
+            _prepare_hybrid_private_key(
+                bytes(hybrid_next_private_key))
             if hybrid_next_private_key is not None else None)
         self._hybrid_pad_bytes = hybrid_pad_bytes
         self.ssl_context = ssl_context
@@ -1037,7 +1101,7 @@ class AuthenticatedPirRpcServer:
             # bucket -- already true with valid requests;
             # what is bounded now is pre-auth CPU.
             token_acquired = False
-            if self._hybrid_sk is not None:
+            if self._hybrid_prepared is not None:
                 if not self._rate_limiter.acquire():
                     self._requests_rate_limited += 1
                     return
@@ -1045,17 +1109,17 @@ class AuthenticatedPirRpcServer:
             # Hybrid-configured servers accept only the hybrid
             # envelope: a classic HMAC/TLS envelope is a
             # downgrade and fails closed with no response.
-            if self._hybrid_sk is not None:
+            if self._hybrid_prepared is not None:
                 payload = _hybrid_kem_open_any(
-                    (self._hybrid_sk,) if self._hybrid_next_sk
+                    (self._hybrid_prepared,) if self._hybrid_next_prepared
                     is None else
-                    (self._hybrid_sk, self._hybrid_next_sk),
+                    (self._hybrid_prepared, self._hybrid_next_prepared),
                     raw, _REQUEST_DOMAIN)
             else:
                 payload = _verify_transport_envelope(raw, self._key, _REQUEST_DOMAIN)
             base_fields = {"protocol", "server_id", "nonce",
                            "issued_at", "query"}
-            if self._hybrid_sk is not None:
+            if self._hybrid_prepared is not None:
                 base_fields.add("reply_pk")
             if set(payload) not in (
                 base_fields,
@@ -1064,7 +1128,7 @@ class AuthenticatedPirRpcServer:
             ):
                 raise PirRpcProtocolError("request fields do not match the protocol")
             reply_pk = None
-            if self._hybrid_sk is not None:
+            if self._hybrid_prepared is not None:
                 reply_pk = _decode_b64(payload["reply_pk"],
                                        "reply_pk")
                 if len(reply_pk) != HYBRID_PUBLIC_KEY_BYTES:
@@ -1156,7 +1220,7 @@ class AuthenticatedPirRpcServer:
             # Build the frame before counting/writing: an
             # exact-pad overflow (cycle 62) or frame-limit
             # failure emits no response frame at all.
-            if self._hybrid_sk is not None:
+            if self._hybrid_prepared is not None:
                 frame = hybrid_kem_seal(
                     reply_pk, response, _RESPONSE_DOMAIN,
                     pad_bytes=self._hybrid_pad_bytes)

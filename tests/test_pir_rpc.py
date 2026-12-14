@@ -2496,7 +2496,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                     env.pop(field)
                 else:
                     env[field] = value
-            return json.dumps(env).encode()
+            return pir_rpc._canonical_json(env)
 
         def flip(field):
             raw = bytearray(base64.b64decode(envelope[field]))
@@ -2590,23 +2590,27 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         # Helper: 2/2 attempts even when the first succeeds.
         frame = hybrid_kem_seal(pk_a, {"a": 1}, _REQUEST_DOMAIN)
         calls = 0
-        real_open = pir_rpc.hybrid_kem_open
+        real_open = pir_rpc._hybrid_kem_open_prepared
         def counting_open(*args):
             nonlocal calls
             calls += 1
             return real_open(*args)
-        with mock.patch.object(pir_rpc, "hybrid_kem_open",
-                               counting_open):
+        prepared = tuple(
+            pir_rpc._prepare_hybrid_private_key(sk)
+            for sk in (sk_a, sk_a2))
+        with mock.patch.object(
+                pir_rpc, "_hybrid_kem_open_prepared",
+                counting_open):
             self.assertEqual(
                 pir_rpc._hybrid_kem_open_any(
-                    (sk_a, sk_a2), frame[4:], _REQUEST_DOMAIN),
+                    prepared, frame[4:], _REQUEST_DOMAIN),
                 {"a": 1})
             self.assertEqual(calls, 2)
             frame2 = hybrid_kem_seal(
                 pk_a2, {"a": 2}, _REQUEST_DOMAIN)
             self.assertEqual(
                 pir_rpc._hybrid_kem_open_any(
-                    (sk_a, sk_a2), frame2[4:], _REQUEST_DOMAIN),
+                    prepared, frame2[4:], _REQUEST_DOMAIN),
                 {"a": 2})
             self.assertEqual(calls, 4)
         # Configuration errors.
@@ -2877,7 +2881,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             replay_cache_capacity=64).start()
         try:
             calls = 0
-            real_open = pir_rpc.hybrid_kem_open
+            real_open = pir_rpc._hybrid_kem_open_prepared
 
             def counting_open(*args):
                 nonlocal calls
@@ -2886,8 +2890,9 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
 
             frame = hybrid_kem_seal(pk, {"x": 1},
                                     _REQUEST_DOMAIN)
-            with mock.patch.object(pir_rpc, "hybrid_kem_open",
-                                   counting_open):
+            with mock.patch.object(
+                    pir_rpc, "_hybrid_kem_open_prepared",
+                    counting_open):
                 for _ in range(20):
                     reader, writer = await asyncio.open_connection(
                         "127.0.0.1", server.port)
@@ -2957,7 +2962,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         def with_ct(raw_ct):
             env = dict(envelope)
             env["ct"] = base64.b64encode(raw_ct).decode()
-            return json.dumps(env).encode()
+            return pir_rpc._canonical_json(env)
 
         with mock.patch.object(pir_rpc, "_hybrid_derive",
                                counting_derive):
@@ -3050,3 +3055,185 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 server.aggregate_stats["requests_accepted"], 1)
         finally:
             await server.close()
+
+    async def test_hybrid_private_key_validation(self):
+        # Cycle 66: degenerate sks and partial-component
+        # rotation fail at construction/open, honest keys pass.
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        pk, sk = generate_hybrid_kem_keypair()
+        pk2, sk2 = generate_hybrid_kem_keypair()
+        bad_keys = (
+            bytes(96), b"\xff" * 96, b"\x01" * 96,
+            b"\xab" * 48,                       # short pattern
+            bytes(64) + sk[64:],                # degenerate seed
+            sk[:64] + bytes(32),                # degenerate X25519
+        )
+        for bad in bad_keys:
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="skv-0",
+                    hybrid_private_key=bad)
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="skv-0",
+                    hybrid_private_key=sk,
+                    hybrid_next_private_key=bad)
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        with self.assertRaises(ValueError):
+            hybrid_kem_open(bytes(96), frame[4:],
+                            _REQUEST_DOMAIN)
+        # Rotation sharing either component is rejected.
+        for next_sk in (sk[:64] + sk2[64:], sk2[:64] + sk[64:]):
+            with self.assertRaises(ValueError):
+                AuthenticatedPirRpcServer(
+                    records, server_id="skv-0",
+                    hybrid_private_key=sk,
+                    hybrid_next_private_key=next_sk)
+        # No sampled false positives; honest loopback intact.
+        for _ in range(20):
+            _, honest_sk = generate_hybrid_kem_keypair()
+            AuthenticatedPirRpcServer(
+                records, server_id="skv-0",
+                hybrid_private_key=honest_sk)
+        server_a = await AuthenticatedPirRpcServer(
+            records, server_id="skv-a",
+            hybrid_private_key=sk,
+            hybrid_next_private_key=sk2).start()
+        pk3, sk3 = generate_hybrid_kem_keypair()
+        server_b = await AuthenticatedPirRpcServer(
+            records, server_id="skv-b",
+            hybrid_private_key=sk3).start()
+        try:
+            result = await retrieve_two_server_pir_rpc(
+                (PirRpcEndpoint("skv-a", "127.0.0.1",
+                                server_a.port,
+                                hybrid_public_key=pk2),
+                 PirRpcEndpoint("skv-b", "127.0.0.1",
+                                server_b.port,
+                                hybrid_public_key=pk3)),
+                32, 7, record_bytes=4, timeout_seconds=5)
+            self.assertEqual(result.record, records[7])
+        finally:
+            await asyncio.gather(server_a.close(),
+                                 server_b.close())
+
+    async def test_hybrid_prepared_server_keys(self):
+        # Cycle 67: server expands its hybrid key once at
+        # construction (twice with rotation), never per
+        # request; prepared open is materially cheaper.
+        from unittest import mock
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        pk, sk = generate_hybrid_kem_keypair()
+        pk2, sk2 = generate_hybrid_kem_keypair()
+        pk_b, sk_b = generate_hybrid_kem_keypair()
+        prepares = 0
+        real_prepare = pir_rpc._prepare_hybrid_private_key
+
+        def counting_prepare(*args):
+            nonlocal prepares
+            prepares += 1
+            return real_prepare(*args)
+
+        with mock.patch.object(
+                pir_rpc, "_prepare_hybrid_private_key",
+                counting_prepare):
+            server_a = await AuthenticatedPirRpcServer(
+                records, server_id="prep-a",
+                hybrid_private_key=sk,
+                hybrid_next_private_key=sk2).start()
+            self.assertEqual(prepares, 2)
+            server_b = await AuthenticatedPirRpcServer(
+                records, server_id="prep-b",
+                hybrid_private_key=sk_b).start()
+            self.assertEqual(prepares, 3)
+            try:
+                result = await retrieve_two_server_pir_rpc(
+                    (PirRpcEndpoint("prep-a", "127.0.0.1",
+                                    server_a.port,
+                                    hybrid_public_key=pk2),
+                     PirRpcEndpoint("prep-b", "127.0.0.1",
+                                    server_b.port,
+                                    hybrid_public_key=pk_b)),
+                    32, 7, record_bytes=4, timeout_seconds=5)
+                self.assertEqual(result.record, records[7])
+                # Client reply opens prepare per call (one-shot
+                # secret, uncached); servers added none beyond
+                # the 2 client-side reply preparations.
+                self.assertLessEqual(prepares, 5)
+            finally:
+                await asyncio.gather(server_a.close(),
+                                     server_b.close())
+        # Prepared pk is exactly the pinned pk.
+        prepared = pir_rpc._prepare_hybrid_private_key(sk)
+        self.assertEqual(prepared[2], pk)
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+
+        def median_ms(fn, runs=50):
+            samples = []
+            for _ in range(runs):
+                start = time.perf_counter()
+                fn()
+                samples.append(
+                    (time.perf_counter() - start) * 1000)
+            samples.sort()
+            return samples[len(samples) // 2]
+
+        unprepared = median_ms(lambda: hybrid_kem_open(
+            sk, frame[4:], _REQUEST_DOMAIN))
+        prepared_ms = median_ms(
+            lambda: pir_rpc._hybrid_kem_open_prepared(
+                prepared, frame[4:], _REQUEST_DOMAIN))
+        self.assertLessEqual(prepared_ms, 0.65 * unprepared)
+
+    def test_hybrid_envelope_canonical_strict(self):
+        # Cycle 68: non-canonical encodings of an honest
+        # envelope reject before decapsulation.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        envelope = json.loads(frame[4:])
+        canonical = pir_rpc._canonical_json(envelope)
+        self.assertEqual(frame[4:], canonical)
+        variants = (
+            json.dumps(envelope, indent=2).encode(),
+            json.dumps(dict(reversed(list(envelope.items()))),
+                       separators=(",", ":")).encode(),
+            canonical.replace(b'"v":1', b'"v":true'),
+            canonical.replace(b'"v":1', b'"v":1.0'),
+            canonical.replace(b"MLKEM", rb"\u004dLKEM"),
+        )
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for raw in variants:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(sk, raw, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+            # Positive control: canonical tamper reaches
+            # decapsulation/derive and still rejects.
+            env = dict(envelope)
+            ct = bytearray(base64.b64decode(env["ct"]))
+            ct[0] ^= 1
+            env["ct"] = base64.b64encode(bytes(ct)).decode()
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(
+                    sk, pir_rpc._canonical_json(env),
+                    _REQUEST_DOMAIN)
+            self.assertEqual(calls, 1)
+            self.assertEqual(
+                hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+            padded = hybrid_kem_seal(
+                pk, {"a": 1}, _REQUEST_DOMAIN, pad_bytes=8192)
+            self.assertEqual(
+                hybrid_kem_open(sk, padded[4:], _REQUEST_DOMAIN),
+                {"a": 1})
