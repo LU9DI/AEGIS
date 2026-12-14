@@ -458,7 +458,11 @@ def normalize_alias(alias: object) -> str:
                  "emprestimo", "loan",  # cycle 390
                  "cartao", "card",  # cycle 395
                  "senha", "password",  # cycle 400
-                 "credito", "credit")  # cycle 405
+                 "credito", "credit",  # cycle 405
+                 "saldo", "balance",  # cycle 410
+                 "pedido", "order",  # cycle 415
+                 "ingresso", "ticket",  # cycle 420
+                 "rastreio", "tracking")  # cycle 425
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -773,7 +777,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:cirurgia|surgery)\s*[:=]\s*\S+"  # 391
     r"|\b(?:gravidez|pregnancy)\s*[:=]\s*\S+"  # 396
     r"|\b(?:vacina|vaccine)\s*[:=]\s*\S+"  # 401
-    r"|\b(?:terapia|therapy)\s*[:=]\s*\S+)")  # 406
+    r"|\b(?:terapia|therapy)\s*[:=]\s*\S+"  # 406
+    r"|\b(?:tratamento|treatment)\s*[:=]\s*\S+"  # 411
+    r"|\b(?:exame|exam)\s*[:=]\s*\S+"  # 416
+    r"|\b(?:interna[c\u00e7][a\u00e3]o|hospitalization)"
+    r"\s*[:=]\s*\S+"  # 421
+    r"|\b(?:prescri[c\u00e7][a\u00e3]o|prescription)"
+    r"\s*[:=]\s*\S+)")  # 426
 
 
 @dataclass(frozen=True, slots=True)
@@ -883,6 +893,31 @@ class TabWorkspace:
                 or any(len(label) == 6 and (
                     label[1:] == "aegis" or label[:-1] == "aegis")
                     for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 408/413/418: one deleted/inserted/
+        # substituted letter in a reserved label (auri,
+        # aurqix, auriz); cycle 423: same in leetspeak
+        # (aur1, embedd3). Exact reserved labels unchanged.
+        def _edit1_reserved(t: str) -> bool:
+            for r in ("aurix", "embedded", "aegis"):
+                if t == r:
+                    continue
+                if len(t) == len(r) - 1 and any(
+                        t == r[:i] + r[i + 1:]
+                        for i in range(len(r))):
+                    return True
+                if len(t) == len(r) + 1 and any(
+                        t[:i] + t[i + 1:] == r
+                        for i in range(len(t))):
+                    return True
+                if len(t) == len(r) and sum(
+                        a != b for a, b in zip(t, r)) == 1:
+                    return True
+            return False
+        if any(_edit1_reserved(label) or _edit1_reserved(
+                label.translate(
+                    str.maketrans("0134578", "oieastb")))
+               for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycle 388: adjacent-transposed reserved label
         # (aruix, aeigs, emebdded) impersonates it too.
@@ -1431,6 +1466,12 @@ class EmbeddedAurix:
     def __init__(self, surface: SingleSurface,
                  engine: ContentEngine | None = None) -> None:
         self._surface = surface
+        # Cycle 419: refuse a non-engine before opening the
+        # reserved space (no leaked space on refusal).
+        if engine is not None and not (
+                callable(getattr(engine, "search", None))
+                and callable(getattr(engine, "fetch", None))):
+            raise ValueError("engine must provide search/fetch")
         self._engine = engine if engine is not None \
             else _default_aurix_stub()
         self.space_id = surface._open_reserved_space(AURIX_ORIGIN)
@@ -1524,7 +1565,14 @@ class SyncSource(Protocol):
 
 class LocalSyncStub:
     def __init__(self, items, version: int = 1) -> None:
-        self._items = tuple(items)
+        # Cycle 414: fail closed like cycle 384.
+        if not isinstance(version, int) or isinstance(
+                version, bool) or version < 0:
+            raise ValueError("version must be a non-negative int")
+        try:
+            self._items = tuple(items)
+        except TypeError:
+            raise ValueError("items must be iterable") from None
         self._version = version
 
     def updates(self, since: int):
@@ -1548,9 +1596,13 @@ class ZlibCacheCodec:
     """Stdlib stub codec proving the interface."""
 
     def encode(self, data: bytes) -> bytes:
+        if not isinstance(data, bytes):  # cycle 409
+            raise ValueError("codec input must be bytes")
         return zlib.compress(data)
 
     def decode(self, data: bytes) -> bytes:
+        if not isinstance(data, bytes):  # cycle 409
+            raise ValueError("codec input must be bytes")
         # Cycle 149: bounded decompression -- a bomb is refused
         # without materializing the full payload.
         out = zlib.decompressobj().decompress(
@@ -1582,6 +1634,11 @@ class OfflineFirstEngine:
         self._index: dict[str, set[str]] = {}
         self._queue: list[tuple[str, str]] = []
         self._drafts: dict[str, str] = {}
+        # Cycle 424: refuse a non-codec at construction.
+        if codec is not None and not (
+                callable(getattr(codec, "encode", None))
+                and callable(getattr(codec, "decode", None))):
+            raise ValueError("codec must provide encode/decode")
         self._codec = codec if codec is not None else ZlibCacheCodec()
         self.version = 0
         self.pending_sync = False
@@ -2128,6 +2185,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 41 == 0 for c in coeffs):  # cycle 397
         return True
+    if all(c % 43 == 0 for c in coeffs):  # cycle 412
+        return True
+    if all(coeffs[i] == coeffs[i % 11]  # cycle 422
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 10]  # cycle 407 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2200,6 +2262,10 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 402
             rho0[i] == rho0[i % 9] for i in range(32)):
+        return True
+    if len(set(rho0)) > 1 and any(  # cycles 417/427
+            all(rho0[i] == rho0[i % p] for i in range(32))
+            for p in (10, 11)):
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

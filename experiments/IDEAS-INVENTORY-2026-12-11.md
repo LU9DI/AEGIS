@@ -5627,3 +5627,72 @@ test_simulator 313/314, 1 erro ambiente pre-existente
 (cryptography ausente). 43/29. AGPL provavel nao
 aplicada. Sem claim privacidade/ZK/PQ. So local, sem
 push/merge/deploy.
+
+## Ciclos 408-427: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+408 superficie: rotulo reservado com 1 letra deletada
+(auri, urix, aegs, embedde) recusado open+grant; outra.aegis abre.
+409 offline: codec encode/decode nao-bytes recusado
+ValueError; roundtrip legitimo ok.
+410 namespace: curto + saldo/balance (metasaldo,
+balancemeta) recusado; lojasaldo ok.
+411 overlay: tratamento/treatment rotulado recusado
+paste+confirmacao; texto legitimo passa.
+412 PQ (sem claim PQ): coeficientes t multiplos de 43
+recusados puro/hibrido; legitimo valida.
+413 superficie: reservado com 1 letra inserida (aurqix,
+aegqis, embedqded) recusado open+grant; outra.aegis abre.
+414 offline: LocalSyncStub items nao iteravel ou version
+bool/nao-int recusado ValueError; legitimo updates ok.
+415 namespace: curto + pedido/order (metapedido,
+ordermeta) recusado; lojapedido ok.
+416 overlay: exame/exam rotulado recusado
+paste+confirmacao; texto legitimo passa.
+417 PQ (sem claim PQ): rho periodo 10 exato nao-constante
+recusado puro/hibrido; legitimo valida.
+418 superficie: reservado com 1 letra substituida
+(auriz, aegiz, embeddeb) recusado open+grant; outra.aegis abre.
+419 offline: EmbeddedAurix engine sem search/fetch
+callable recusado ValueError sem abrir espaco; stub legitimo ok.
+420 namespace: curto + ingresso/ticket (metaingresso,
+ticketmeta) recusado; lojaingresso ok.
+421 overlay: internacao/hospitalization rotulado recusado
+paste+confirmacao; texto legitimo passa.
+422 PQ (sem claim PQ): coeficientes t periodo 11 exato
+recusados puro/hibrido; legitimo valida.
+423 superficie: reservado deletado em leetspeak (aur1,
+aeg1, embedd3) recusado open+grant; outra.aegis abre.
+424 offline: OfflineFirstEngine codec sem encode/decode
+callable recusado ValueError; codec legitimo ok.
+425 namespace: curto + rastreio/tracking (metarastreio,
+trackingmeta) recusado; lojarastreio ok.
+426 overlay: prescricao/prescription rotulado recusado
+paste+confirmacao; texto legitimo passa.
+427 PQ (sem claim PQ): rho periodo 11 exato nao-constante
+recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 408-427 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 408 auri/urix/aegs/embedde
+recusados open+grant. 409 codec nao-bytes ValueError,
+roundtrip ok. 410 metasaldo/balancemeta recusados;
+lojasaldo ok. 411 tratamento/treatment recusados.
+412 t multiplo de 43 recusado puro/hibrido. 413
+aurqix/aegqis/embedqded recusados open+grant. 414
+LocalSyncStub items/version invalidos ValueError.
+415 metapedido/ordermeta recusados; lojapedido ok.
+416 exame/exam recusados. 417 rho periodo 10 recusado
+puro/hibrido. 418 auriz/aegiz/embeddeb recusados
+open+grant. 419 engine sem search/fetch recusado sem
+abrir espaco. 420 metaingresso/ticketmeta recusados;
+lojaingresso ok. 421 internacao/hospitalization
+recusados. 422 t periodo 11 recusado puro/hibrido.
+423 aur1/aeg1/embedd3 recusados open+grant. 424 codec
+sem encode/decode recusado na construcao. 425
+metarastreio/trackingmeta recusados; lojarastreio ok.
+426 prescricao/prescription recusados. 427 rho
+periodo 11 recusado puro/hibrido.
+Testes: 408-427 20/20; test_simulator 333/334, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

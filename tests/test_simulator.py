@@ -4229,3 +4229,141 @@ class Cycles120To124Tests(unittest.TestCase):
                 validate_key_record(KeyRecord(
                     kem + "+x25519", key + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def _surface_bad(self, bads) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in bads:
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def _pq_bad_key(self, make) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = make(size)
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_408_surface_origin_deleted_letter_reserved(self):
+        self._surface_bad(("auri", "urix", "aegs", "embedde"))
+
+    def test_409_offline_codec_non_bytes(self) -> None:
+        from anonlab.model import ZlibCacheCodec
+        c = ZlibCacheCodec()
+        for bad in ("texto", None, 7):
+            with self.assertRaises(ValueError):
+                c.encode(bad)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                c.decode(bad)  # type: ignore[arg-type]
+        self.assertEqual(c.decode(c.encode(b"guia")), b"guia")
+
+    def test_410_namespace_short_saldo_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metasaldo", "balancemeta"))
+        self.assertEqual(normalize_alias("lojasaldo"), "lojasaldo")
+
+    def test_411_overlay_treatment_labelled(self) -> None:
+        self._overlay_bad(
+            ("tratamento: exemplo", "treatment: exemplo"),
+            "o tratamento do personagem esta no livro")
+
+    def test_412_pq_ml_kem_coeffs_multiple43(self) -> None:
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [43 * ((37 * i) % 70 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_413_surface_origin_inserted_letter_reserved(self):
+        self._surface_bad(("aurqix", "aegqis", "embedqded"))
+
+    def test_414_offline_sync_stub_fail_closed(self) -> None:
+        from anonlab.model import LocalSyncStub
+        with self.assertRaises(ValueError):
+            LocalSyncStub(None)
+        for bad in (True, "1", -1):
+            with self.assertRaises(ValueError):
+                LocalSyncStub([], version=bad)  # type: ignore[arg-type]
+        self.assertEqual(LocalSyncStub([], version=1).updates(0),
+                         (1, ()))
+
+    def test_415_namespace_short_pedido_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metapedido", "ordermeta"))
+        self.assertEqual(normalize_alias("lojapedido"),
+                         "lojapedido")
+
+    def test_416_overlay_exam_labelled(self) -> None:
+        self._overlay_bad(
+            ("exame: exemplo", "exam: exemplo"),
+            "o exame do personagem esta no livro")
+
+    def test_417_pq_ml_kem_rho_period10(self) -> None:
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214]
+        rho = bytes(pat[i % 10] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_418_surface_origin_substituted_letter_reserved(self):
+        self._surface_bad(("auriz", "aegiz", "embeddeb"))
+
+    def test_419_offline_embedded_engine_fail_closed(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        s = SingleSurface()
+        with self.assertRaises(ValueError):
+            EmbeddedAurix(s, engine=object())  # type: ignore[arg-type]
+        self.assertEqual(s.spaces(), ())
+        self.assertTrue(EmbeddedAurix(s).search("guia"))
+
+    def test_420_namespace_short_ingresso_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaingresso", "ticketmeta"))
+        self.assertEqual(normalize_alias("lojaingresso"),
+                         "lojaingresso")
+
+    def test_421_overlay_hospitalization_labelled(self) -> None:
+        self._overlay_bad(
+            ("internação: exemplo", "hospitalization: exemplo"),
+            "a internação do personagem esta no livro")
+
+    def test_422_pq_ml_kem_coeffs_period11(self) -> None:
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 11]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_423_surface_origin_leet_deleted_reserved(self):
+        self._surface_bad(("aur1", "aeg1", "embedd3"))
+
+    def test_424_offline_engine_codec_fail_closed(self) -> None:
+        from anonlab.model import (OfflineFirstEngine,
+                                   ZlibCacheCodec)
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine(codec=object())  # type: ignore[arg-type]
+        e = OfflineFirstEngine(codec=ZlibCacheCodec())
+        self.assertEqual(e.refs(), ())
+
+    def test_425_namespace_short_rastreio_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metarastreio", "trackingmeta"))
+        self.assertEqual(normalize_alias("lojarastreio"),
+                         "lojarastreio")
+
+    def test_426_overlay_prescription_labelled(self) -> None:
+        self._overlay_bad(
+            ("prescrição: exemplo", "prescription: exemplo"),
+            "a prescrição do personagem esta no livro")
+
+    def test_427_pq_ml_kem_rho_period11(self) -> None:
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214, 96]
+        rho = bytes(pat[i % 11] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
