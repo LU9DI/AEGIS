@@ -5995,3 +5995,75 @@ Testes: 488-507 20/20; test_simulator 413/414, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 508-527: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+508 superficie: label com "--" (loja--x, x--y.aegis)
+recusado open+grant; outra.aegis abre.
+509 offline: busca do stub multi-token AND insensivel
+a acento (conteudo texto casa titulo+corpo, ordem
+livre); token ausente vazio.
+510 namespace: curto + bloco/block (metabloco,
+blockmeta) recusado; lojabloco ok.
+511 overlay: respiracao/respiration rotulado recusado
+paste+confirmacao; texto legitimo passa.
+512 PQ (sem claim PQ): coeficientes t multiplos de 67
+recusados puro/hibrido; legitimo valida.
+513 superficie: label so numerico (123.aegis,
+loja.123, 0.aegis) recusado open+grant;
+loja123.aegis/outra.aegis abrem.
+514 offline: queue_action kind com / . : recusado sem
+enfileirar; kind com espaco/hifen/underscore ok.
+515 namespace: curto + andar/floor (metaandar,
+floormeta) recusado; lojaandar ok.
+516 overlay: hidratacao/hydration rotulado recusado
+paste+confirmacao; texto legitimo passa.
+517 PQ (sem claim PQ): rho periodo 20 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+518 superficie: execute confirmacao com now negativo/
+nao-int recusado sem consumir; retry valido executa 1x.
+519 offline: peer refs nao-tupla/lista (str/gerador)
+aplica 0 atomico, cache intacto; peer legitimo aplica.
+520 namespace: curto + nivel/level (metanivel,
+levelmeta) recusado; lojanivel ok.
+521 overlay: mobilidade/mobility rotulado recusado
+paste+confirmacao; texto legitimo passa.
+522 PQ (sem claim PQ): coeficientes t periodo 16 exato
+recusados puro/hibrido; legitimo valida.
+523 superficie: revoke nao-TabGrant ValueError, grants
+intactos; revoke real funciona e repetir e idempotente.
+524 offline: busca do stub token >64 ou >32 tokens
+distintos recusada; busca legitima retorna.
+525 namespace: curto + zona/zone (metazona, zonemeta)
+recusado; lojazona ok.
+526 overlay: fadiga/fatigue rotulado recusado
+paste+confirmacao; texto legitimo passa.
+527 PQ (sem claim PQ): rho periodo 21 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 508-527 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 508 label "--" recusado
+open+grant. 509 stub multi-token AND acento-insensivel.
+510 metabloco/blockmeta recusados; lojabloco ok.
+511 respiracao/respiration recusados paste+confirmacao.
+512 t multiplo de 67 recusado puro/hibrido. 513 label
+numerico recusado open+grant; loja123.aegis abre.
+514 kind com / . : recusado sem enfileirar (segredo no
+kind segue PermissionError do ciclo 204). 515
+metaandar/floormeta recusados; lojaandar ok. 516
+hidratacao/hydration recusados. 517 rho periodo 20
+recusado puro/hibrido. 518 now invalido nao consome
+confirmacao, retry valido executa 1x. 519 peer refs
+str/gerador/dict aplica 0 atomico. 520 metanivel/
+levelmeta recusados; lojanivel ok. 521 mobilidade/
+mobility recusados. 522 t periodo 16 exato recusado
+puro/hibrido. 523 revoke nao-TabGrant ValueError,
+real idempotente. 524 stub token>64/>32 distintos
+recusado. 525 metazona/zonemeta recusados; lojazona
+ok. 526 fadiga/fatigue recusados. 527 rho periodo 21
+recusado puro/hibrido.
+Testes: 508-527 20/20; test_simulator 433/434, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

@@ -478,7 +478,11 @@ def normalize_alias(alias: object) -> str:
                  "estado", "state",  # cycle 490
                  "pais", "country",  # cycle 495
                  "cep", "zipcode",  # cycle 500
-                 "rua", "street")  # cycle 505
+                 "rua", "street",  # cycle 505
+                 "bloco", "block",  # cycle 510
+                 "andar", "floor",  # cycle 515
+                 "nivel", "level",  # cycle 520
+                 "zona", "zone")  # cycle 525
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -818,7 +822,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:temperatura|temperature)\s*[:=]\s*\S+"  # 496
     r"|\b(?:dor|pain)\s*[:=]\s*\S+"  # 501
     r"|\b(?:satura[c\u00e7][a\u00e3]o|saturation)"
-    r"\s*[:=]\s*\S+)")  # 506
+    r"\s*[:=]\s*\S+"  # 506
+    r"|\b(?:respira[c\u00e7][a\u00e3]o|respiration)"
+    r"\s*[:=]\s*\S+"  # 511
+    r"|\b(?:hidrata[c\u00e7][a\u00e3]o|hydration)"
+    r"\s*[:=]\s*\S+"  # 516
+    r"|\b(?:mobilidade|mobility)\s*[:=]\s*\S+"  # 521
+    r"|\b(?:fadiga|fatigue)\s*[:=]\s*\S+)")  # 526
 
 
 @dataclass(frozen=True, slots=True)
@@ -863,6 +873,12 @@ class TabWorkspace:
         # Cycle 208: numeric/IP-literal origin is not a
         # named principal (127.0.0.1, 12345).
         if all(label.isdigit() for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 508: "--" in a label is punycode dressing
+        # beyond xn--; cycle 513: an all-numeric label is
+        # IP-literal dressing (123.aegis, loja.123).
+        if any("--" in label or label.isdigit()
+               for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycle 223: punycode label can render as a lookalike
         # of a named principal; refuse it as an origin.
@@ -1177,6 +1193,10 @@ class TabWorkspace:
         return grant
 
     def revoke(self, grant: TabGrant) -> None:
+        # Cycle 523: a non-grant must not silently "revoke"
+        # nothing; revoking a real grant stays idempotent.
+        if not isinstance(grant, TabGrant):
+            raise ValueError("revoke requires a TabGrant")
         self._grants = [g for g in self._grants if g != grant]
 
     def _require_grant(self, source: str, target: str, scope: str,
@@ -1296,6 +1316,11 @@ class TabWorkspace:
     def execute_overlay_confirmation(self, tab_id: int,
                                      confirmation, text: str, *,
                                      now: int) -> str:
+        # Cycle 518: malformed now refuses without consuming
+        # the single-use confirmation.
+        if not isinstance(now, int) or isinstance(now, bool) \
+                or now < 0:
+            raise PermissionError("confirmation time invalid")
         conf = self._confirmations.pop(
             getattr(confirmation, "token", None), None)
         if conf is None or conf is not confirmation:
@@ -1565,10 +1590,15 @@ class LocalAurixStub:
                 ch for ch in _unicodedata.normalize(
                     "NFKD", text)
                 if not _unicodedata.combining(ch)).lower()
-        q = _fold(query)
+        # Cycle 509: multi-token AND over title+body, like
+        # offline search; cycle 524: bounded tokens too.
+        tokens = re.findall(r"[a-z0-9]+", _fold(query))
+        if not tokens or any(len(x) > 64 for x in tokens) \
+                or len(set(tokens)) > 32:
+            raise ValueError("query must contain bounded tokens")
         return tuple(i for i in self._items.values()
-                     if q in _fold(i.title)
-                     or q in _fold(i.body))
+                     if all(x in _fold(i.title + " " + i.body)
+                            for x in tokens))
 
     def fetch(self, ref: str) -> ContentItem:
         _check_local_ref(ref)
@@ -1940,7 +1970,12 @@ class OfflineFirstEngine:
                 and callable(getattr(peer, "fetch", None))):
             raise ValueError("peer must provide refs/fetch")
         try:
-            missing = [ref for ref in peer.refs()
+            peer_refs = peer.refs()
+            # Cycle 519: refs must be a materialized sequence,
+            # not a string/generator/dict dressing.
+            if not isinstance(peer_refs, (tuple, list)):
+                return 0
+            missing = [ref for ref in peer_refs
                        if ref not in self._cache]
             if len(missing) > self._max_items or \
                     len(set(missing)) != len(missing):
@@ -2008,6 +2043,7 @@ class OfflineFirstEngine:
         return self._drafts.get(ref)
 
     def queue_action(self, kind: str, text: str) -> int:
+        # Cycle 514: kind is a name, not path/URL dressing.
         if not isinstance(kind, str) or not kind.strip() \
                 or kind != kind.strip() or "  " in kind \
                 or len(kind) > 64 or any(
@@ -2018,6 +2054,8 @@ class OfflineFirstEngine:
         # Cycle 204: a labelled secret in the kind would
         # be stored and flushed like payload; refuse it.
         TabWorkspace._check_payload(kind)
+        if any(not (c.isalnum() or c in " _-") for c in kind):
+            raise ValueError("action kind must be bounded text")
         if len(self._queue) >= MAX_OFFLINE_QUEUE:
             raise ValueError("offline queue is full")
         self._queue.append(
@@ -2379,6 +2417,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 61 == 0 for c in coeffs):  # cycle 492
         return True
+    if all(c % 67 == 0 for c in coeffs):  # cycle 512
+        return True
+    if all(coeffs[i] == coeffs[i % 16]  # cycle 522 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 4, 8)):
+        return True
     if all(coeffs[i] == coeffs[i % 15]  # cycle 502 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2478,7 +2524,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19)):  # +477/487/497/507
+            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)):  # +517/527
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
