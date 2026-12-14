@@ -6774,3 +6774,71 @@ lojaantimatter ok. 726 contusao/contusion recusados.
 Testes: 708-727 20/20; test_simulator 634/634.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 728-747: limiares pre-fixados (2026-12-14, antes de implementar)
+728 superficie: pin_tab repetido idempotente, mesmo
+id e tabs sem duplicar.
+729 offline: search ordena hits por ref, independente
+da ordem de insercao; fetch intacto.
+730 namespace: curto + singularidade/singularity
+(metasingularidade, singularitymeta) recusado;
+lojasingularity ok.
+731 overlay: queimadura/burn rotulado recusado
+paste+confirmacao; texto legitimo passa.
+732 PQ (sem claim PQ): coeficientes t multiplos de 113
+recusados puro/hibrido; legitimo valida.
+733 superficie: unpin sem pin ValueError; pins e
+spaces existentes intactos.
+734 offline: draft ausente None, delete ausente
+False; salvar depois le o texto.
+735 namespace: curto + radiacao/radiation
+(metaradiacao, radiationmeta) recusado; lojaradiation ok.
+736 overlay: bolha/blister rotulado recusado
+paste+confirmacao; texto legitimo passa.
+737 PQ (sem claim PQ): rho todos multiplos de 37
+nao-constante recusado puro/hibrido; legitimo valida.
+738 superficie: partitions de spaces distintos
+diferem e sao estaveis apos focus/pin.
+739 offline: import de snapshot adulterado recusado
+(checksum); engine original intacto e fetchavel.
+740 namespace: curto + vacuo/vacuum (metavacuo,
+vacuummeta) recusado; lojavacuum ok.
+741 overlay: laceracao/laceration rotulado recusado
+paste+confirmacao; texto legitimo passa.
+742 PQ (sem claim PQ): coeficientes t periodo 27
+exato recusados puro/hibrido; legitimo valida.
+743 superficie: reabrir origin apos fechar gera id
+novo; paste sem grant novo recusado, com grant passa.
+744 offline: fetch de ref ausente ValueError e cache
+intacto; put depois fetch traz o item.
+745 namespace: curto + entropia/entropy
+(metaentropia, entropymeta) recusado; lojaentropy ok.
+746 overlay: picada/sting rotulado recusado
+paste+confirmacao; texto legitimo passa.
+747 PQ (sem claim PQ): rho todos multiplos de 41
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 728-747 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 728 pin idempotente. 729
+search ordenado por ref. 730 metasingularidade/
+singularitymeta recusados; lojasingularity ok. 731
+queimadura/burn recusados paste+confirmacao. 732 t
+multiplo de 113 recusado puro/hibrido. 733 unpin sem
+pin ValueError, pins intactos. 734 draft ausente
+None/False, salvar le. 735 metaradiacao/radiationmeta
+recusados; lojaradiation ok. 736 bolha/blister
+recusados. 737 rho multiplo de 37 recusado
+puro/hibrido. 738 partitions distintas e estaveis.
+739 import adulterado recusado, original intacto.
+740 metavacuo/vacuummeta recusados; lojavacuum ok.
+741 laceracao/laceration recusados. 742 t periodo 27
+exato recusado puro/hibrido. 743 reabrir exige grant
+novo. 744 fetch ausente ValueError, cache intacto.
+745 metaentropia/entropymeta recusados; lojaentropy
+ok. 746 picada/sting recusados. 747 rho multiplo de
+41 recusado puro/hibrido.
+Testes: 728-747 20/20; test_simulator 654/654.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
