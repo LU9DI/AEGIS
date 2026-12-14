@@ -4770,17 +4770,21 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 hybrid_kem_open(sk, hybrid, _REQUEST_DOMAIN),
                 {"q": "A" * 262144})
             self.assertEqual(calls, 0)
-            # Fallback: unicode/escape honest payload and a
-            # many-token payload still verify via re-dump.
-            for honest in ({"a": "é\\x"},
-                           {"a": list(range(5000))}):
+            # Unicode/escape honest payload verifies by the
+            # walk since cycle 96 (no re-dump); a many-token
+            # payload still falls back to the re-dump.
+            for honest, redumps in (({"a": "é\\x"}, 0),
+                                    ({"a": list(range(5000))}, 1)):
                 raw = pir_rpc._pack_transport_envelope(
                     honest, None, _REQUEST_DOMAIN)[4:]
                 calls = 0
                 self.assertEqual(
                     pir_rpc._verify_transport_envelope(
                         raw, None, _REQUEST_DOMAIN), honest)
-                self.assertGreaterEqual(calls, 1)
+                if redumps:
+                    self.assertGreaterEqual(calls, 1)
+                else:
+                    self.assertEqual(calls, 0)
         # Non-canonical variants reject in all three paths
         # with the pre-cycle messages. HMAC variants carry a
         # valid MAC over the substring; hybrid variants are
@@ -4895,3 +4899,131 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             hybrid_kem_open(
                 bytes(pir_rpc.HYBRID_PRIVATE_KEY_BYTES),
                 frame[4:], _REQUEST_DOMAIN)
+
+    def test_canonical_walk_with_escapes_without_redump(self):
+        # Cycle 96: one escape/unicode in a large payload no
+        # longer falls back to the frame-sized canonical
+        # re-dump; only >8192 tokens still do.
+        from unittest import mock
+        calls = 0
+        real_canonical = pir_rpc._canonical_json
+
+        def counting_canonical(value):
+            nonlocal calls
+            calls += 1
+            return real_canonical(value)
+
+        def check(raw):
+            nonlocal calls
+            calls = 0
+            parsed = pir_rpc._parse_envelope_json(raw)
+            with mock.patch.object(
+                    pir_rpc, "_canonical_json",
+                    counting_canonical):
+                result = pir_rpc._is_canonical_json(raw, parsed)
+            return result, calls
+
+        for payload in ({"a": "A" * 262143 + "\n"},
+                        {"a": "A" * 262143 + "é"}):
+            raw = pir_rpc._canonical_json(payload)
+            self.assertEqual(check(raw), (True, 0))
+        # Canonical escape forms dumps emits.
+        for raw in (rb'{"a":"\n\"\\\b\f\r\t"}',
+                    rb'{"a":"\u001f\u007f\u00e9"}',
+                    rb'{"a":"\ud83d\ude00"}',
+                    rb'{"a":"\ud800"}',
+                    rb'{"z":2,"\u00e9":1}'):
+            self.assertEqual(check(raw), (True, 0), raw)
+        # Valid JSON, non-canonical encoding: rejected by the
+        # walk, still without a re-dump. Raw unicode/DEL can
+        # never be canonical (ensure_ascii output is ASCII).
+        for raw in (rb'{"a":"\/"}', rb'{"a":"\u0061"}',
+                    rb'{"a":"\u0022"}', rb'{"a":"\u0008"}',
+                    rb'{"a":"\u00E9"}', rb'{"\u00e9":1,"z":2}',
+                    '{"a":"é"}'.encode(),
+                    b'{"a":"\x7f"}'):
+            self.assertEqual(check(raw), (False, 0), raw)
+        # Many tokens keep the re-dump fallback (cycle 94).
+        raw = pir_rpc._canonical_json({"a": [0] * 10000})
+        result, redumps = check(raw)
+        self.assertTrue(result)
+        self.assertGreaterEqual(redumps, 1)
+        # Hybrid seal/open with unicode: opener pays no redump.
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(
+            pk, {"a": "é" * 1000}, _REQUEST_DOMAIN)
+        calls = 0
+        with mock.patch.object(
+                pir_rpc, "_canonical_json", counting_canonical):
+            opened = hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN)
+        self.assertEqual(opened, {"a": "é" * 1000})
+        self.assertEqual(calls, 0)
+
+    async def test_xor_reconstruction_by_ints(self):
+        # Cycle 97: record reconstruction XORs big ints, not
+        # a per-byte generator (~100x at 256KiB).
+        import os
+        from anonlab.pir_two_server import _xor_bytes
+        for size in (1, 31, 4096, 262144):
+            left, right = os.urandom(size), os.urandom(size)
+            self.assertEqual(
+                _xor_bytes(left, right),
+                bytes(a ^ b for a, b in zip(left, right)))
+        self.assertEqual(
+            _xor_bytes(b"\x00\x00\x01", b"\x00\x00\x01"),
+            b"\x00\x00\x00")
+        with self.assertRaises(ValueError):
+            _xor_bytes(b"ab", b"a")
+        # End to end with a large record, both transports'
+        # reconstruction path (RPC here; two-server shares
+        # the helper).
+        records = tuple(
+            bytes([i]) * 65536 for i in range(8))
+        key_a, key_b = secrets.token_bytes(32), \
+            secrets.token_bytes(32)
+        server_a = await AuthenticatedPirRpcServer(
+            records, server_id="xor-a",
+            shared_key=key_a).start()
+        server_b = await AuthenticatedPirRpcServer(
+            records, server_id="xor-b",
+            shared_key=key_b).start()
+        try:
+            result = await retrieve_two_server_pir_rpc(
+                (PirRpcEndpoint("xor-a", "127.0.0.1",
+                                server_a.port, key_a),
+                 PirRpcEndpoint("xor-b", "127.0.0.1",
+                                server_b.port, key_b)),
+                8, 5, record_bytes=65536, timeout_seconds=5)
+            self.assertEqual(result.record, records[5])
+        finally:
+            await server_a.close()
+            await server_b.close()
+        query_a, query_b = make_query_pair(32, 7)
+        self.assertEqual(
+            recover_colluded_index(query_a, query_b, 32), 7)
+
+    def test_snapshot_sha256_incremental_without_join(self):
+        # Cycle 98: same digest, no database-sized copies.
+        import hashlib
+        import tracemalloc
+        records = tuple(bytes([i % 256]) * 4096 for i in range(4096))
+        expected = hashlib.sha256(
+            b"AEGIS-PIR-SNAPSHOT-v1\x00"
+            + (4096).to_bytes(8, "big")
+            + (4096).to_bytes(8, "big")
+            + b"".join(records)).hexdigest()
+        tracemalloc.start()
+        try:
+            digest = pir_rpc._snapshot_sha256(records, 4096, 4096)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(digest, expected)
+        self.assertLessEqual(peak, 1024 * 1024)
+        small = tuple(bytes([i]) * 4 for i in range(32))
+        server = AuthenticatedPirRpcServer(
+            small, server_id="snap-0",
+            shared_key=secrets.token_bytes(32))
+        self.assertEqual(
+            server.snapshot_sha256,
+            pir_rpc._snapshot_sha256(small, 32, 4))

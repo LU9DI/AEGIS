@@ -37,6 +37,22 @@ for _i in range(255, 512):
     _GF_EXP[_i] = _GF_EXP[_i - 255]
 
 
+def _xor_bytes(left: bytes, right: bytes) -> bytes:
+    """Bytewise XOR via big-int XOR (cycle 97).
+
+    The generator form costs a Python iteration per byte --
+    ~100ms at 256KiB under load against ~1ms here -- and
+    record reconstruction pays it on every query. Lengths
+    must match exactly; leading zero bytes are preserved
+    by the explicit output length.
+    """
+    if len(left) != len(right):
+        raise ValueError("XOR operands must have equal length")
+    return (int.from_bytes(left, "little")
+            ^ int.from_bytes(right, "little")).to_bytes(
+                len(left), "little")
+
+
 def gf256_mul(a: int, b: int) -> int:
     if a == 0 or b == 0:
         return 0
@@ -307,7 +323,7 @@ def retrieve_two_server_pir(
                     allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
     response_a = server_a.answer(query_a)
     response_b = server_b.answer(query_b)
-    record = bytes(a ^ b for a, b in zip(response_a, response_b, strict=True))
+    record = _xor_bytes(response_a, response_b)
     return PirTransfer(
         record=record,
         query_bytes_per_server=len(query_a),

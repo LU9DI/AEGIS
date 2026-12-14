@@ -35,7 +35,7 @@ from typing import Sequence
 
 from .pir_two_server import (MAX_DATABASE_BYTES, MAX_RECORDS,
     MAX_RECORD_BYTES, MAX_THRESHOLD_WORK_BYTES, _GF_EXP, _GF_LOG,
-    gf256_div, gf256_mul, gf256_table,
+    _xor_bytes, gf256_div, gf256_mul, gf256_table,
     make_query_pair)
 
 PROTOCOL = "AEGIS-PIR-RPC-v1"
@@ -147,6 +147,36 @@ def _parse_envelope_json(raw: bytes) -> object:
         raise PirRpcProtocolError("message is not valid JSON") from exc
 
 
+def _canonical_escape_len(raw: bytes, pos: int) -> int:
+    """Length of the canonical escape at ``raw[pos] == "\\"``.
+
+    Cycle 96: an escape is canonical only in the exact form
+    json.dumps(ensure_ascii=True) emits: \\" \\\\ and the
+    \\b\\f\\n\\r\\t shortcuts, or \\uXXXX with lowercase hex
+    for a code point that cannot appear raw (control without
+    a shortcut, DEL, or >= 0x80, surrogates included -- a
+    lone surrogate round-trips through dumps unchanged).
+    \\u0061, \\u0022, \\u0008, \\u0041-style uppercase hex
+    and \\/ are valid JSON but not canonical: length 0.
+    """
+    if pos + 1 >= len(raw):
+        return 0
+    esc = raw[pos + 1]
+    if esc in b'"\\bfnrt':
+        return 2
+    if esc != 117:  # u
+        return 0
+    digits = raw[pos + 2:pos + 6]
+    if len(digits) != 4 or any(
+            byte not in b"0123456789abcdef" for byte in digits):
+        return 0
+    code = int(digits, 16)
+    if code < 0x20 and code not in (8, 9, 10, 12, 13) \
+            or code >= 0x7F:
+        return 6
+    return 0
+
+
 def _is_canonical_json(raw: bytes, payload: object) -> bool:
     """True iff ``raw`` is the canonical encoding of ``payload``.
 
@@ -157,89 +187,116 @@ def _is_canonical_json(raw: bytes, payload: object) -> bool:
     _parse_envelope_json, so it is valid JSON with no
     duplicate keys or non-JSON constants; only the encoding
     freedom remains (key order, whitespace, escapes, number
-    form). For printable-ASCII raw without backslash/DEL --
-    every honest RPC payload (base64/hex/ids) -- a token
-    walk decides it: strings are skipped with a C-speed
-    quote search (no escapes, so quotes are exact), keys
-    must strictly ascend per object, whitespace outside a
-    string rejects, floats must match repr() and -0
-    rejects. Anything else (escapes, unicode, DEL, or a
-    token count where the walk stops paying) falls back
-    to the canonical re-dump, preserving exact semantics.
+    form). A token walk decides it: strings are skipped
+    with C-speed quote/backslash searches, keys must
+    strictly ascend per object (compared decoded, cycle
+    96), whitespace outside a string rejects, floats must
+    match repr() and -0 rejects.
+
+    Cycle 96: escapes no longer fall back to the re-dump --
+    one backslash in a 262KB payload cost 5.3ms of redump
+    against 0.03ms of walk, and anyone can seal such a
+    payload to a public key. Each escape must be in the
+    exact form dumps emits (_canonical_escape_len); raw
+    non-ASCII or DEL bytes are non-canonical by
+    construction (canonical JSON here is printable ASCII
+    plus escapes) and reject outright. Only a token count
+    where the walk stops paying (>8192; measured slower
+    than the C encoder) falls back to the re-dump.
     """
-    if raw.isascii() and b"\\" not in raw \
-            and b"\x7f" not in raw:
-        stack: list[list] = []
-        pos = 0
-        end_of_raw = len(raw)
-        tokens = 0
-        while pos < end_of_raw:
-            tokens += 1
-            if tokens > 8192:
-                break
-            char = raw[pos]
-            if char == 34:  # string
-                end = raw.find(b'"', pos + 1)
+    if not raw.isascii() or b"\x7f" in raw:
+        return False
+    stack: list[list] = []
+    pos = 0
+    end_of_raw = len(raw)
+    tokens = 0
+    while pos < end_of_raw:
+        tokens += 1
+        if tokens > 8192:
+            break
+        char = raw[pos]
+        if char == 34:  # string
+            scan = pos + 1
+            escaped = False
+            while True:
+                end = raw.find(b'"', scan)
                 if end < 0:
                     return False
-                if stack and stack[-1][0] and stack[-1][2]:
-                    key = raw[pos + 1:end]
-                    if stack[-1][1] is not None \
-                            and key <= stack[-1][1]:
-                        return False
-                    stack[-1][1] = key
-                    stack[-1][2] = False
-                pos = end + 1
-            elif char == 123:  # {
-                stack.append([True, None, True])
-                pos += 1
-            elif char == 91:  # [
-                stack.append([False, None, False])
-                pos += 1
-            elif char in (125, 93):  # } ]
-                if not stack:
+                backslash = raw.find(b"\\", scan, end)
+                if backslash < 0:
+                    break
+                step = _canonical_escape_len(raw, backslash)
+                if not step:
                     return False
-                stack.pop()
-                pos += 1
-            elif char == 44:  # ,
-                if stack and stack[-1][0]:
-                    stack[-1][2] = True
-                pos += 1
-            elif char == 58:  # :
-                pos += 1
-            elif char in (32, 9, 10, 13):
-                return False
-            elif char == 116:  # true
-                if raw[pos:pos + 4] != b"true":
-                    return False
-                pos += 4
-            elif char == 102:  # false
-                if raw[pos:pos + 5] != b"false":
-                    return False
-                pos += 5
-            elif char == 110:  # null
-                if raw[pos:pos + 4] != b"null":
-                    return False
-                pos += 4
-            else:  # number (form already valid JSON)
-                end = pos
-                while end < end_of_raw and raw[end] \
-                        not in b",}] \t\n\r":
-                    end += 1
-                token = raw[pos:end]
-                if token == b"-0":
-                    return False
-                if b"." in token or b"e" in token \
-                        or b"E" in token:
+                escaped = True
+                scan = backslash + step
+            if stack and stack[-1][0] and stack[-1][2]:
+                # Key order is by decoded string (sort_keys);
+                # only an escaped key needs the JSON decoder,
+                # plain ASCII keys decode directly.
+                if escaped:
                     try:
-                        if repr(float(token)).encode() \
-                                != token:
-                            return False
+                        key = json.loads(raw[pos:end + 1])
                     except ValueError:
                         return False
-                pos = end
-        else:
-            return not stack
+                else:
+                    key = raw[pos + 1:end].decode("ascii")
+                if stack[-1][1] is not None \
+                        and key <= stack[-1][1]:
+                    return False
+                stack[-1][1] = key
+                stack[-1][2] = False
+            pos = end + 1
+        elif char == 123:  # {
+            stack.append([True, None, True])
+            pos += 1
+        elif char == 91:  # [
+            stack.append([False, None, False])
+            pos += 1
+        elif char in (125, 93):  # } ]
+            if not stack:
+                return False
+            stack.pop()
+            pos += 1
+        elif char == 44:  # ,
+            if stack and stack[-1][0]:
+                stack[-1][2] = True
+            pos += 1
+        elif char == 58:  # :
+            pos += 1
+        elif char in (32, 9, 10, 13):
+            return False
+        elif char == 116:  # true
+            if raw[pos:pos + 4] != b"true":
+                return False
+            pos += 4
+        elif char == 102:  # false
+            if raw[pos:pos + 5] != b"false":
+                return False
+            pos += 5
+        elif char == 110:  # null
+            if raw[pos:pos + 4] != b"null":
+                return False
+            pos += 4
+        else:  # number (form already valid JSON)
+            end = pos
+            while end < end_of_raw and raw[end] \
+                    not in b",}] \t\n\r":
+                end += 1
+            token = raw[pos:end]
+            if token == b"-0":
+                return False
+            if b"." in token or b"e" in token \
+                    or b"E" in token:
+                try:
+                    if repr(float(token)).encode() \
+                            != token:
+                        return False
+                except ValueError:
+                    return False
+            pos = end
+    else:
+        return not stack
     try:
         return _canonical_json(payload) == raw
     except RecursionError as exc:
@@ -248,7 +305,6 @@ def _is_canonical_json(raw: bytes, payload: object) -> bool:
         # closed the same way as the parser.
         raise PirRpcProtocolError(
             "message JSON nesting is too deep") from exc
-
 
 # Cycle 85: the signed envelope _signed_envelope emits is a
 # fixed template around the canonical payload.
@@ -1287,6 +1343,26 @@ class _DurableReplayState:
             fcntl.flock(self._fd, fcntl.LOCK_UN)
 
 
+def _snapshot_sha256(records, item_count: int,
+                     record_bytes: int) -> str:
+    """Snapshot fingerprint without concatenating the database.
+
+    Cycle 98: the join+header form materialized two extra
+    copies of the whole database at server construction
+    (tracemalloc peak 33.5MB for a 16MiB database, ~128MiB
+    at the 64MiB cap) on top of the records and record ints
+    already retained. Feeding the hasher record by record
+    is byte-identical and O(record) in extra memory.
+    """
+    digest = hashlib.sha256(
+        b"AEGIS-PIR-SNAPSHOT-v1\x00"
+        + item_count.to_bytes(8, "big")
+        + record_bytes.to_bytes(8, "big"))
+    for record in records:
+        digest.update(record)
+    return digest.hexdigest()
+
+
 class AuthenticatedPirRpcServer:
     """One RPC endpoint over a fixed replicated database.
 
@@ -1406,13 +1482,9 @@ class AuthenticatedPirRpcServer:
         # Reuse the shared validation rules from the in-process PIR reference server.
         from .pir_two_server import PirReferenceServer
         self._reference = PirReferenceServer(records)
-        snapshot = (
-            b"AEGIS-PIR-SNAPSHOT-v1\x00"
-            + self._reference.item_count.to_bytes(8, "big")
-            + self._reference.record_bytes.to_bytes(8, "big")
-            + b"".join(records)
-        )
-        self.snapshot_sha256 = hashlib.sha256(snapshot).hexdigest()
+        self.snapshot_sha256 = _snapshot_sha256(
+            records, self._reference.item_count,
+            self._reference.record_bytes)
         # Opt-in signed-manifest binding: when configured, responses carry
         # the Merkle root the dataset authority signed (pir_manifest), so a
         # client pinning that root detects replicas serving another
@@ -2101,7 +2173,7 @@ async def retrieve_two_server_pir_rpc(
         snapshot_a, expected_snapshot_sha256
     ):
         raise PirRpcProtocolError("replica snapshot does not match the caller-pinned fingerprint")
-    record = bytes(left ^ right for left, right in zip(answer_a, answer_b, strict=True))
+    record = _xor_bytes(answer_a, answer_b)  # cycle 97
     return PirRpcTransfer(
         record=record,
         server_ids=(a.server_id, b.server_id),
@@ -2188,7 +2260,8 @@ def recover_colluded_index(query_a: bytes, query_b: bytes, item_count: int) -> i
     _mask_size = (item_count + 7) // 8
     if not isinstance(query_a, bytes) or not isinstance(query_b, bytes) or len(query_a) != _mask_size or len(query_b) != _mask_size:
         raise ValueError("query masks do not match item_count")
-    combined = int.from_bytes(bytes(a ^ b for a, b in zip(query_a, query_b, strict=True)), "little")
+    combined = (int.from_bytes(query_a, "little")
+                ^ int.from_bytes(query_b, "little"))
     if combined <= 0 or combined & (combined - 1) or combined >= (1 << item_count):
         raise ValueError("query masks do not combine to a valid one-hot index")
     return combined.bit_length() - 1
@@ -3594,9 +3667,8 @@ async def _retrieve_threshold_core(
             magnitudes = set()
             for x, answer in answered:
                 if x in errors:
-                    magnitude = bytes(
-                        a ^ b for a, b in
-                        zip(answer, interpolate(x)))
+                    magnitude = _xor_bytes(
+                        answer, interpolate(x))
                     if not any(magnitude):
                         # Non-maximal: excluded answer fits the
                         # clean polynomial, so this can never be

@@ -3329,3 +3329,123 @@ decodifica pre-auth pos-exchange (antes da decaps, p/
 ct malformado nao pagar KEM); geracao de reply por
 query segue obrigatoria (fresco). Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 96: canonico com escape/unicode sem redump — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30, maquina
+carregada): _is_canonical_json de payload 262.153B c/ 1
+escape canonico (\n) 5,303ms e 262.157B c/ 1 unicode
+(\u00e9) 4,533ms, contra 0,031ms do ASCII puro — um unico
+backslash/unicode derruba o walk do ciclo 94 no redump
+frame-sized (fallback nomeado nos ciclos 94/95). Quem sela
+p/ a chave publica forca parse+redump no opener hibrido;
+payload honesto c/ unicode paga o mesmo. Desenho: walk
+ciente de escapes — string escaneada por find(b'"')/
+find(b'\\') em C, escape so canonico se for a forma que
+json.dumps(ensure_ascii) emite (\" \\ \b\f\n\r\t, ou
+\uXXXX minusculo p/ controle sem atalho/DEL/>=0x80;
+\/, \u0061, \u0022, \u0008, hex maiusculo rejeitam);
+raw nao-ASCII ou DEL e nao-canonico por construcao
+(canonico e ASCII puro), rejeita sem redump; ordem de
+chaves comparada decodificada quando ha escape. Fallback
+redump fica so p/ >8192 tokens (walk medido mais lento:
+92,5ms vs redump 16,3ms em 100k tokens). Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: payloads 262KB c/ escape e
+c/ unicode canonicos aceitos c/ _canonical_json_calls=0 e
+mediana <=0,5ms/30 runs (baseline 5,303/4,533ms);
+nao-canonicos (\/, \u0061, \u0022, \u0008, hex
+maiusculo, unicode/DEL raw, ordem de chave escapada
+errada) rejeitados c/ calls=0; canonicos aceitos
+(\n/\"/\\/\u001f/\u00e9/par surrogate/chave escapada em
+ordem decodificada), inclusive seal/open hibrido c/
+unicode c/ redump=0 no open; muitos tokens seguem
+aceitos via fallback (redump>=1); fuzz local vs oraculo
+redump sem divergencia; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 96 (2026-12-14, local): APROVADO — walk
+ciente de escapes (_canonical_escape_len: so a forma que
+dumps emite), raw nao-ASCII/DEL rejeita sem redump, ordem
+de chave escapada comparada decodificada; fallback so
+>8192 tokens. Medido: escape 262.153B mediana 0,045ms e
+unicode 262.157B 0,032ms/30 runs (baseline 5,303/4,533ms,
+limiar <=0,5ms) c/ _canonical_json_calls=0; 8 nao-
+canonicos rejeitados c/ calls=0, 5 formas canonicas +
+seal/open hibrido unicode aceitos c/ redump=0 no open,
+muitos tokens via fallback (redump>=1); fuzz local 19.961
+payloads+mutacoes vs oraculo redump sem divergencia
+(correcao de premissa no teste: \u00e9 ordena depois de
+"z"). Regressao: direcionado 1/1 (completa dos 4 arquivos
+no fechamento 96-98). Residuais: parse honesto O(n);
+>8192 tokens no redump; ct forma-certa+eph valido
+decodifica pre-auth pos-exchange; reply fresco por query.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 97: XOR de reconstrucao por ints — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/10, maquina
+carregada): XOR byte a byte via generator 262.144B
+104,369ms e 1.048.576B 304,298ms, contra XOR de ints
+0,962/3,876ms (~80-100x). A reconstrucao 2-server
+(retrieve_pir_rpc e retrieve_two_server_pir) paga o
+generator sobre record_bytes inteiro (ate 1MiB) a cada
+query; idem o vetor magnitude do candidato threshold
+(_candidate_blob_uncached) e recover_colluded_index.
+Outros caminhos (shared-mask, threshold, experimental)
+ja usam int.from_bytes/XOR. Desenho: _xor_bytes em
+pir_two_server (camada baixa) via int.from_bytes little +
+to_bytes(len), importado no pir_rpc; comprimentos iguais
+garantidos pelos chamadores (answer validado
+record_bytes, magnitude mesmo tamanho, mascaras validadas
+_mask_size) e conferidos no helper. Fio/resultados
+identicos. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: _xor_bytes identico ao
+generator em tamanhos 1/31/4096/262144 c/ zeros a
+esquerda preservados, comprimentos diferentes rejeitam;
+mediana XOR 262.144B <=5ms/20 runs (baseline generator
+104,369ms); retrieve 2-server ponta-a-ponta c/ record
+grande identico; regressao RPC+two_server verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 97 (2026-12-14, local): APROVADO —
+_xor_bytes (int.from_bytes/XOR/to_bytes) na reconstrucao
+RPC e two-server, magnitude threshold e
+recover_colluded_index. Medido: XOR 262.144B mediana
+2,988ms/20 runs sob carga (baseline generator 104,369ms,
+limiar <=5ms); identico ao generator em 1/31/4096/262144
+c/ zeros preservados, tamanhos diferentes rejeitam;
+ponta-a-ponta record 65.536B identico. Regressao:
+direcionado 1/1 (completa no fechamento 96-98).
+Residuais: parse honesto O(n); >8192 tokens no redump;
+ct decodifica pre-auth pos-exchange; reply fresco/query.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 98: snapshot_sha256 incremental sem join — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (4096 records x 4096B =
+16MiB): snapshot via b"".join(records) + concatenacao do
+header + sha256 tem pico tracemalloc de 33.554.501B (2
+copias do banco) e mediana 212,77ms/10 sob carga, contra
+pico de 169B e 103,40ms do hash incremental. No teto
+(MAX_DATABASE_BYTES=64MiB) a construcao do servidor
+aloca ~128MiB extras alem dos records e dos ints ja
+retidos. Desenho: _snapshot_sha256 alimenta o hashlib
+com header e cada record (update), sem materializar o
+banco concatenado; digest byte-identico (mesma ordem/
+header). Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: digest identico ao da
+formula atual em bancos pequenos e 16MiB; pico
+tracemalloc do helper <=1MiB p/ 16MiB de records
+(baseline 33.554.501B); snapshot_sha256 do servidor
+inalterado; regressao RPC+two_server verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 98 (2026-12-14, local): APROVADO —
+_snapshot_sha256 incremental (update por record), digest
+identico a formula join em 16MiB e banco pequeno, pico
+tracemalloc 175B (baseline 33.554.501B, limiar <=1MiB),
+snapshot do servidor inalterado. Regressao completa
+test_pir_rpc+remote_fail_closed+two_server+rpc_tls
+162/162 (44 subtests), fechando os ciclos 96-98; a
+primeira rodada achou 1 teste do ciclo 94 assumindo
+fallback redump p/ unicode — ajustado p/ o mecanismo do
+ciclo 96 sem afrouxar assercoes. Residuais: parse honesto
+O(n); >8192 tokens no redump (walk medido mais lento);
+ct forma-certa+eph valido decodifica pre-auth
+pos-exchange; reply fresco por query obrigatorio.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
