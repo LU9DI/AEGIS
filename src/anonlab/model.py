@@ -462,7 +462,11 @@ def normalize_alias(alias: object) -> str:
                  "saldo", "balance",  # cycle 410
                  "pedido", "order",  # cycle 415
                  "ingresso", "ticket",  # cycle 420
-                 "rastreio", "tracking")  # cycle 425
+                 "rastreio", "tracking",  # cycle 425
+                 "troca", "exchange",  # cycle 430
+                 "frete", "shipping",  # cycle 435
+                 "estoque", "stock",  # cycle 440
+                 "preco", "price")  # cycle 445
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -783,7 +787,12 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:interna[c\u00e7][a\u00e3]o|hospitalization)"
     r"\s*[:=]\s*\S+"  # 421
     r"|\b(?:prescri[c\u00e7][a\u00e3]o|prescription)"
-    r"\s*[:=]\s*\S+)")  # 426
+    r"\s*[:=]\s*\S+"  # 426
+    r"|\b(?:sintoma|symptom)\s*[:=]\s*\S+"  # 431
+    r"|\b(?:doen[c\u00e7]a|disease)\s*[:=]\s*\S+"  # 436
+    r"|\b(?:press[a\u00e3]o|blood[ _-]?pressure)"
+    r"\s*[:=]\s*\S+"  # 441
+    r"|\b(?:peso|weight)\s*[:=]\s*\S+)")  # 446
 
 
 @dataclass(frozen=True, slots=True)
@@ -931,6 +940,24 @@ class TabWorkspace:
         if any(label[::-1] in ("aurix", "embedded", "aegis")
                or ("-" in label and label.replace("-", "")
                    in ("aurix", "embedded", "aegis"))
+               for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 428/433: aegis concatenated into a label
+        # or as a hyphen component impersonates it, like
+        # aurix/embedded (293/273); exact aegis label (the
+        # legitimate suffix, outra.aegis) stays allowed.
+        if any(label != "aegis" and "aegis" in label
+               for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 438/443: reserved split by dots/hyphens in
+        # leetspeak (a.u.r.1.x, aur-1x) impersonates it.
+        _leet = str.maketrans("0134578", "oieastb")
+        if len(labels) > 1 and "".join(labels).translate(
+                _leet) in ("aurix", "embedded", "aegis"):
+            raise ValueError(f"invalid origin: {origin!r}")
+        if any("-" in label and label.replace(
+                "-", "").translate(_leet)
+               in ("aurix", "embedded", "aegis")
                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
@@ -1465,6 +1492,9 @@ class EmbeddedAurix:
 
     def __init__(self, surface: SingleSurface,
                  engine: ContentEngine | None = None) -> None:
+        # Cycle 439: refuse a non-surface before opening.
+        if not isinstance(surface, SingleSurface):
+            raise ValueError("surface must be a SingleSurface")
         self._surface = surface
         # Cycle 419: refuse a non-engine before opening the
         # reserved space (no leaked space on refusal).
@@ -1573,9 +1603,19 @@ class LocalSyncStub:
             self._items = tuple(items)
         except TypeError:
             raise ValueError("items must be iterable") from None
+        # Cycle 429: invalid/duplicate items fail closed at
+        # construction, not at sync time.
+        refs = [_validate_content_item(i).ref
+                for i in self._items]
+        if len(set(refs)) != len(refs):
+            raise ValueError("duplicate refs in sync stub")
         self._version = version
 
     def updates(self, since: int):
+        # Cycle 434: bool/non-int/negative since fails closed.
+        if not isinstance(since, int) or isinstance(
+                since, bool) or since < 0:
+            raise ValueError("since must be a non-negative int")
         if since >= self._version:
             return self._version, ()
         return self._version, self._items
@@ -1862,6 +1902,10 @@ class OfflineFirstEngine:
     def flush_actions(self, sender) -> int:
         """Channel-agnostic: any sender callable; partial failure
         preserves the remaining queue in order."""
+        # Cycle 444: non-callable sender fails closed,
+        # queue untouched (not a silent 0).
+        if not callable(sender):
+            raise ValueError("sender must be callable")
         delivered = 0
         # Cycle 194: only the initially queued actions are
         # flushed; a sender enqueueing during flush cannot
@@ -2187,6 +2231,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 43 == 0 for c in coeffs):  # cycle 412
         return True
+    if all(c % 47 == 0 for c in coeffs):  # cycle 432
+        return True
+    if all(coeffs[i] == coeffs[i % 12]  # cycle 442 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 3, 4, 6)):
+        return True
     if all(coeffs[i] == coeffs[i % 11]  # cycle 422
            for i in range(len(coeffs))):
         return True
@@ -2265,7 +2317,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11)):
+            for p in (10, 11, 12, 13)):  # cycles 437/447
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

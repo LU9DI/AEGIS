@@ -5696,3 +5696,76 @@ Testes: 408-427 20/20; test_simulator 333/334, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 428-447: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+428 superficie: aegis concatenado a rotulo (aegisloja,
+lojaaegis, aegisaegis) recusado open+grant; outra.aegis abre.
+429 offline: LocalSyncStub item invalido/duplicado recusado
+na construcao ValueError; itens legitimos updates ok.
+430 namespace: curto + troca/exchange (metatroca,
+exchangemeta) recusado; lojatroca ok.
+431 overlay: sintoma/symptom rotulado recusado
+paste+confirmacao; texto legitimo passa.
+432 PQ (sem claim PQ): coeficientes t multiplos de 47
+recusados puro/hibrido; legitimo valida.
+433 superficie: aegis como componente com hifen
+(aegis-loja, loja-aegis) recusado open+grant; outra.aegis abre.
+434 offline: LocalSyncStub.updates since bool/nao-int/
+negativo recusado ValueError; since legitimo ok.
+435 namespace: curto + frete/shipping (metafrete,
+shippingmeta) recusado; lojafrete ok.
+436 overlay: doenca/disease rotulado recusado
+paste+confirmacao; texto legitimo passa.
+437 PQ (sem claim PQ): rho periodo 12 exato nao-constante
+recusado puro/hibrido; legitimo valida.
+438 superficie: reservado partido por ponto em leetspeak
+(a.u.r.1.x, a.3.g.1.5, e.m.b.3.d.d.3.d) recusado
+open+grant; outra.aegis abre.
+439 offline: EmbeddedAurix surface nao-SingleSurface
+recusado ValueError sem abrir espaco; stub legitimo ok.
+440 namespace: curto + estoque/stock (metaestoque,
+stockmeta) recusado; lojaestoque ok.
+441 overlay: pressao/blood pressure rotulado recusado
+paste+confirmacao; texto legitimo passa.
+442 PQ (sem claim PQ): coeficientes t periodo 12 exato
+recusados puro/hibrido; legitimo valida.
+443 superficie: reservado partido por hifen em leetspeak
+(aur-1x, ae-g15, em-b3dd3d) recusado open+grant;
+outra.aegis abre.
+444 offline: flush_actions sender nao-callable recusado
+ValueError sem consumir fila; sender legitimo entrega.
+445 namespace: curto + preco/price (metapreco, pricemeta)
+recusado; lojapreco ok.
+446 overlay: peso/weight rotulado recusado
+paste+confirmacao; texto legitimo passa.
+447 PQ (sem claim PQ): rho periodo 13 exato nao-constante
+recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 428-447 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 428 aegis concatenado
+recusado open+grant, outra.aegis abre. 429 sync stub
+item invalido/duplicado ValueError na construcao.
+430 metatroca/exchangemeta recusados; lojatroca ok.
+431 sintoma/symptom recusados paste+confirmacao.
+432 t multiplo de 47 recusado puro/hibrido. 433
+aegis-loja/loja-aegis recusados open+grant. 434
+updates since invalido ValueError, legitimo ok. 435
+metafrete/shippingmeta recusados; lojafrete ok. 436
+doenca/disease recusados. 437 rho periodo 12
+recusado puro/hibrido. 438 a.u.r.1.x/a.3.g.1.5/
+e.m.b.3.d.d.3.d recusados open+grant. 439 surface
+nao-SingleSurface ValueError sem abrir. 440
+metaestoque/stockmeta recusados; lojaestoque ok. 441
+pressao/blood pressure recusados. 442 t periodo 12
+exato recusado puro/hibrido. 443 aur-1x/ae-g15/
+em-b3dd3d recusados open+grant. 444 sender
+nao-callable ValueError sem consumir fila. 445
+metapreco/pricemeta recusados; lojapreco ok. 446
+peso/weight recusados. 447 rho periodo 13 recusado
+puro/hibrido.
+Testes: 428-447 20/20; test_simulator 353/354, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

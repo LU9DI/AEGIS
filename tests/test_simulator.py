@@ -4367,3 +4367,123 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 11] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_428_surface_origin_aegis_concatenated(self):
+        self._surface_bad(("aegisloja", "lojaaegis",
+                           "aegisaegis"))
+
+    def test_429_offline_sync_stub_items_fail_closed(self):
+        from anonlab.model import ContentItem, LocalSyncStub
+        item = ContentItem("aurix:guia", "T", "corpo", ())
+        with self.assertRaises(ValueError):
+            LocalSyncStub([object()])
+        with self.assertRaises(ValueError):
+            LocalSyncStub([item, item])
+        self.assertEqual(LocalSyncStub([item]).updates(0),
+                         (1, (item,)))
+
+    def test_430_namespace_short_troca_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metatroca", "exchangemeta"))
+        self.assertEqual(normalize_alias("lojatroca"),
+                         "lojatroca")
+
+    def test_431_overlay_symptom_labelled(self):
+        self._overlay_bad(
+            ("sintoma: exemplo", "symptom: exemplo"),
+            "o sintoma do personagem esta no livro")
+
+    def test_432_pq_ml_kem_coeffs_multiple47(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [47 * ((37 * i) % 65 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_433_surface_origin_aegis_hyphen_component(self):
+        self._surface_bad(("aegis-loja", "loja-aegis"))
+
+    def test_434_offline_sync_stub_since_fail_closed(self):
+        from anonlab.model import LocalSyncStub
+        stub = LocalSyncStub([], version=1)
+        for bad in (True, "0", -1, None):
+            with self.assertRaises(ValueError):
+                stub.updates(bad)  # type: ignore[arg-type]
+        self.assertEqual(stub.updates(0), (1, ()))
+        self.assertEqual(stub.updates(1), (1, ()))
+
+    def test_435_namespace_short_frete_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metafrete", "shippingmeta"))
+        self.assertEqual(normalize_alias("lojafrete"),
+                         "lojafrete")
+
+    def test_436_overlay_disease_labelled(self):
+        self._overlay_bad(
+            ("doença: exemplo", "disease: exemplo"),
+            "a doença do personagem esta no livro")
+
+    def test_437_pq_ml_kem_rho_period12(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150]
+        rho = bytes(pat[i % 12] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_438_surface_origin_dot_split_leet_reserved(self):
+        self._surface_bad(("a.u.r.1.x", "a.3.g.1.5",
+                           "e.m.b.3.d.d.3.d"))
+
+    def test_439_offline_embedded_surface_fail_closed(self):
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        with self.assertRaises(ValueError):
+            EmbeddedAurix(object())  # type: ignore[arg-type]
+        self.assertTrue(
+            EmbeddedAurix(SingleSurface()).search("guia"))
+
+    def test_440_namespace_short_estoque_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaestoque", "stockmeta"))
+        self.assertEqual(normalize_alias("lojaestoque"),
+                         "lojaestoque")
+
+    def test_441_overlay_blood_pressure_labelled(self):
+        self._overlay_bad(
+            ("pressão: exemplo", "blood pressure: exemplo"),
+            "a pressão do personagem esta no livro")
+
+    def test_442_pq_ml_kem_coeffs_period12(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 12]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_443_surface_origin_hyphen_split_leet(self):
+        self._surface_bad(("aur-1x", "ae-g15", "em-b3dd3d"))
+
+    def test_444_offline_flush_sender_fail_closed(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("enviar", "texto legitimo")
+        with self.assertRaises(ValueError):
+            e.flush_actions(object())
+        self.assertEqual(len(e.pending_actions), 1)
+        self.assertEqual(e.flush_actions(lambda a: True), 1)
+        self.assertEqual(e.pending_actions, ())
+
+    def test_445_namespace_short_preco_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metapreco", "pricemeta"))
+        self.assertEqual(normalize_alias("lojapreco"),
+                         "lojapreco")
+
+    def test_446_overlay_weight_labelled(self):
+        self._overlay_bad(
+            ("peso: exemplo", "weight: exemplo"),
+            "o peso do personagem esta no livro")
+
+    def test_447_pq_ml_kem_rho_period13(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66]
+        rho = bytes(pat[i % 13] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
