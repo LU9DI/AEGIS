@@ -1975,7 +1975,16 @@ def _berlekamp_massey_gf256(sequence) -> tuple[list[int], int]:
     return conn[:length + 1], length
 
 
-def _rs_error_candidates(answered, reconstruction, record_bytes):
+def _gf256_dot(coeffs, data, positions) -> int:
+    acc = 0
+    for coeff, pos in zip(coeffs, positions):
+        if coeff and data[pos]:
+            acc ^= gf256_mul(coeff, data[pos])
+    return acc
+
+
+def _rs_error_candidates(answered, reconstruction, record_bytes,
+                         randomized=False):
     """Candidate error-position sets from RS syndromes of answers.
 
     Answers are evaluations at x_i of a degree<k polynomial per byte
@@ -2008,14 +2017,37 @@ def _rs_error_candidates(answered, reconstruction, record_bytes):
         syndromes.append(acc.to_bytes(record_bytes, "little"))
         coeffs = [gf256_mul(coeff, x)
                   for coeff, (x, _) in zip(coeffs, answered)]
-    chunk_count = min(8, record_bytes)
-    bounds = [(record_bytes * i // chunk_count,
-               record_bytes * (i + 1) // chunk_count)
-              for i in range(chunk_count)]
+    if randomized:
+        # Session-random GF(256)-linear functionals of the
+        # syndromes: a crafted error mask can cancel every
+        # deterministic chunk fold, but cancelling these needs
+        # the coefficients, which are generated locally after
+        # answers settle and never sent. Positions are sampled
+        # when the record is large so this failure-path stage
+        # stays bounded; a mask supported only outside the
+        # sampled positions can still cancel here and falls
+        # through to enumeration.
+        if record_bytes <= 1024:
+            positions = list(range(record_bytes))
+        else:
+            positions = sorted(secrets.SystemRandom().sample(
+                range(record_bytes), 1024))
+        sequences = []
+        for _ in range(4):
+            coeffs = secrets.token_bytes(len(positions))
+            sequences.append([
+                _gf256_dot(coeffs, syndrome, positions)
+                for syndrome in syndromes])
+    else:
+        chunk_count = min(8, record_bytes)
+        bounds = [(record_bytes * i // chunk_count,
+                   record_bytes * (i + 1) // chunk_count)
+                  for i in range(chunk_count)]
+        sequences = [[_xor_fold_bytes(syndrome[start:end])
+                      for syndrome in syndromes]
+                     for start, end in bounds]
     frequencies: dict[tuple[int, ...], int] = {}
-    for start, end in bounds:
-        sequence = [_xor_fold_bytes(syndrome[start:end])
-                    for syndrome in syndromes]
+    for sequence in sequences:
         if not any(sequence):
             candidate: tuple[int, ...] = ()
         else:
@@ -2050,9 +2082,17 @@ def _lagrange_at(point: int, x: int, xs: tuple[int, ...]) -> int:
     return value
 
 
-def _validate_fast_decode(fast_decode, wait_for_all) -> None:
+def _validate_fast_decode(fast_decode, wait_for_all,
+                          fast_decode_pad=False) -> None:
     if not isinstance(fast_decode, bool):
         raise ValueError("fast_decode must be a bool")
+    if not isinstance(fast_decode_pad, bool):
+        raise ValueError("fast_decode_pad must be a bool")
+    if fast_decode_pad and not fast_decode:
+        raise ValueError(
+            "fast_decode_pad requires fast_decode=True (it pads "
+            "the fast path's verification count back to the "
+            "constant wait-all shape)")
     if fast_decode and not wait_for_all:
         raise ValueError(
             "fast_decode requires wait_for_all=True (RS decoding "
@@ -2077,6 +2117,7 @@ async def _retrieve_threshold_core(
         data_bytes, expected_snapshot_sha256, queries, mode, reconstruction,
         timeout_seconds, trailer_bytes=EXPERIMENTAL_TAG_BYTES,
         verify_trailer=None, wait_for_all=False, fast_decode=False,
+        fast_decode_pad=False,
         ) -> tuple[bytes, int, tuple[int, ...]]:
     """Collect answers as they arrive; accept the first unique record
     whose epoch+index tag verifies over a reconstruction-sized subset,
@@ -2084,7 +2125,7 @@ async def _retrieve_threshold_core(
     when no such subset exists or quorum becomes impossible."""
     if not isinstance(wait_for_all, bool):
         raise ValueError("wait_for_all must be a bool")
-    _validate_fast_decode(fast_decode, wait_for_all)
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     record_bytes = data_bytes + trailer_bytes
     session = secrets.token_bytes(NONCE_BYTES)
 
@@ -2208,40 +2249,112 @@ async def _retrieve_threshold_core(
         # trades the wait-all constant verification shape for cost
         # (documented at the entry points); a tag-valid record
         # outside the decoding radius is not detected here.
-        for errors in _rs_error_candidates(
-                answered, reconstruction, record_bytes):
-            clean = [(x, a) for x, a in answered if x not in errors]
-            if len(clean) < reconstruction:
-                continue
-            basis = clean[:reconstruction]
-            xs = tuple(x for x, _ in basis)
+        def try_candidates(candidate_sets, tried, collect=False):
+            nonlocal record, fast_suspected, verifications, fast_attempts
+            for errors in candidate_sets:
+                if errors in tried:
+                    continue
+                tried.add(errors)
+                clean = [(x, a) for x, a in answered
+                         if x not in errors]
+                if len(clean) < reconstruction:
+                    continue
+                basis = clean[:reconstruction]
+                xs = tuple(x for x, _ in basis)
 
-            def interpolate(point):
-                acc = 0
-                for x, answer in basis:
-                    coeff = _lagrange_at(point, x, xs)
-                    if coeff:
-                        acc ^= int.from_bytes(
-                            answer if coeff == 1 else answer.translate(
-                                gf256_table(coeff)), "little")
-                return acc.to_bytes(record_bytes, "little")
+                def interpolate(point, basis=basis, xs=xs):
+                    acc = 0
+                    for x, answer in basis:
+                        coeff = _lagrange_at(point, x, xs)
+                        if coeff:
+                            acc ^= int.from_bytes(
+                                answer if coeff == 1
+                                else answer.translate(
+                                    gf256_table(coeff)), "little")
+                    return acc.to_bytes(record_bytes, "little")
 
-            if any(interpolate(x) != answer
-                   for x, answer in clean[reconstruction:]):
-                continue
-            blob = interpolate(0)
-            data, trailer = blob[:data_bytes], blob[data_bytes:]
-            verifications += 1
-            fast_attempts += 1
-            unique_blobs.add(blob)
-            if verify_trailer(data, trailer):
-                record = data
-                fast_suspected = errors
-                break
+                if any(interpolate(x) != answer
+                       for x, answer in clean[reconstruction:]):
+                    continue
+                if collect and record is not None \
+                        and len(clean) <= reconstruction:
+                    # No consistency evidence beyond the basis:
+                    # auditing this candidate would cost a trailer
+                    # verification per subset (enumeration), so
+                    # ambiguity there stays a documented residual.
+                    continue
+                blob = interpolate(0)
+                if blob in unique_blobs:
+                    continue  # already trailer-verified
+                data, trailer = blob[:data_bytes], blob[data_bytes:]
+                verifications += 1
+                fast_attempts += 1
+                unique_blobs.add(blob)
+                if verify_trailer(data, trailer):
+                    if record is not None and data != record:
+                        # Second distinct tag-valid record in the
+                        # audited candidate space: fall through to
+                        # enumeration, which aborts on ambiguity.
+                        record = None
+                        fast_suspected = None
+                        return "ambiguous"
+                    if record is None:
+                        record = data
+                        fast_suspected = errors
+                    if not collect:
+                        return True
+            return record is not None
+
+        tried: set[tuple[int, ...]] = set()
+        # Stage 2 (session-randomized folds) runs only when the
+        # deterministic chunk folds fail, e.g. a crafted mask
+        # cancelling every chunk fold.
+        if not try_candidates(_rs_error_candidates(
+                answered, reconstruction, record_bytes), tried) \
+                and not try_candidates(_rs_error_candidates(
+                    answered, reconstruction, record_bytes,
+                    randomized=True), tried):
+            # Stage 3, erasure-guess: guessing 2 erased positions
+            # extends the radius by one liar (f=e+1) when both
+            # guesses are liars, at <=C(m,2)<=66 syndrome decodes
+            # instead of C(N,k) trailer verifications. Audited
+            # (collect) for a second distinct tag-valid record.
+            def erasure_candidates(randomized):
+                # Fewest total errors first: the correct guess
+                # needs the fewest located errors on top, so it
+                # is trailer-verified before wrong guesses whose
+                # clean set is only basis-sized (no consistency
+                # check to reject them for free).
+                scored = []
+                for guess in itertools.combinations(
+                        [x for x, _ in answered], 2):
+                    remaining = [(x, a) for x, a in answered
+                                 if x not in guess]
+                    if len(remaining) < reconstruction:
+                        continue
+                    for errors in _rs_error_candidates(
+                            remaining, reconstruction, record_bytes,
+                            randomized=randomized):
+                        scored.append((len(errors), guess,
+                                       tuple(sorted(guess + errors))))
+                return [errors for _, _, errors in sorted(scored)]
+
+            # Gated to m>k+2: at m=k+2 the guessed remainder has
+            # no redundancy left to distinguish guesses, so
+            # trailer-verifying guesses is enumeration by
+            # another name; enumeration below handles it.
+            if len(answered) > reconstruction + 2 and \
+                    try_candidates(erasure_candidates(False), tried,
+                                   collect=True) is False:
+                try_candidates(erasure_candidates(True), tried,
+                               collect=True)
         if record is None:
             verified_records(answered, len(answered))
-    if wait_for_all and record is None:
-        # Pad trailer verifications to C(N, reconstruction): with
+    if wait_for_all and (record is None or fast_decode_pad):
+        # Pad trailer verifications to C(N, reconstruction)
+        # (+1 with fast_decode_pad, which also pads fast-path
+        # success so success/fallback/abort share one count;
+        # attempts beyond 1 still exceed it): with
         # m < N answers (down/wrong-snapshot/short) only C(m, k)
         # real subsets exist, and the missing verification work
         # would leak m via CPU/time. Each dummy also simulates
@@ -2254,7 +2367,8 @@ async def _retrieve_threshold_core(
         # dummy answers still differs from real answers, and
         # constant count/shape is not constant time.
         target_verifications = (math.comb(len(endpoints), reconstruction)
-                                + fast_attempts)
+                                + (1 if fast_decode_pad
+                                   else fast_attempts))
         dummy_index = 0
         while verifications < target_verifications:
             combined = 0
@@ -2320,6 +2434,7 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """k-of-N threshold retrieval over authenticated+encrypted transport.
 
@@ -2340,8 +2455,11 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
     verification instead of C(N, k), falling back to enumeration
     on any failure; it trades the constant verification shape
     (pair with a release floor if timing matters) and does not
-    detect a tag-valid record outside the decoding radius."""
-    _validate_fast_decode(fast_decode, wait_for_all)
+    detect a tag-valid record outside the decoding radius.
+    fast_decode_pad=True additionally pads trailer verifications
+    with dummies to C(N, k)+1 on every outcome (constant count,
+    not constant time), at enumeration-level verification cost."""
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     _validate_experimental_retrieval(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
@@ -2362,7 +2480,8 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
         mode="gf256-shamir-v1", reconstruction=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
-        fast_decode=fast_decode)
+        fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -2394,6 +2513,7 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """2D k-of-N threshold retrieval: O(sqrt(item_count))-byte queries.
 
@@ -2403,7 +2523,7 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
     record. Same transport requirements as the 1D entry point.
     Collusion of >=t+1 replicas, metadata and >N-(2t+1) faults are out
     of scope. No privacy/ZK claim."""
-    _validate_fast_decode(fast_decode, wait_for_all)
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     _validate_experimental_retrieval(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
@@ -2428,7 +2548,8 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
         mode="gf256-shamir-2d-v1", reconstruction=reconstruction,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
-        fast_decode=fast_decode)
+        fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -2465,6 +2586,7 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """Threshold retrieval with a publicly verifiable RSA authority.
 
@@ -2485,7 +2607,7 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
         raise ValueError(
             "authority_public_key must be an RSA authority public key")
     trailer_bytes = authority_public_key.signature_bytes
-    _validate_fast_decode(fast_decode, wait_for_all)
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     _validate_experimental_retrieval(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
@@ -2515,7 +2637,8 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
         mode="gf256-shamir-v1", reconstruction=threshold,
         timeout_seconds=timeout_seconds, trailer_bytes=trailer_bytes,
         verify_trailer=verify_trailer, wait_for_all=wait_for_all,
-        fast_decode=fast_decode)
+        fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -2548,6 +2671,7 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """Single RSA-authority retrieval with 2D O(sqrt(n)) queries.
 
@@ -2566,7 +2690,7 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
         raise ValueError(
             "authority_public_key must be an RSA authority public key")
     trailer_bytes = authority_public_key.signature_bytes
-    _validate_fast_decode(fast_decode, wait_for_all)
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     _validate_experimental_retrieval(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
@@ -2600,7 +2724,8 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
         mode="gf256-shamir-2d-v1", reconstruction=reconstruction,
         timeout_seconds=timeout_seconds, trailer_bytes=trailer_bytes,
         verify_trailer=verify_trailer, wait_for_all=wait_for_all,
-        fast_decode=fast_decode)
+        fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -2754,6 +2879,7 @@ async def _retrieve_threshold_batch_core_inner(
     trailer_bytes=EXPERIMENTAL_TAG_BYTES, verify_factory=None,
     authority_label="hmac-sha256 tag (client holds authority secret)",
     mode="1d", privacy_threshold=None, fast_decode=False,
+    fast_decode_pad=False,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval: hide how many records are real.
 
@@ -2777,7 +2903,7 @@ async def _retrieve_threshold_batch_core_inner(
     shape does not hold on the fast path. No privacy/ZK claim."""
     if not isinstance(wait_for_all, bool):
         raise ValueError("wait_for_all must be a bool")
-    _validate_fast_decode(fast_decode, wait_for_all)
+    _validate_fast_decode(fast_decode, wait_for_all, fast_decode_pad)
     if not isinstance(batch_size, int) or isinstance(batch_size, bool) \
             or not 1 <= batch_size <= 16:
         raise ValueError("batch_size must be within 1..16")
@@ -2843,6 +2969,7 @@ async def _retrieve_threshold_batch_core_inner(
             reconstruction=reconstruction,
             timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
             fast_decode=fast_decode,
+            fast_decode_pad=fast_decode_pad,
             trailer_bytes=trailer_bytes,
             verify_trailer=(verify_factory(target)
                             if verify_factory is not None else None))
@@ -2952,6 +3079,7 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
     min_duration_seconds: float = 0.0,
     release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
@@ -2966,6 +3094,7 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
         batch_size=batch_size, threshold=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad,
         min_duration_seconds=min_duration_seconds,
         release_bucket_seconds=release_bucket_seconds)
 
@@ -3006,6 +3135,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
     min_duration_seconds: float = 0.0,
     release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
@@ -3027,6 +3157,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
         batch_size=batch_size, threshold=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad,
         min_duration_seconds=min_duration_seconds,
         release_bucket_seconds=release_bucket_seconds,
         trailer_bytes=authority_public_key.signature_bytes,
@@ -3048,6 +3179,7 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
     min_duration_seconds: float = 0.0,
     release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
@@ -3068,6 +3200,7 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
         batch_size=batch_size, threshold=None,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad,
         min_duration_seconds=min_duration_seconds,
         release_bucket_seconds=release_bucket_seconds,
         mode="2d", privacy_threshold=privacy_threshold)
@@ -3087,6 +3220,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypt
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     fast_decode: bool = False,
+    fast_decode_pad: bool = False,
     min_duration_seconds: float = 0.0,
     release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
@@ -3111,6 +3245,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypt
         batch_size=batch_size, threshold=None,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         fast_decode=fast_decode,
+        fast_decode_pad=fast_decode_pad,
         min_duration_seconds=min_duration_seconds,
         release_bucket_seconds=release_bucket_seconds,
         trailer_bytes=authority_public_key.signature_bytes,

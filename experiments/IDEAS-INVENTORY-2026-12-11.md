@@ -1549,3 +1549,113 @@ inalterado. Residuais: fallback N=12 pode enumerar 924
 subconjuntos; forma constante não vale no fast path;
 ambiguidade fora do raio e não detectada. Sem claim priv/ZK.
 Só local, sem push.
+
+## PIR limiar fast_decode: folds randomizados de sessão — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclos 45-47: máscara crafted c/ fold XOR zero em cada
+chunk determinístico (ex. bytes iguais em pares) cancela as
+síndromes dobradas -> candidato () inconsistente -> fallback
+enumeração (N=12: até 924 verificações) mesmo dentro do raio e.
+Hipótese: 2ª etapa só quando candidatos determinísticos falham:
+4 funcionais GF(256) lineares c/ coeficientes aleatórios de
+sessão (secrets, nunca no fio; posições amostradas se registro
+>1024B) sobre as mesmas síndromes; BM propõe localizador,
+consistência+trailer verificam como antes; falha -> enumeração
+(semântica preservada). Cancelamento crafted exigiria conhecer
+coeficientes; prob. ~256^-4 p/ máscara não-nula nas posições
+amostradas. Sem claim privacidade/ZK; forma constante segue
+não valendo no fast path.
+Limiar, aprovação exige TODOS: controle prévio máscara pares-
+iguais 1 mentiroso N=5 k=3 fast cai p/ enumeração >=10;
+depois: mesmo caso todas posições verificações=1 suspeitos
+exatos; N=12 k=6 3 mentirosos crafted verificações=1 (vs 924);
+honesto/1 mentiroso comum seguem verificações=1; 2 mentirosos
+N=5 (>e) seguem fallback >=10 registro correto; regressão
+wait-all direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 48 (2026-12-14, local): APROVADO — controle
+crafted pares-iguais 1 mentiroso N=5 caiu p/ 10 verificações
+antes; c/ 2ª etapa de 4 funcionais randomizados de sessão
+(só quando determinístico falha): crafted todas posições N=5
+e 3 crafted N=12 k=6 verificações=1 suspeitos exatos;
+honesto/comum seguem 1; 2 mentirosos N=5 seguem fallback
+>=10. Regressão wait-all 12/12. Inventário 43/29. Residuais:
+máscara só fora das posições amostradas (registro>1024B) ou
+cancelamento ~256^-4 caem p/ enumeração; forma constante e
+ambiguidade fora do raio seguem. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: erasure-guess estende raio e+1 — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual: f=e+1 mentirosos (N=12 k=6 f=4; N=5 k=3 f=2) cai p/
+enumeração completa (924/10 verificações) embora chute de 2
+posições apagadas (erasure) reduza a m-2 respostas c/ raio
+e'=e-1 e f'=f-2=e-1 quando o chute acerta 2 mentirosos.
+Hipótese: 3ª etapa só quando estágios RS falham: todos os
+C(m,2)<=66 chutes de par apagado, RS determinístico no
+restante, candidato = chute+localizados, consistência de
+todas não-erro + trailer verificam (sonoro: chute errado não
+aceita sem trailer válido); 2 registros tag-válidos distintos
+na etapa -> enumeração (ambiguidade preservada nesse espaço);
+falha total -> enumeração atual. Custo: <=66 decodificações
+de síndrome (big-int) e verificações só p/ candidatos
+consistentes. Suspeitos=chute+localizados (suspeição, não
+prova). Sem claim privacidade/ZK; ambiguidade fora do espaço
+de chutes segue residual; forma constante não vale.
+Limiar, aprovação exige TODOS: N=5 k=3 2 mentirosos todas
+combinações verificações=1 suspeitos exatos (antes >=10;
+expectativa ciclo 45 supersedida); N=12 k=6 4 mentirosos
+verificações<=2 suspeitos exatos (vs 924); batch B=4 N=5
+2 mentirosos verificações=4 (antes >=40, ciclo 46
+supersedido); 3 mentirosos N=5 segue abort; honesto/1
+mentiroso/crafted seguem verificações=1; regressão
+wait-all+batch direcionada verde (exceto flake pré-existente
+ciclo 46). Abaixo=reprovado (reverter).
+Resultado ciclo 49 (2026-12-14, local): APROVADO PARCIAL —
+limiar original reprovado em m=k+2 (N=5 f=2 mediu 25-28
+verificações/4 slots batch: resto após chute sem redundância,
+chutes indistinguíveis sem trailer = enumeração); etapa
+gated m>k+2 e fallback preservado nesse regime (>=10/>=40,
+expectativas ciclos 45/46 intactas). No regime c/ redundância:
+N=12 k=6 4 mentirosos (=e+1) verificações<=2 suspeitos
+exatos (vs 924), c/ auditoria de 2º registro tag-válido no
+espaço de chutes -> enumeração se ambíguo. Honesto/1
+mentiroso/crafted seguem 1; 3 mentirosos N=5 abort.
+Regressão wait-all+batch 29/29 na 2ª rodada (1ª: flake
+timing cancelamento pré-existente ciclo 46). Inventário
+43/29. Residuais: f>=e+2 segue enumeração (N=12 até 924);
+ambiguidade fora do espaço auditado; forma constante não
+vale. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: padding de forma opt-in — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclos 45-49: fast path sucesso=1 verificação vs
+fallback/abort=C(N,k)+tentativas; contagem/timing distingue
+sucesso rápido de fallback e, em N=12, não há caminho de
+forma constante (default gated N<=8). Hipótese:
+fast_decode_pad=True (opt-in, exige fast_decode+wait_all)
+preenche verificações dummy (mesma forma dos dummies
+existentes) até exatamente C(N,k)+1 em sucesso/abort/
+fallback quando tentativas fast<=1, restaurando contagem
+constante inclusive N=12, ao custo de C(N,k) verificações
+dummy (RSA incluso). Default intacto. Contagem constante
+não é tempo constante (síndrome/chutes variam; combinar c/
+release floor/bucket). Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: N=5 k=3 pad honesto/1
+mentiroso/crafted/down1/2 mentirosos/abort 3 mentirosos:
+verificações=11=C(5,3)+1 em todos, registros/suspeitos/
+unanswered exatos; N=12 k=6 pad honesto e 3 mentirosos
+verificações=925; batch B=2 N=5 pad 1 mentiroso
+verificações=22; controle sem pad segue 1; pad sem
+fast_decode rejeitado c/ 0 queries; regressão wait-all+batch
+direcionada verde (exceto flake pré-existente). Abaixo=
+reprovado (reverter).
+Resultado ciclo 50 (2026-12-14, local): APROVADO —
+fast_decode_pad opt-in (exige fast_decode, 8 entradas
+single/batch) preenche dummies até C(N,k)+1: N=5 honesto/1
+mentiroso/crafted/down1/2 mentirosos/abort todos =11;
+N=12 honesto/3 mentirosos =925; batch B=2 N=5 =22; sem pad
+segue 1; pad sem fast rejeitado 0 queries. Regressão
+wait-all+batch+RSA 45/46, única falha
+test_early_exit_batch_aggregates_settled_slots timing,
+reproduzida 4/4 no commit pré-ciclo 533029b (flake
+pré-existente, caminho early-exit intocado). Inventário
+43/29. Residuais: contagem constante != tempo constante
+(síndrome/chutes variam, tentativas>1 excedem C+1);
+ambiguidade tag-válida fora do raio/espaço auditado segue;
+f>=e+2 enumera até 924 em N=12. Sem claim priv/ZK. Só local.

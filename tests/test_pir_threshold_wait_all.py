@@ -51,7 +51,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 server_hostname=f"wait-{i}.test") for i in range(5))
         return self._cached_endpoints
 
-    def _fake(self, liars=(), down=(), delays=None, sparse_liars=()):
+    def _fake(self, liars=(), down=(), delays=None, sparse_liars=(),
+              crafted_liars=()):
         async def fake_query(endpoint, query, item_count, record_bytes,
                              timeout_seconds, session=None,
                              threshold_share_x=None, threshold_mode=None):
@@ -66,6 +67,12 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             if pos in down:
                 raise PirRpcError("down")
             answer = self.reference.answer_gf256(query)
+            if pos in crafted_liars:
+                # Equal byte pairs: XOR fold of every deterministic
+                # chunk cancels, defeating chunk-fold syndromes.
+                mask = bytes(v for i in range(len(answer) // 2)
+                             for v in (0xA5 ^ i, 0xA5 ^ i))
+                answer = bytes(a ^ b for a, b in zip(answer, mask))
             if pos in sparse_liars:
                 answer = bytes([answer[0] ^ 0xFF]) + answer[1:]
             if pos in liars:
@@ -77,6 +84,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
 
     async def _retrieve(self, wait_for_all, min_duration_seconds=0.0,
                         release_bucket_seconds=0.0, fast_decode=False,
+                        fast_decode_pad=False,
                         **fake_kw):
         self.cancelled = []
         self.calls = 0
@@ -87,6 +95,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 authority_key=self.authority_key, data_bytes=DATA_BYTES,
                 expected_snapshot_sha256=SNAPSHOT, threshold=3,
                 wait_for_all=wait_for_all, fast_decode=fast_decode,
+                fast_decode_pad=fast_decode_pad,
                 min_duration_seconds=min_duration_seconds,
                 release_bucket_seconds=release_bucket_seconds)
 
@@ -165,7 +174,18 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.record, DATA[9])
         self.assertEqual(result.trailer_verifications, 1)
         self.assertEqual(result.unanswered_server_ids, ("wait-2",))
-        # 2 liars > e: fallback enumeration, semantics preserved.
+        # Crafted fold-cancelling mask, 1 liar in radius: session-
+        # randomized folds locate it, still 1 verification (the
+        # deterministic-only path fell back to >=10).
+        for liars in itertools.combinations(range(5), 1):
+            result = await self._retrieve(
+                True, fast_decode=True, crafted_liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.trailer_verifications, 1)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        # 2 liars = e+1 at m=k+2: no redundancy after a guess,
+        # erasure stage gated off, fallback enumeration >=10.
         for liars in itertools.combinations(range(5), 2):
             result = await self._retrieve(
                 True, fast_decode=True, liars=liars)
@@ -179,6 +199,22 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                                  liars=(0, 1, 2))
         self.assertGreaterEqual(
             caught.exception.trailer_verifications, 10)
+        # fast_decode_pad: one constant count C(5,3)+1=11 for
+        # honest/liar/crafted/down/fallback/abort alike.
+        for fake_kw in ({}, {"liars": (2,)}, {"crafted_liars": (2,)},
+                        {"down": (2,)}, {"liars": (1, 3)}):
+            result = await self._retrieve(
+                True, fast_decode=True, fast_decode_pad=True, **fake_kw)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.trailer_verifications, 11)
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._retrieve(True, fast_decode=True,
+                                 fast_decode_pad=True, liars=(0, 1, 2))
+        self.assertEqual(caught.exception.trailer_verifications, 11)
+        # Pad without fast_decode: rejected before any query.
+        with self.assertRaises(ValueError):
+            await self._retrieve(True, fast_decode_pad=True)
+        self.assertEqual(self.calls, 0)
         # Fast decode without wait-all: rejected before any query.
         with self.assertRaises(ValueError):
             await self._retrieve(False, fast_decode=True)
@@ -195,7 +231,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 server_hostname=f"wait-{i}.test")
                 for i in range(count))
 
-        def fake(liars=(), down=(), mode="1d"):
+        def fake(liars=(), down=(), mode="1d", crafted_liars=()):
             async def fake_query(endpoint, query, item_count,
                                  record_bytes, timeout_seconds,
                                  session=None, threshold_share_x=None,
@@ -212,14 +248,20 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                         f"liar-{pos}".encode()).digest()
                     mask = digest * (len(answer) // len(digest) + 1)
                     answer = bytes(a ^ b for a, b in zip(answer, mask))
+                if pos in crafted_liars:
+                    mask = bytes(v for i in range(len(answer) // 2)
+                                 for v in (0xA5 ^ i, 0xA5 ^ i))
+                    answer = bytes(a ^ b for a, b in zip(answer, mask))
                 return answer, SNAPSHOT
             return fake_query
 
         async def single(count=12, threshold=6, liars=(), down=(),
-                         wait_for_all=True, fast_decode=True):
+                         wait_for_all=True, fast_decode=True,
+                         crafted_liars=(), fast_decode_pad=False):
             self.calls = 0
             with mock.patch.object(pir_rpc, "_query_endpoint",
-                                   fake(liars, down)):
+                                   fake(liars, down,
+                                        crafted_liars=crafted_liars)):
                 return await \
                     retrieve_experimental_pir_threshold_authenticated_encrypted(
                         endpoints(count), N, 9, epoch=EPOCH,
@@ -228,7 +270,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                         expected_snapshot_sha256=SNAPSHOT,
                         threshold=threshold,
                         wait_for_all=wait_for_all,
-                        fast_decode=fast_decode)
+                        fast_decode=fast_decode,
+                        fast_decode_pad=fast_decode_pad)
 
         # N=12 k=6 e=3: honest and 3 liars, 1 verification
         # (enumeration would check C(12,6)=924 subsets).
@@ -239,6 +282,24 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.replicas_answered, 12)
             self.assertEqual(result.suspected_faulty_server_ids,
                              tuple(f"wait-{p}" for p in liars))
+        # Crafted fold-cancelling masks, 3 liars in radius:
+        # randomized folds decode with 1 verification, not 924.
+        result = await single(crafted_liars=(1, 5, 11))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-1", "wait-5", "wait-11"))
+        # 4 liars = e+1: erasure-guess, <=2 verifications vs 924.
+        result = await single(liars=(0, 4, 7, 10))
+        self.assertEqual(result.record, DATA[9])
+        self.assertLessEqual(result.trailer_verifications, 2)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-0", "wait-4", "wait-7", "wait-10"))
+        # Pad at N=12: constant C(12,6)+1=925, honest and liars.
+        for liars in [(), (1, 5, 11)]:
+            result = await single(liars=liars, fast_decode_pad=True)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.trailer_verifications, 925)
         # Down 2 + 2 liars: m=10, e=2.
         result = await single(liars=(3, 7), down=(0, 10))
         self.assertEqual(result.record, DATA[9])
