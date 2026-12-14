@@ -217,6 +217,95 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             False, delays=[0, 0, 0, 0.3, 0.3])
         self.assertLess(result.trailer_verifications, 10)
 
+    async def test_dummy_padding_simulates_reconstruction_xor(self):
+        # Down 3 of 5 (k=3): zero real subsets, so all 10 padded
+        # verifications are dummies; each must do k scaled XORs
+        # (gf256_table calls), not just a trailer verify.
+        queries = pir_rpc.make_experimental_threshold_queries(
+            N, 9, server_count=5, threshold=3)
+        counted = []
+        table_calls = []
+        real_table = pir_rpc.gf256_table
+        def counting_verify(data, trailer):
+            counted.append(trailer)
+            return False
+        def counting_table(coefficient):
+            table_calls.append(coefficient)
+            return real_table(coefficient)
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               self._fake(down=(0, 1, 2))), \
+                mock.patch.object(pir_rpc, "gf256_table",
+                                  counting_table):
+            with self.assertRaises(ExperimentalPirAbort):
+                await pir_rpc._retrieve_threshold_core(
+                    self._endpoints(), N, 9, epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT, queries=queries,
+                    mode="gf256-shamir-v1", reconstruction=3,
+                    timeout_seconds=5.0, wait_for_all=True,
+                    verify_trailer=counting_verify)
+        self.assertEqual(len(counted), 10)  # C(5,3)
+        self.assertGreaterEqual(len(table_calls), 30)  # 10 dummies x k
+        self.assertTrue(all(t[0] == 0 for t in counted))
+        # Success path unchanged with padding active.
+        result = await self._retrieve(True, down=(0, 4))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 10)
+        self.assertEqual(result.unique_trailer_verifications, 1)
+        self.assertEqual(result.suspected_faulty_server_ids, ())
+        # Control: early-exit is not padded.
+        result = await self._retrieve(
+            False, delays=[0, 0, 0, 0.3, 0.3])
+        self.assertLess(result.trailer_verifications, 10)
+
+    async def test_unanswered_named_wait_all_only(self):
+        result = await self._retrieve(True)
+        self.assertEqual(result.unanswered_server_ids, ())
+        result = await self._retrieve(True, down=(2,))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.unanswered_server_ids, ("wait-2",))
+        self.assertEqual(result.suspected_faulty_server_ids, ())
+        result = await self._retrieve(True, down=(0, 4))
+        self.assertEqual(result.unanswered_server_ids,
+                         ("wait-0", "wait-4"))
+        # Down and lying are reported separately, not conflated.
+        result = await self._retrieve(True, down=(0,), liars=(3,))
+        self.assertEqual(result.unanswered_server_ids, ("wait-0",))
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-3",))
+        # Control: early-exit cancels slow replicas; cancelled is
+        # not known-unanswered, so the field stays empty.
+        result = await self._retrieve(
+            False, delays=[0, 0, 0, 0.3, 0.3])
+        self.assertEqual(sorted(self.cancelled), [3, 4])
+        self.assertEqual(result.unanswered_server_ids, ())
+
+    async def test_abort_carries_local_diagnostics(self):
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._retrieve(True, liars=(0, 1, 2))
+        abort = caught.exception
+        self.assertEqual(abort.replicas_answered, 5)
+        self.assertEqual(abort.unanswered_server_ids, ())
+        self.assertEqual(abort.trailer_verifications, 10)  # C(5,3)
+        self.assertGreaterEqual(abort.unique_trailer_verifications, 1)
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._retrieve(True, down=(0, 1, 2))
+        abort = caught.exception
+        self.assertEqual(abort.replicas_answered, 2)
+        self.assertEqual(abort.unanswered_server_ids,
+                         ("wait-0", "wait-1", "wait-2"))
+        self.assertEqual(abort.trailer_verifications, 10)  # padded
+        # Control: early-exit fail-fast abort (quorum impossible)
+        # is unpadded and unanswered stays unknown.
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._retrieve(False, down=(0, 1, 2),
+                                 delays=[0, 0, 0, 0.3, 0.3])
+        abort = caught.exception
+        self.assertLess(abort.trailer_verifications, 10)
+        self.assertLess(abort.replicas_answered, 5)
+        self.assertEqual(abort.unanswered_server_ids, ())
+
     async def test_quantized_release_bucket_vs_control(self):
         async def timed(**kwargs):
             start = time.monotonic()

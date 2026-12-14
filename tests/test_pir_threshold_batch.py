@@ -229,6 +229,28 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.suspected_faulty_server_ids, ())
 
 
+    async def test_wait_all_batch_unanswered_union(self):
+        result = await self._batch([9], wait_for_all=True, down=(2,))
+        self.assertEqual(result.records, (DATA[9],))
+        self.assertEqual(result.replicas_answered, 16)
+        self.assertEqual(result.unanswered_server_ids, ("bat-2",))
+        self.assertEqual(result.suspected_faulty_server_ids, ())
+        result = await self._batch([9], wait_for_all=True)
+        self.assertEqual(result.unanswered_server_ids, ())
+        # Control: early-exit leaves it empty (cancelled != down).
+        result = await self._batch(
+            [9], delays=[0, 0, 0, 0.3, 0.3])
+        self.assertEqual(result.unanswered_server_ids, ())
+
+    async def test_wait_all_batch_abort_slot_diagnostics(self):
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._batch([9], wait_for_all=True,
+                              liars=(0, 1, 2))
+        abort = caught.exception
+        self.assertEqual(abort.replicas_answered, 5)
+        self.assertEqual(abort.unanswered_server_ids, ())
+        self.assertEqual(abort.trailer_verifications, 10)  # C(5,3)
+
     async def test_batch_release_bucket_invalid_and_timing(self):
         for bad in (-1, float("nan"), float("inf"), "1", True, 61):
             with self.assertRaises(ValueError):

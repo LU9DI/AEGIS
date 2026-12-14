@@ -1282,3 +1282,89 @@ elapsed>=0,4s cancelados=0 calls=20; controle early-exit
 distinguível (cancelados/elapsed<0,4); cancelamento chamador <1s.
 Regressão PaddedBatchTests+WaitAllTests 16/16. Residual: chegadas
 por réplica não escondidas. Sem claim privacidade/ZK. Só local.
+
+## PIR limiar: padding dummy simula XOR de reconstrução — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 36: dummy verifica trailer mas não executa o XOR
+escalado de k respostas de um subconjunto real — trabalho de CPU
+por verificação dummy < real, vazando m pela magnitude.
+Hipótese: cada dummy deriva k respostas da sessão, escala cada
+uma (gf256_table, coeficiente !=1) e XORa como ints antes de
+verificar, mesma forma do subconjunto real; trailer 1º byte 0.
+Residual: geração hash das respostas dummy difere da real;
+contagem/forma iguais não implicam tempo constante. Sem claim
+privacidade/ZK.
+Limiar, aprovação exige TODOS: core wait_all N=5 k=3 down 3
+(0 subconjuntos reais): verificações=10=C(5,3), chamadas
+gf256_table>=30=10 dummies x k (antes: 0), trailer dummy 1º
+byte 0; sucesso down 2: registro correto, verificações=10,
+unique=1, suspeitos vazio; controle early-exit verificações<10;
+regressão padding wait-all direcionada verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 39 (2026-12-14, local): APROVADO — dummy padding
+simula reconstrução (k respostas derivadas da sessão escaladas
+via gf256_table + XOR int) antes de verificar. Core wait_all
+down 3/5: verificações=10, gf256_table>=30, trailer dummy 1º
+byte 0; sucesso down 2 registro correto verificações=10
+unique=1; controle early-exit <10. Regressão padding
+single+batch 3/3. Residual: derivação hash dummy != resposta
+real, forma constante != tempo constante. Sem claim priv/ZK.
+Só local.
+
+## PIR limiar: réplicas sem resposta nomeadas no wait-all — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: wait_all sabe quais réplicas não responderam (down/snapshot
+errado/curta/timeout) mas só expõe contagem — operador não sabe
+quem investigar; suspeitos só cobre quem respondeu mentindo.
+Hipótese: unanswered_server_ids (local, nunca no fio) nas
+entradas single e batch (união sobre slots), só wait_all;
+early-exit vazio (canceladas != sem resposta). Sem claim
+privacidade/ZK; ausência não é prova de falha (rede/timeout).
+Limiar, aprovação exige TODOS: single wait_all down (2,) e
+(0,4) ids exatos, honesto vazio, down+liar separa unanswered de
+suspected; batch wait_all B=4 down (2,) união exata
+answered=16; controle early-exit unanswered vazio mesmo c/
+lentas canceladas; regressão wait-all/batch direcionada verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 40 (2026-12-14, local): APROVADO —
+unanswered_server_ids nas 8 entradas (single/batch x HMAC/RSA
+x 1D/2D via core), só wait_all, união sobre slots no batch.
+Single down (2,)/(0,4) ids exatos, honesto vazio, down+liar
+separados; batch B=4 down (2,) união exata answered=16;
+controle early-exit vazio c/ canceladas. Regressão direcionada
+6/6 + RSA single/batch 2/2. Ausência não é prova de falha.
+Sem claim priv/ZK. Só local.
+
+## PIR limiar: diagnósticos locais no abort — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: abort threshold não carrega diagnóstico — operador não sabe
+quantas responderam, quem não respondeu (wait_all) nem trabalho
+de verificação, embora o core saiba; sucesso já expõe tudo.
+Hipótese: ExperimentalPirAbort ganha atributos locais opcionais
+(replicas_answered, unanswered_server_ids, trailer_verifications,
+unique_trailer_verifications), preenchidos pelo core threshold;
+suspected fica vazio no abort (indefinido sem registro válido
+único). Batch: diagnósticos do slot que abortou. Defaults
+preservam outros caminhos de abort. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: wait_all 3 mentirosos abort
+answered=5 unanswered vazio verificações=10=C(5,3); wait_all
+down 3 abort answered=2 unanswered ids exatos verificações=10;
+controle early-exit abort (3 mentirosos rápidos) verificações
+<10 e unanswered vazio; batch wait_all slot aborta c/
+diagnósticos do slot (answered=5, verificações=10); regressão
+abort/wait-all direcionada verde. Abaixo=reprovado (reverter).
+Tentativa 1 ciclo 41: REPROVADA no controle — early-exit c/ 3
+mentirosos rápidos + 2 honestos lentos verifica os 10
+subconjuntos antes de abortar (quorum só impossível no fim),
+verificações=10 não <10. Mecanismo de diagnóstico não refutado.
+Re-pré-registro do controle: early-exit down 3 rápidos +
+honestos lentos aborta fail-fast (quorum impossível),
+verificações<10, answered<5, unanswered vazio; demais limiares
+iguais.
+Resultado ciclo 41 (2026-12-14, local): APROVADO após 1 tentativa
+reprovada registrada (controle, não mecanismo) — abort threshold
+carrega diagnósticos locais (answered, unanswered wait-all,
+verificações/únicas; suspected omitido, indefinido sem registro
+válido único). Wait_all 3 mentirosos answered=5 verificações=10;
+down 3 answered=2 unanswered exatos verificações=10; controle
+early-exit fail-fast verificações<10 unanswered vazio; batch
+wait_all diagnósticos do slot answered=5 verificações=10.
+Regressão completa wait-all+batch 24/24. Sem claim priv/ZK.
+Só local.

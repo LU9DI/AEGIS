@@ -1183,7 +1183,24 @@ _EXPERIMENTAL_TAG_DOMAIN = b"AEGIS-PIR-EXPERIMENTAL-ANSWER-TAG-v1\x00"
 
 
 class ExperimentalPirAbort(PirRpcError):
-    """Integrity check failed; the retrieval aborted with no record returned."""
+    """Integrity check failed; the retrieval aborted with no record returned.
+
+    Threshold retrievals attach local operator diagnostics
+    (answered count, wait-all unanswered ids, verification
+    counts); other abort paths leave the defaults. Suspected
+    faulty ids are not attached: without a unique tag-valid
+    record the suspicion set is undefined."""
+
+    def __init__(self, *args, replicas_answered: int = 0,
+                 unanswered_server_ids: tuple[str, ...] = (),
+                 trailer_verifications: int = 0,
+                 unique_trailer_verifications: int = 0):
+        super().__init__(*args)
+        self.replicas_answered = replicas_answered
+        self.unanswered_server_ids = unanswered_server_ids
+        self.trailer_verifications = trailer_verifications
+        self.unique_trailer_verifications = \
+            unique_trailer_verifications
 
 
 def _validate_experimental_authority_key(key: bytes) -> None:
@@ -1834,6 +1851,7 @@ class ExperimentalThresholdPirTransfer:
     unique_trailer_verifications: int = 0  # distinct (data,trailer)
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     suspected_faulty_server_ids: tuple[str, ...] = ()
+    unanswered_server_ids: tuple[str, ...] = ()  # wait-all only
     transport: str = ("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                       "per-replica HMAC-SHA256 PSK, fresh session + "
                       "query-digest-bound responses, nonce replay cache; "
@@ -2035,31 +2053,38 @@ async def _retrieve_threshold_core(
         # Pad trailer verifications to C(N, reconstruction): with
         # m < N answers (down/wrong-snapshot/short) only C(m, k)
         # real subsets exist, and the missing verification work
-        # would leak m via CPU/time. Dummy blobs derive from the
-        # session; the trailer's first byte is zeroed so an RSA
-        # verifier always runs its pow (value < modulus) instead
-        # of early-rejecting. Dummies never count as found/unique.
-        # Reconstruction XOR of absent subsets is not simulated,
-        # and constant count is not constant time.
+        # would leak m via CPU/time. Each dummy also simulates
+        # the reconstruction itself: k session-derived answers,
+        # each scaled (gf256_table, coefficient != 1) and XORed
+        # as ints, the same shape as a real subset. The trailer's
+        # first byte is zeroed so an RSA verifier always runs its
+        # pow (value < modulus) instead of early-rejecting.
+        # Dummies never count as found/unique. Hash derivation of
+        # dummy answers still differs from real answers, and
+        # constant count/shape is not constant time.
         target_verifications = math.comb(len(endpoints), reconstruction)
         dummy_index = 0
         while verifications < target_verifications:
-            blob = b"".join(
-                hashlib.sha256(session + b"dummy-verify"
-                               + dummy_index.to_bytes(4, "big")
-                               + block.to_bytes(2, "big")).digest()
-                for block in range(
-                    (record_bytes + 31) // 32))[:record_bytes]
+            combined = 0
+            for member in range(reconstruction):
+                answer = b"".join(
+                    hashlib.sha256(
+                        session + b"dummy-verify"
+                        + dummy_index.to_bytes(4, "big")
+                        + member.to_bytes(2, "big")
+                        + block.to_bytes(2, "big")).digest()
+                    for block in range(
+                        (record_bytes + 31) // 32))[:record_bytes]
+                combined ^= int.from_bytes(
+                    answer.translate(gf256_table(member + 2)),
+                    "little")
+            blob = combined.to_bytes(record_bytes, "little")
             dummy_index += 1
             trailer = b"\x00" + blob[data_bytes + 1:]
             verify_trailer(blob[:data_bytes], trailer)
             verifications += 1
     if record is None and wait_for_all and len(found) == 1:
         record = next(iter(found))
-    if record is None:
-        raise ExperimentalPirAbort(
-            "no unique tag-verified threshold reconstruction; retrieval "
-            "aborted, no record returned")
     # Suspected faulty (wait_for_all only): answered replicas in no
     # tag-valid subset. Sound only if >=reconstruction honest
     # replicas answered; a cancellation forgery could mislabel, so
@@ -2067,8 +2092,26 @@ async def _retrieve_threshold_core(
     suspected = tuple(sorted(
         x for x, _ in answered if x not in valid_members)) \
         if wait_for_all else ()
+    # Unanswered (wait-all only): replicas that produced no
+    # usable answer (down/wrong snapshot/short/timeout). Local
+    # operator metadata, never sent on the wire; absence is not
+    # proof of fault. Early-exit leaves it empty: cancelled
+    # replicas are not known to be unanswered.
+    answered_xs = {x for x, _ in answered}
+    unanswered = tuple(
+        x for x, _ in queries if x not in answered_xs) \
+        if wait_for_all else ()
+    if record is None:
+        raise ExperimentalPirAbort(
+            "no unique tag-verified threshold reconstruction; retrieval "
+            "aborted, no record returned",
+            replicas_answered=len(answered),
+            unanswered_server_ids=tuple(
+                endpoints[x - 1].server_id for x in unanswered),
+            trailer_verifications=verifications,
+            unique_trailer_verifications=len(unique_blobs))
     return (record, len(answered), suspected, verifications,
-            len(unique_blobs))
+            len(unique_blobs), unanswered)
 
 
 async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
@@ -2110,7 +2153,7 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
     queries = make_experimental_threshold_queries(
         item_count, target_index, server_count=len(endpoints),
         threshold=threshold)
-    record, answered, suspected, verifications, unique = \
+    record, answered, suspected, verifications, unique, unanswered = \
         await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
@@ -2130,7 +2173,9 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
         trailer_verifications=verifications,
         unique_trailer_verifications=unique,
         suspected_faulty_server_ids=tuple(
-            endpoints[x - 1].server_id for x in suspected))
+            endpoints[x - 1].server_id for x in suspected),
+        unanswered_server_ids=tuple(
+            endpoints[x - 1].server_id for x in unanswered))
 
 
 async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
@@ -2170,7 +2215,7 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
         item_count, target_index, server_count=len(endpoints),
         privacy_threshold=privacy_threshold)
     reconstruction = 2 * privacy_threshold + 1
-    record, answered, suspected, verifications, unique = \
+    record, answered, suspected, verifications, unique, unanswered = \
         await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
@@ -2191,6 +2236,8 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
         unique_trailer_verifications=unique,
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected),
+        unanswered_server_ids=tuple(
+            endpoints[x - 1].server_id for x in unanswered),
         transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                    "per-replica HMAC-SHA256 PSK, fresh session + "
                    "query-digest-bound responses, nonce replay cache; "
@@ -2250,7 +2297,7 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
             authority_public_key, epoch=epoch, index=target_index,
             data=data, signature=trailer)
 
-    record, answered, suspected, verifications, unique = \
+    record, answered, suspected, verifications, unique, unanswered = \
         await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
@@ -2272,7 +2319,9 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
         unique_trailer_verifications=unique,
         authority="rsa-pkcs1v15-sha256 signature (public key only)",
         suspected_faulty_server_ids=tuple(
-            endpoints[x - 1].server_id for x in suspected))
+            endpoints[x - 1].server_id for x in suspected),
+        unanswered_server_ids=tuple(
+            endpoints[x - 1].server_id for x in unanswered))
 
 
 async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_inner(
@@ -2329,7 +2378,7 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
             authority_public_key, epoch=epoch, index=target_index,
             data=data, signature=trailer)
 
-    record, answered, suspected, verifications, unique = \
+    record, answered, suspected, verifications, unique, unanswered = \
         await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=None, data_bytes=data_bytes,
@@ -2352,6 +2401,8 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
         authority="rsa-pkcs1v15-sha256 signature (public key only)",
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected),
+        unanswered_server_ids=tuple(
+            endpoints[x - 1].server_id for x in unanswered),
         transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                    "per-replica HMAC-SHA256 PSK, fresh session + "
                    "query-digest-bound responses, nonce replay cache; "
@@ -2429,6 +2480,7 @@ class ExperimentalThresholdBatchPirTransfer:
     trailer_verifications: int = 0  # summed over slots
     unique_trailer_verifications: int = 0  # summed over slots
     suspected_faulty_server_ids: tuple[str, ...] = ()
+    unanswered_server_ids: tuple[str, ...] = ()  # wait-all only
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     experimental: bool = True
     is_production_secure: bool = False
@@ -2526,8 +2578,8 @@ async def _retrieve_threshold_batch_core_inner(
             else make_experimental_threshold_queries(
                 item_count, target, server_count=len(endpoints),
                 threshold=threshold))
-        record, answered, _suspected, _verifications, _unique = \
-            await _retrieve_threshold_core(
+        record, answered, _suspected, _verifications, _unique, \
+            _unanswered = await _retrieve_threshold_core(
             endpoints, item_count, target, epoch=epoch,
             authority_key=authority_key, data_bytes=data_bytes,
             expected_snapshot_sha256=expected_snapshot_sha256,
@@ -2539,7 +2591,8 @@ async def _retrieve_threshold_batch_core_inner(
             trailer_bytes=trailer_bytes,
             verify_trailer=(verify_factory(target)
                             if verify_factory is not None else None))
-        return record, answered, _suspected, _verifications, _unique
+        return (record, answered, _suspected, _verifications,
+                _unique, _unanswered)
 
     tasks = [asyncio.ensure_future(run_slot(target))
              for _, target in slots]
@@ -2568,13 +2621,16 @@ async def _retrieve_threshold_batch_core_inner(
     verifications = 0
     unique_verifications = 0
     suspected: set[int] = set()
+    unanswered: set[int] = set()
     for (position, _), (record, slot_answered, slot_suspected,
-                        slot_verifications, slot_unique) in zip(
+                        slot_verifications, slot_unique,
+                        slot_unanswered) in zip(
             slots, results, strict=True):
         answered += slot_answered
         verifications += slot_verifications
         unique_verifications += slot_unique
         suspected.update(slot_suspected)
+        unanswered.update(slot_unanswered)
         if position is not None:
             records[position] = record
     return ExperimentalThresholdBatchPirTransfer(
@@ -2593,6 +2649,8 @@ async def _retrieve_threshold_batch_core_inner(
         unique_trailer_verifications=unique_verifications,
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in sorted(suspected)),
+        unanswered_server_ids=tuple(
+            endpoints[x - 1].server_id for x in sorted(unanswered)),
         authority=authority_label)
 
 
