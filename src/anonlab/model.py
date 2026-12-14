@@ -454,7 +454,11 @@ def normalize_alias(alias: object) -> str:
                  "reembolso", "refund",  # cycle 370
                  "assinatura", "subscription",  # 375
                  "cancelamento", "cancellation",  # 380
-                 "fatura", "invoice")  # cycle 385
+                 "fatura", "invoice",  # cycle 385
+                 "emprestimo", "loan",  # cycle 390
+                 "cartao", "card",  # cycle 395
+                 "senha", "password",  # cycle 400
+                 "credito", "credit")  # cycle 405
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -765,7 +769,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"\s*[:=]\s*\S+"
     r"|\b(?:diagn[o\u00f3]stico|diagnosis)\s*[:=]\s*\S+"
     r"|\b(?:medicamento|medication)\s*[:=]\s*\S+"
-    r"|\b(?:alergia|allergy)\s*[:=]\s*\S+)")
+    r"|\b(?:alergia|allergy)\s*[:=]\s*\S+"
+    r"|\b(?:cirurgia|surgery)\s*[:=]\s*\S+"  # 391
+    r"|\b(?:gravidez|pregnancy)\s*[:=]\s*\S+"  # 396
+    r"|\b(?:vacina|vaccine)\s*[:=]\s*\S+"  # 401
+    r"|\b(?:terapia|therapy)\s*[:=]\s*\S+)")  # 406
 
 
 @dataclass(frozen=True, slots=True)
@@ -856,6 +864,35 @@ class TabWorkspace:
         # deddebme, sigea) impersonates the principal.
         # Cycle 383: hyphen-split reserved label (aur-ix,
         # em-bedded, ae-gis) likewise.
+        # Cycle 393: vowel-swapped reserved label (aurex,
+        # aigis, imbidded): same length, vowel positions and
+        # consonant skeleton as a reserved label.
+        def _vowel_swap(label: str) -> bool:
+            return any(
+                len(label) == len(r) and label != r and all(
+                    (a in "aeiou") == (b in "aeiou")
+                    and (a in "aeiou" or a == b)
+                    for a, b in zip(label, r))
+                for r in ("aurix", "embedded", "aegis"))
+        # Cycle 398: dot-split reserved (a.u.r.i.x).
+        # Cycle 403: aegis with an extra edge letter.
+        if any(_vowel_swap(label) for label in labels) \
+                or "".join(labels) in (
+                    "aurix", "embedded", "aegis") \
+                and len(labels) > 1 \
+                or any(len(label) == 6 and (
+                    label[1:] == "aegis" or label[:-1] == "aegis")
+                    for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 388: adjacent-transposed reserved label
+        # (aruix, aeigs, emebdded) impersonates it too.
+        if any(label not in ("aurix", "embedded", "aegis")
+               and any(label[:i] + label[i + 1] + label[i]
+                       + label[i + 2:]
+                       in ("aurix", "embedded", "aegis")
+                       for i in range(len(label) - 1))
+               for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
         if any(label[::-1] in ("aurix", "embedded", "aegis")
                or ("-" in label and label.replace("-", "")
                    in ("aurix", "embedded", "aegis"))
@@ -1005,7 +1042,12 @@ class TabWorkspace:
         # Cycle 379: terminal control (ESC/NUL/DEL) in
         # draft/queue/overlay payload; newline/tab/CR legal.
         if any((ord(c) < 32 and c not in "\n\t\r")
-               or ord(c) == 127 for c in text):
+               or ord(c) == 127 for c in text) or any(
+                # Cycle 389: lone CR overwrites the line
+                # (draft/queue/overlay); CRLF/LF stay legal.
+                c == "\r" and (i + 1 == len(text)
+                                or text[i + 1] != "\n")
+                for i, c in enumerate(text)):
             raise ValueError("payload has control characters")
         if _CREDENTIAL_PATTERNS.search(text):
             raise PermissionError(
@@ -1322,7 +1364,8 @@ def _check_local_ref(ref: object) -> str:
             # Cycle 294: spoofing chars in ref/link.
             or any(c in _SPOOF_CHARS for c in ref)
             # Cycle 298: segment edge "-" or "." dressing.
-            or any(seg[:1] in "-." or seg[-1:] in "-."
+            # Cycle 394: "_" segment edge dressing too.
+            or any(seg[:1] in "-._" or seg[-1:] in "-._"
                    for seg in ref[len("aurix:"):].split("/"))):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
@@ -1406,7 +1449,9 @@ class EmbeddedAurix:
         # Cycle 178: bounded query, refused before the engine.
         if not isinstance(query, str) or not query.strip() \
                 or len(query) > 512 or any(
-                    ord(c) < 32 or ord(c) == 127 for c in query):
+                    ord(c) < 32 or ord(c) == 127
+                    or c in _SPOOF_CHARS  # cycle 404
+                    for c in query):
             # Cycle 233: control chars never reach the engine.
             raise ValueError("query must be bounded text")
         results = self._engine.search(query)
@@ -2081,6 +2126,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 37 == 0 for c in coeffs):  # cycle 372
         return True
+    if all(c % 41 == 0 for c in coeffs):  # cycle 397
+        return True
+    if all(coeffs[i] == coeffs[i % 10]  # cycle 407 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 5)):
+        return True
     if all(coeffs[i] == coeffs[i % 9]  # cycle 382
            for i in range(len(coeffs))):
         return True
@@ -2141,6 +2194,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 387
             b >= 128 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 392
+            b < 128 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 402
+            rho0[i] == rho0[i % 9] for i in range(32)):
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

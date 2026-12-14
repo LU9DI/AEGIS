@@ -5548,3 +5548,82 @@ Testes: 368-387 20/20; test_simulator 293/294, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 388-392: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+388 superficie: origem rotulo reservado com transposicao
+adjacente (aruix, aeigs, emebdded) recusada open+grant;
+outra.aegis abre.
+389 offline: rascunho/fila com CR isolado recusado sem
+gravar/enfileirar; CRLF/LF ok.
+390 namespace: curto + emprestimo/loan concatenado
+(metaemprestimo, loanmeta) recusado
+normalize/status/register, claim nao verifica;
+lojaemprestimo ok.
+391 overlay: cirurgia/surgery rotulado recusado
+paste+confirmacao; texto legitimo passa.
+392 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+<128 nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 393-407: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+393 superficie: rotulo reservado com vogais trocadas
+(aurex, aigis, imbidded) recusado open+grant; outra.aegis abre.
+394 offline: ref com segmento borda "_" (_guia, guia_)
+recusada put; guia_ok ok.
+395 namespace: curto + cartao/card (metacartao, cardmeta)
+recusado; lojacartao ok.
+396 overlay: gravidez/pregnancy rotulado recusado
+paste+confirmacao; texto legitimo passa.
+397 PQ (sem claim PQ): coeficientes t multiplos de 41
+recusados puro/hibrido; legitimo valida.
+398 superficie: reservado partido por ponto (a.u.r.i.x,
+a.e.g.i.s, e.m.b.e.d.d.e.d) recusado open+grant; outra.aegis abre.
+399 offline: item com >64 links recusado put; 64 ok.
+400 namespace: curto + senha/password (metasenha,
+passwordmeta) recusado; lojsenha ok.
+401 overlay: vacina/vaccine rotulado recusado
+paste+confirmacao; texto legitimo passa.
+402 PQ (sem claim PQ): rho periodo 9 exato recusado
+puro/hibrido; legitimo valida.
+403 superficie: aegis com letra extra borda (aegisz,
+aegisx, zaegis) recusado open+grant; outra.aegis abre.
+404 offline: busca embutida com spoof char recusada
+antes do engine; busca legitima ok.
+405 namespace: curto + credito/credit (metacredito,
+creditmeta) recusado; lojacredito ok.
+406 overlay: terapia/therapy rotulado recusado
+paste+confirmacao; texto legitimo passa.
+407 PQ (sem claim PQ): coeficientes t periodo 10 exato
+recusados puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 388-407 (2026-12-14): 19/20 aprovados nos
+limiares pre-registrados; 399 reprovado/nao enviado
+(links>64 conflita cap 256 legitimo do ciclo 154;
+cap mantido, negativo registrado como no 360).
+388 aruix/aeigs/emebdded recusados open+grant.
+389 rascunho/fila CR isolado recusados sem gravar,
+CRLF/LF ok. 390 metaemprestimo/loanmeta recusados;
+lojaemprestimo ok. 391 cirurgia/surgery recusados
+paste+confirmacao. 392 rho <128 nao-constante
+recusado puro/hibrido. 393 aurex/aigis/imbidded
+recusados open+grant. 394 ref borda "_" recusada,
+guia_ok ok. 395 metacartao/cardmeta recusados;
+lojacartao ok. 396 gravidez/pregnancy recusados.
+397 t multiplo de 41 recusado puro/hibrido.
+398 a.u.r.i.x/a.e.g.i.s/e.m.b.e.d.d.e.d recusados.
+400 metasenha/passwordmeta recusados; lojsenha ok.
+401 vacina/vaccine recusados. 402 rho periodo 9
+recusado puro/hibrido. 403 aegisz/aegisx/zaegis
+recusados open+grant. 404 busca com spoof recusada,
+legitima ok. 405 metacredito/creditmeta recusados;
+lojacredito ok. 406 terapia/therapy recusados.
+407 t periodo 10 exato recusado puro/hibrido
+(guarda de exatidao 1/2/5 apos 55 erros na 1a rodada).
+Testes: 388-407 20/20 (399 = controle do negativo);
+test_simulator 313/314, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.

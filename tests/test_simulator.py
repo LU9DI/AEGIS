@@ -4040,3 +4040,192 @@ class Cycles120To124Tests(unittest.TestCase):
                 validate_key_record(KeyRecord(
                     kem + "+x25519", key + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_388_surface_origin_transposed_reserved(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("aruix", "aeigs", "emebdded"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def test_389_offline_draft_queue_lone_cr(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        with self.assertRaises(ValueError):
+            e.save_draft("aurix:a", "linha\routra")
+        with self.assertRaises(ValueError):
+            e.queue_action("enviar", "linha\routra")
+        self.assertIsNone(e.draft("aurix:a"))
+        self.assertEqual(e.pending_actions, ())
+        e.save_draft("aurix:a", "linha1\r\nlinha2")
+        self.assertEqual(e.queue_action("enviar", "ok\n"), 1)
+
+    def test_390_namespace_short_emprestimo_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaemprestimo", "loanmeta"))
+        self.assertEqual(normalize_alias("lojaemprestimo"),
+                         "lojaemprestimo")
+
+    def test_391_overlay_surgery_labelled(self) -> None:
+        self._overlay_bad(
+            ("cirurgia: exemplo", "surgery: exemplo"),
+            "a cirurgia do personagem esta no livro")
+
+    def test_392_pq_ml_kem_rho_low_bit(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        rho = bytes([(37 * i + 11) % 128 for i in range(32)])
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytes([7]) * (size - 32) + rho
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_393_surface_origin_vowel_swap_reserved(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("aurex", "aigis", "imbidded"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def test_394_offline_ref_underscore_edge(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for bad in ("aurix:_guia", "aurix:guia_"):
+            with self.assertRaises(ValueError):
+                e.put(ContentItem(bad, "A", "corpo", ()))
+        e.put(ContentItem("aurix:guia_ok", "A", "corpo", ()))
+        self.assertEqual(e.refs(), ("aurix:guia_ok",))
+
+    def test_395_namespace_short_cartao_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacartao", "cardmeta"))
+        self.assertEqual(normalize_alias("lojacartao"),
+                         "lojacartao")
+
+    def test_396_overlay_pregnancy_labelled(self) -> None:
+        self._overlay_bad(
+            ("gravidez: exemplo", "pregnancy: exemplo"),
+            "a gravidez da personagem esta no livro")
+
+    def test_397_pq_ml_kem_coeffs_multiple41(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            key = self._kem_key(
+                size, [41 * ((37 * i) % 80 + 1)
+                       for i in range(n)])
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_398_surface_origin_dot_split_reserved(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("a.u.r.i.x", "a.e.g.i.s",
+                    "e.m.b.e.d.d.e.d"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def test_399_offline_links_cap_rejected_cycle(self) -> None:
+        # Negative recorded: tightening links to 64 would
+        # break the cycle-154 cap control (256 links legit),
+        # so cycle 399 was not shipped; cap stays 256.
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.put(ContentItem("aurix:cap", "T", "corpo",
+                          tuple(f"aurix:l{i}"
+                                for i in range(256))))
+        with self.assertRaises(ValueError):
+            e.put(ContentItem("aurix:over", "T", "corpo",
+                              tuple(f"aurix:l{i}"
+                                    for i in range(257))))
+
+    def test_400_namespace_short_senha_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metasenha", "passwordmeta"))
+        self.assertEqual(normalize_alias("lojsenha"), "lojsenha")
+
+    def test_401_overlay_vaccine_labelled(self) -> None:
+        self._overlay_bad(
+            ("vacina: exemplo", "vaccine: exemplo"),
+            "a vacina do catalogo esta na prateleira")
+
+    def test_402_pq_ml_kem_rho_period9(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        rho = bytes([11, 47, 83, 129, 201, 55, 170, 90, 33][i % 9]
+                    for i in range(32))
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytes([7]) * (size - 32) + rho
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_403_surface_origin_aegis_edge_letter(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("aegisz", "aegisx", "zaegis"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def test_404_offline_search_spoof_char(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        for bad in ("guia\u200b", "guia\u202e"):
+            with self.assertRaises(ValueError):
+                e.search(bad)
+        self.assertTrue(e.search("guia"))
+
+    def test_405_namespace_short_credito_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacredito", "creditmeta"))
+        self.assertEqual(normalize_alias("lojacredito"),
+                         "lojacredito")
+
+    def test_406_overlay_therapy_labelled(self) -> None:
+        self._overlay_bad(
+            ("terapia: exemplo", "therapy: exemplo"),
+            "a terapia do personagem esta no livro")
+
+    def test_407_pq_ml_kem_coeffs_period10(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            pat = [101, 2002, 303, 2404, 505, 2606, 707,
+                   2808, 909, 1111]
+            key = self._kem_key(size, [pat[i % 10]
+                                       for i in range(n)])
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
