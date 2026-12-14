@@ -2264,3 +2264,101 @@ class Cycles120To124Tests(unittest.TestCase):
                     kem + "+x25519",
                     bytes(key) + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_208_surface_numeric_origin(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); s.open_space("loja.aegis")
+        for bad in ("127.0.0.1", "999.1", "12345"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+
+    def test_209_offline_max_items_cap(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine(max_items=100_001)
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine.import_cache(
+                OfflineFirstEngine().export_cache(),
+                max_items=100_001)
+        self.assertEqual(
+            OfflineFirstEngine(max_items=100_000).refs(), ())
+
+    def test_210_namespace_digit_prefix_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("123meta", "1api", "99root",
+                           "meu-123meta"))
+        for ok in ("loja123", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_211_overlay_space_separated_secret(self) -> None:
+        self._overlay_bad(
+            ("api_key abc123def456ghi789",
+             "senha abc123def456ghi789"),
+            "senha guardada no cofre sem valor")
+
+    def test_212_pq_ml_kem_sparse_rho(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytearray(bytes([7]) * size)
+            key[-32:] = bytes(31) + b"\x07"
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, bytes(key)))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", bytes(key) + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_213_surface_grant_expiry_bound(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis"); b = s.open_space("ia.aegis")
+        for bad in (0, -1, 253_402_300_800):
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", "ia.aegis", "paste-text", bad)
+        s.grant("loja.aegis", "ia.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            s.transfer_selection(a, b, "texto", now=1_000), "texto")
+
+    def test_214_offline_tokenless_search(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo comum", ())])
+        for bad in ("!!!", "---", "   "):
+            with self.assertRaises(ValueError):
+                e.search(bad)
+        self.assertEqual(len(e.search("comum")), 1)
+
+    def test_215_namespace_digit_split_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("goo2gle", "face3book", "sup4port",
+                           "meu-goo2gle"))
+        for ok in ("loja2", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_216_overlay_single_quoted_secret(self) -> None:
+        self._overlay_bad(
+            ("{'api_key': 'abc123def456'}",
+             "{'private_key': 'abc123def456'}"),
+            "chave guardada no cofre sem valor")
+
+    def test_217_pq_ml_kem_t_parity(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        # Coefficients 2,4 (both even) per 3-byte group:
+        # c0=2, c1=4 -> bytes 02 40 00.
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            t = bytes([2, 64, 0]) * ((size - 32) // 3)
+            key = t + bytes([7]) * 32
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))

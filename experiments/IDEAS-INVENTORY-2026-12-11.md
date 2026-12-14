@@ -4804,3 +4804,53 @@ Testes: 198-207 10/10; test_simulator 113/114,
 ausente). 43/29. AGPL provavel nao aplicada. Sem
 claim privacidade/ZK/PQ. So local, sem
 push/merge/deploy.
+
+## Ciclos 208-217: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+208 superficie: origem numerica/IP-literal (127.0.0.1,
+999.1, 12345) recusada em open e grant; loja.aegis ok.
+209 offline: max_items >100_000 recusado no construtor
+e no import_cache; max_items=100_000 ok.
+210 namespace: marca/reservado com digitos de prefixo
+(123meta, 1api, 99root, meu-123meta) recusado
+normalize/status/register, claim nao verifica;
+loja123/metodo ok.
+211 overlay: segredo rotulado separado por espaco
+(api_key <token12+>, senha <token12+>) recusado
+paste+confirmacao; texto legitimo sobre senha passa.
+212 PQ (sem claim PQ): ml-kem com rho esparso
+(<=2 bytes nao-zero em 32) recusado puro e em
+hibrido; legitimo denso valida.
+213 superficie: grant com expires_at <=0 ou
+>253402300799 recusado sem criar; grant legitimo
+transfere.
+214 offline: busca sem token alfanumerico (!!!, ---)
+recusada; busca legitima retorna.
+215 namespace: marca/reservado partido por digito
+interno (goo2gle, face3book, sup4port, meu-goo2gle)
+recusado normalize/status/register, claim nao
+verifica; loja2/metodo ok.
+216 overlay: segredo rotulado com aspas simples
+({'api_key': '...'}, 'private_key': '...') recusado
+paste+confirmacao; texto legitimo passa.
+217 PQ (sem claim PQ): ml-kem com coeficientes t
+todos da mesma paridade (degenerado) recusado puro
+e em hibrido; legitimo misto valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 208-217 (2026-12-14): 10/10 aprovados nos
+limiares. 208 origem numerica/IP recusada open+grant.
+209 max_items>100_000 recusado construtor/import.
+210 123meta/1api/99root/meu-123meta recusados
+normalize/status/register/claim. 211 segredo rotulado
+por espaco recusado paste+confirmacao. 212 rho
+esparso recusado puro/hibrido. 213 expires_at fora de
+1..253402300799 recusado, legitimo transfere. 214
+busca sem token recusada. 215 goo2gle/face3book/
+sup4port/meu-goo2gle recusados. 216 segredo aspas
+simples recusado paste+confirmacao. 217 t mesma
+paridade recusado puro/hibrido. Testes: 208-217
+10/10; test_simulator 123/124, 1 erro ambiente
+pre-existente (cryptography ausente). 43/29. AGPL
+provavel nao aplicada. Sem claim privacidade/ZK/PQ.
+So local, sem push/merge/deploy.

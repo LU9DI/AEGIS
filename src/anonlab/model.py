@@ -354,6 +354,15 @@ def normalize_alias(alias: object) -> str:
         return any(t == n * k for n in short for k in (2, 3)) \
             or any(t[:i] in short and t[i:] in short
                    for i in range(3, len(t) - 2))
+    # Cycle 210: digit-prefixed brand/reserved (123meta,
+    # 1api); cycle 215: digit-split brand (goo2gle).
+    def _digit_affix(t: str) -> bool:
+        names = _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
+        stripped = t.lstrip("0123456789")
+        if stripped != t and stripped in names:
+            return True
+        return any(c.isdigit() for c in t) and \
+            "".join(c for c in t if not c.isdigit()) in names
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
@@ -366,8 +375,9 @@ def normalize_alias(alias: object) -> str:
             or _edit1(variant) or _reversed(variant)
             or _short_affix(variant) or _short_combo(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
-            or any(_digit_suffix(seg)
+            or any(_digit_suffix(seg) or _digit_affix(seg)
                    for seg in folded.split("-")) \
+            or _digit_affix(compact) \
             or _digit_suffix(compact) \
             or compact in _RESERVED_ALIASES \
             or compact in _OBVIOUS_BRAND_ALIASES \
@@ -583,7 +593,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r'|"(?:private_key|private_key_id)"\s*:\s*"[^"]+"'
     r"|\bprivate_key(?:_id)?\s*[:=]\s*\S+"
     # Cycle 206: long token as URL userinfo, no password.
-    r"|[a-z][a-z0-9+.-]*://[^\s/@:]{16,}@)")
+    r"|[a-z][a-z0-9+.-]*://[^\s/@:]{16,}@"
+    # Cycle 211: labelled secret separated by whitespace.
+    r"|\b(?:api[ _-]?key|access[_-]?token|client[_-]?secret"
+    r"|password|senha)\s+[A-Za-z0-9._~+/-]{12,}"
+    # Cycle 216: single-quoted labelled secret (dict repr).
+    r"|'(?:access_token|refresh_token|client_secret|password"
+    r"|senha|api_key|private_key(?:_id)?)'\s*:\s*'[^']+')")
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,6 +641,10 @@ class TabWorkspace:
         # Cycle 133: DNS label rules -- no hyphen-edge labels,
         # label <= 63, total <= 253 (lookalike principals).
         labels = canonical.split(".")
+        # Cycle 208: numeric/IP-literal origin is not a
+        # named principal (127.0.0.1, 12345).
+        if all(label.isdigit() for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
         if len(canonical) > 253 or any(
                 not 1 <= len(label) <= 63 or not _re.match(
                     r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$", label)
@@ -709,9 +729,11 @@ class TabWorkspace:
               scope: str, expires_at: int) -> TabGrant:
         if not isinstance(scope, str) or scope not in TAB_GRANT_SCOPES:
             raise ValueError(f"unknown grant scope: {scope!r}")
+        # Cycle 213: bounded expiry (no eternal/negative grant).
         if not isinstance(expires_at, int) or isinstance(
-                expires_at, bool):
-            raise ValueError("expires_at must be an integer")
+                expires_at, bool) or not 1 <= expires_at \
+                <= 253_402_300_799:
+            raise ValueError("expires_at out of bounds")
         source = self._canonical_origin(source_origin)
         target = self._canonical_origin(target_origin)
         # Cycle 188: no grant to/from a reserved-origin
@@ -1217,9 +1239,10 @@ class OfflineFirstEngine:
 
     def __init__(self, items=(), codec: CacheCodec | None = None,
                  max_items: int = 10_000):
+        # Cycle 209: cache bound itself is bounded.
         if not isinstance(max_items, int) or isinstance(
-                max_items, bool) or max_items < 1:
-            raise ValueError("max_items must be a positive integer")
+                max_items, bool) or not 1 <= max_items <= 100_000:
+            raise ValueError("max_items out of bounds")
         self._max_items = max_items
         self._cache: dict[str, ContentItem] = {}
         self._index: dict[str, set[str]] = {}
@@ -1273,8 +1296,12 @@ class OfflineFirstEngine:
         if not isinstance(query, str) or not query.strip() \
                 or len(query) > 512:
             raise ValueError("query must be bounded text")
+        tokens = re.findall(r"[a-z0-9]+", query.lower())
+        # Cycle 214: tokenless query is not a search.
+        if not tokens:
+            raise ValueError("query must contain a token")
         hits: set[str] = set()
-        for token in re.findall(r"[a-z0-9]+", query.lower()):
+        for token in tokens:
             hits |= self._index.get(token, set())
         # Cycle 179: bounded materialization, like cycle 168.
         if len(hits) > 256:
@@ -1651,8 +1678,15 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     # Cycles 202/207: degenerate t -- all coefficients
     # equal, or sparse (>50% zero) -- is never a real
     # encapsulation key (dense, near-uniform mod q).
-    return len(set(coeffs)) == 1 or \
-        coeffs.count(0) * 2 > len(coeffs)
+    if len(set(coeffs)) == 1 or \
+            coeffs.count(0) * 2 > len(coeffs):
+        return True
+    # Cycle 212: rho is a 32-byte seed; <=2 nonzero bytes
+    # is never a real seed. Cycle 217: t coefficients all
+    # of one parity is likewise degenerate (near-uniform).
+    if sum(1 for b in key[-32:] if b) <= 2:
+        return True
+    return all(c % 2 == coeffs[0] % 2 for c in coeffs)
 
 
 def validate_key_record(record: object) -> KeyRecord:
