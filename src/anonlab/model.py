@@ -482,7 +482,15 @@ def normalize_alias(alias: object) -> str:
                  "bloco", "block",  # cycle 510
                  "andar", "floor",  # cycle 515
                  "nivel", "level",  # cycle 520
-                 "zona", "zone")  # cycle 525
+                 "zona", "zone",  # cycle 525
+                 "unidade", "unit",  # cycle 530
+                 "lote", "lot",  # cycle 535
+                 "setor", "sector",  # cycle 540
+                 "regiao", "region",  # cycle 545
+                 "distrito", "district",  # cycle 550
+                 "municipio", "municipality",  # 555
+                 "provincia", "province",  # cycle 560
+                 "continente", "continent")  # 565
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -828,7 +836,16 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:hidrata[c\u00e7][a\u00e3]o|hydration)"
     r"\s*[:=]\s*\S+"  # 516
     r"|\b(?:mobilidade|mobility)\s*[:=]\s*\S+"  # 521
-    r"|\b(?:fadiga|fatigue)\s*[:=]\s*\S+)")  # 526
+    r"|\b(?:fadiga|fatigue)\s*[:=]\s*\S+"  # 526
+    r"|\b(?:apetite|appetite)\s*[:=]\s*\S+"  # 531
+    r"|\b(?:humor|mood)\s*[:=]\s*\S+"  # 536
+    r"|\b(?:energia|energy)\s*[:=]\s*\S+"  # 541
+    r"|\b(?:estresse|stress)\s*[:=]\s*\S+"  # 546
+    r"|\b(?:ansiedade|anxiety)\s*[:=]\s*\S+"  # 551
+    r"|\b(?:depress[a\u00e3]o|depression)"
+    r"\s*[:=]\s*\S+"  # cycle 556
+    r"|\b(?:ins[o\u00f4]nia|insomnia)\s*[:=]\s*\S+"  # 561
+    r"|\b(?:tontura|dizziness)\s*[:=]\s*\S+)")  # 566
 
 
 @dataclass(frozen=True, slots=True)
@@ -1185,8 +1202,15 @@ class TabWorkspace:
         grant = TabGrant(source, target, scope, expires_at)
         # Cycle 153: exact duplicate is idempotent; distinct
         # grants are capped (unbounded list = scan/memory DoS).
-        if grant in self._grants:
-            return grant
+        for existing in self._grants:  # cycle 538
+            if existing == grant:
+                return existing
+        # Cycle 563: same triple, new expiry supersedes the
+        # old grant, so revoking the new one ends access
+        # instead of a forgotten earlier grant surviving.
+        self._grants = [g for g in self._grants if (
+            g.source_origin, g.target_origin, g.scope) != (
+            source, target, scope)]
         if len(self._grants) >= MAX_GRANTS:
             raise ValueError("grant cap reached")
         self._grants.append(grant)
@@ -1197,7 +1221,14 @@ class TabWorkspace:
         # nothing; revoking a real grant stays idempotent.
         if not isinstance(grant, TabGrant):
             raise ValueError("revoke requires a TabGrant")
-        self._grants = [g for g in self._grants if g != grant]
+        # Cycle 538: an equal-but-forged grant revokes
+        # nothing; only the issued object does. Re-revoking
+        # it (no equal grant left) stays idempotent.
+        if any(g is grant for g in self._grants):
+            self._grants = [g for g in self._grants
+                            if g is not grant]
+        elif any(g == grant for g in self._grants):
+            raise ValueError("revoke requires the issued grant")
 
     def _require_grant(self, source: str, target: str, scope: str,
                        now: int) -> None:
@@ -1290,9 +1321,10 @@ class TabWorkspace:
         if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise PermissionError("overlay tab is closed")
         if not isinstance(now, int) or isinstance(now, bool) \
-                or now < 0 \
+                or not 0 <= now <= 253_402_300_799 \
                 or not isinstance(ttl, int) or isinstance(ttl, bool) \
-                or not 1 <= ttl <= 3600:
+                or not 1 <= ttl <= 3600 \
+                or now + ttl > 253_402_300_799:  # cycle 558
             raise ValueError("now/ttl must be integers, 1 <= ttl <= 3600")
         text = self._check_payload(instruction.text)
         # Cycle 156: prune expired, cap pending confirmations.
@@ -1321,14 +1353,23 @@ class TabWorkspace:
         if not isinstance(now, int) or isinstance(now, bool) \
                 or now < 0:
             raise PermissionError("confirmation time invalid")
-        conf = self._confirmations.pop(
-            getattr(confirmation, "token", None), None)
+        # Cycles 528/543: malformed text/space id likewise
+        # refuses without consuming the confirmation.
+        if not isinstance(text, str) \
+                or not self._valid_id(tab_id):
+            raise PermissionError("confirmation request invalid")
+        # Cycles 548/553: a forged equal confirmation or a
+        # wrong destination refuses without consuming the
+        # real single-use confirmation; retry can succeed.
+        conf = self._confirmations.get(
+            getattr(confirmation, "token", None))
         if conf is None or conf is not confirmation:
             raise PermissionError("unknown or already-used confirmation")
-        if not self._valid_id(tab_id) or conf.space_id != tab_id \
+        if conf.space_id != tab_id \
                 or tab_id not in self._tabs \
                 or self._tabs[tab_id] != conf.origin:
             raise PermissionError("confirmation destination mismatch")
+        del self._confirmations[conf.token]
         if not isinstance(now, int) or isinstance(now, bool) \
                 or now >= conf.expires_at:
             raise PermissionError("confirmation expired")
@@ -1596,8 +1637,16 @@ class LocalAurixStub:
         if not tokens or any(len(x) > 64 for x in tokens) \
                 or len(set(tokens)) > 32:
             raise ValueError("query must contain bounded tokens")
-        return tuple(i for i in self._items.values()
-                     if all(x in _fold(i.title + " " + i.body)
+        # Cycle 539: whole tokens like the offline index;
+        # a prefix (gui) is not a hit for guia.
+        # Cycle 564: deterministic ref order, independent
+        # of corpus insertion order (like offline search).
+        return tuple(self._items[ref]
+                     for ref in sorted(self._items)
+                     if all(x in set(re.findall(
+                         r"[a-z0-9]+",
+                         _fold(self._items[ref].title + " "
+                               + self._items[ref].body)))
                             for x in tokens))
 
     def fetch(self, ref: str) -> ContentItem:
@@ -1739,6 +1788,8 @@ class LocalSyncStub:
         # Cycle 414: fail closed like cycle 384.
         if not isinstance(version, int) or isinstance(
                 version, bool) or version < 0:
+            # Cycle 544 reprovado/revertido: version alta
+            # no stub e o veiculo do teste 174 (sync recusa).
             raise ValueError("version must be a non-negative int")
         try:
             self._items = tuple(items)
@@ -1973,8 +2024,13 @@ class OfflineFirstEngine:
             peer_refs = peer.refs()
             # Cycle 519: refs must be a materialized sequence,
             # not a string/generator/dict dressing.
-            if not isinstance(peer_refs, (tuple, list)):
+            if not isinstance(peer_refs, (tuple, list)) \
+                    or len(peer_refs) > 100_000:  # cycle 534
                 return 0
+            # Cycle 549: invalid/non-str peer refs apply 0
+            # atomically, before any fetch is attempted.
+            for ref in peer_refs:
+                _check_local_ref(ref)
             missing = [ref for ref in peer_refs
                        if ref not in self._cache]
             if len(missing) > self._max_items or \
@@ -2042,6 +2098,12 @@ class OfflineFirstEngine:
         _check_local_ref(ref)  # cycle 229: fail closed
         return self._drafts.get(ref)
 
+    def delete_draft(self, ref: str) -> bool:
+        """Cycle 559: remove a draft, freeing its cap slot;
+        unknown ref is idempotent (False), invalid refuses."""
+        _check_local_ref(ref)
+        return self._drafts.pop(ref, None) is not None
+
     def queue_action(self, kind: str, text: str) -> int:
         # Cycle 514: kind is a name, not path/URL dressing.
         if not isinstance(kind, str) or not kind.strip() \
@@ -2083,7 +2145,7 @@ class OfflineFirstEngine:
                 ok = sender(self._queue[0])
             except Exception:
                 break
-            if not ok:
+            if not ok:  # cycle 529 reprovado/revertido
                 break
             self._queue.pop(0)
             delivered += 1
@@ -2116,9 +2178,12 @@ class OfflineFirstEngine:
     def export_cache(self) -> bytes:
         """Checksummed snapshot for device persistence/transfer."""
         import json as _json
+        # Cycle 554: version rides in the snapshot, so a
+        # restored cache cannot accept a stale rollback.
         payload = _json.dumps(
-            [[i.ref, i.title, i.body, list(i.links)]
-             for i in self._cache.values()],
+            {"v": 2, "version": self.version, "items":
+             [[i.ref, i.title, i.body, list(i.links)]
+              for i in self._cache.values()]},
             ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         digest = _hashlib.sha256(payload).hexdigest()
         return digest.encode("ascii") + b"\n" + self._encoded(payload)
@@ -2143,6 +2208,15 @@ class OfflineFirstEngine:
             if _hashlib.sha256(payload).hexdigest().encode() != digest:
                 raise ValueError("cache snapshot checksum mismatch")
             rows = _json.loads(payload.decode("utf-8"))
+            version = 0  # legacy list snapshot (pre-554)
+            if isinstance(rows, dict):
+                if set(rows) != {"v", "version", "items"} \
+                        or rows["v"] != 2 \
+                        or not isinstance(rows["version"], int) \
+                        or isinstance(rows["version"], bool) \
+                        or not 0 <= rows["version"] < 2**63:
+                    raise ValueError("cache snapshot version")
+                version, rows = rows["version"], rows["items"]
             # Cycle 134: no silent truncation/dup overwrite.
             if not isinstance(rows, list) \
                     or len(rows) > max_items:
@@ -2159,6 +2233,7 @@ class OfflineFirstEngine:
             raise ValueError(f"invalid cache snapshot: {exc}") from None
         for item in items:
             engine.put(item)  # validates refs/types, fail-closed
+        engine.version = version  # cycle 554
         return engine
 
 
@@ -2419,6 +2494,19 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 67 == 0 for c in coeffs):  # cycle 512
         return True
+    if all(c % 71 == 0 for c in coeffs):  # cycle 532
+        return True
+    if all(c % 73 == 0 for c in coeffs):  # cycle 552
+        return True
+    if all(coeffs[i] == coeffs[i % 18]  # cycle 562 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 3, 6, 9)):
+        return True
+    if all(coeffs[i] == coeffs[i % 17]  # cycle 542 exact
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 16]  # cycle 522 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2524,7 +2612,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)):  # +517/527
+            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)):  # +517/527/537/547/557/567
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

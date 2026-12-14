@@ -6067,3 +6067,148 @@ Testes: 508-527 20/20; test_simulator 433/434, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 528-547: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+528 superficie: execute confirmacao texto nao-str nao
+consome; retry valido executa 1x, repetir recusado.
+529 offline: flush sender retorno nao-True (1/"ok")
+nao entrega, fila intacta; True entrega.
+530 namespace: curto + unidade/unit (metaunidade,
+unitmeta) recusado; lojaunidade ok.
+531 overlay: apetite/appetite rotulado recusado
+paste+confirmacao; texto legitimo passa.
+532 PQ (sem claim PQ): coeficientes t multiplos de 71
+recusados puro/hibrido; legitimo valida.
+533 superficie: issue confirmacao now acima do teto
+de expiracao recusado sem emitir; retry valido emite.
+534 offline: peer refs >100000 aplica 0 atomico sem
+fetch, cache intacto; peer legitimo aplica.
+535 namespace: curto + lote/lot (metalote, lotmeta)
+recusado; lojalote ok.
+536 overlay: humor/mood rotulado recusado
+paste+confirmacao; texto legitimo passa.
+537 PQ (sem claim PQ): rho periodo 22 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+538 superficie: TabGrant forjado igual ao emitido nao
+revoga; objeto emitido revoga, repetir idempotente.
+539 offline: busca do stub token inteiro (gui nao casa
+guia); token exato/acento casa, ausente vazio.
+540 namespace: curto + setor/sector (metasetor,
+sectormeta) recusado; lojasetor ok.
+541 overlay: energia/energy rotulado recusado
+paste+confirmacao; texto legitimo passa.
+542 PQ (sem claim PQ): coeficientes t periodo 17 exato
+recusados puro/hibrido; legitimo valida.
+543 superficie: execute confirmacao space_id nao-int
+nao consome; retry valido executa 1x.
+544 offline: LocalSyncStub version >1000000 recusado
+na construcao; version=1000000 updates ok.
+545 namespace: curto + regiao/region (metaregiao,
+regionmeta) recusado; lojaregiao ok.
+546 overlay: estresse/stress rotulado recusado
+paste+confirmacao; texto legitimo passa.
+547 PQ (sem claim PQ): rho periodo 23 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 528-547 (2026-12-14): 18/20 aprovados nos
+limiares pre-registrados; 529/544 reprovados e
+revertidos. 528 texto nao-str nao consome confirmacao.
+529 REPROVADO: sender truthy nao-True e contrato do
+cycle 117, strict-True revertido. 530 metaunidade/
+unitmeta recusados; lojaunidade ok. 531 apetite/
+appetite recusados paste+confirmacao. 532 t multiplo
+de 71 recusado puro/hibrido. 533 now acima do teto
+recusado sem emitir. 534 peer refs >100000 aplica 0
+sem fetch. 535 metalote/lotmeta recusados; lojalote
+ok. 536 humor/mood recusados. 537 rho periodo 22
+recusado puro/hibrido. 538 TabGrant forjado nao
+revoga; emitido revoga idempotente, duplicado retorna
+o objeto emitido. 539 stub token inteiro, prefixo nao
+casa. 540 metasetor/sectormeta recusados; lojasetor
+ok. 541 energia/energy recusados. 542 t periodo 17
+exato recusado puro/hibrido. 543 space_id nao-int nao
+consome confirmacao. 544 REPROVADO: teto de version
+no stub quebrava cycle 174, revertido; sync segue
+recusando o salto. 545 metaregiao/regionmeta
+recusados; lojaregiao ok. 546 estresse/stress
+recusados. 547 rho periodo 23 recusado puro/hibrido.
+Testes: 528-547 18/20 (+2 reprovados registrados);
+test_simulator 453/454, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.
+
+## Ciclos 548-567: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+548 superficie: confirmacao forjada igual a emitida
+nao consome a real; real executa 1x, repetir recusado.
+549 offline: peer refs com ref invalida/nao-str aplica
+0 atomico sem fetch, cache intacto; peer legitimo aplica.
+550 namespace: curto + distrito/district
+(metadistrito, districtmeta) recusado; lojadistrito ok.
+551 overlay: ansiedade/anxiety rotulado recusado
+paste+confirmacao; texto legitimo passa.
+552 PQ (sem claim PQ): coeficientes t multiplos de 73
+recusados puro/hibrido; legitimo valida.
+553 superficie: execute confirmacao em espaco errado
+nao consome; retry no espaco certo executa 1x.
+554 offline: snapshot preserva version (restore nao
+aceita rollback stale); snapshot legado (lista) importa.
+555 namespace: curto + municipio/municipality
+(metamunicipio, municipalitymeta) recusado;
+lojamunicipio ok.
+556 overlay: depressao/depression rotulado recusado
+paste+confirmacao; texto legitimo passa.
+557 PQ (sem claim PQ): rho periodo 24 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+558 superficie: issue confirmacao now+ttl acima do
+teto de expiracao recusado sem emitir; retry valido emite.
+559 offline: delete_draft remove e libera cap;
+desconhecido idempotente, ref invalida ValueError.
+560 namespace: curto + provincia/province
+(metaprovincia, provincemeta) recusado; lojaprovincia ok.
+561 overlay: insonia/insomnia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+562 PQ (sem claim PQ): coeficientes t periodo 18 exato
+recusados puro/hibrido; legitimo valida.
+563 superficie: grant mesmo trio com nova expiracao
+substitui o anterior; revogar o novo encerra o acesso.
+564 offline: busca do stub ordem deterministica por ref,
+independente da ordem do corpus; ausente vazio.
+565 namespace: curto + continente/continent
+(metacontinente, continentmeta) recusado;
+lojacontinente ok.
+566 overlay: tontura/dizziness rotulado recusado
+paste+confirmacao; texto legitimo passa.
+567 PQ (sem claim PQ): rho periodo 25 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 548-567 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 548 confirmacao forjada nao
+consome a real. 549 peer refs invalidas aplica 0 sem
+fetch. 550 metadistrito/districtmeta recusados;
+lojadistrito ok. 551 ansiedade/anxiety recusados
+paste+confirmacao. 552 t multiplo de 73 recusado
+puro/hibrido. 553 espaco errado nao consome
+confirmacao, retry executa 1x. 554 snapshot v2 preserva
+version e recusa rollback stale; legado lista importa.
+555 metamunicipio/municipalitymeta recusados;
+lojamunicipio ok. 556 depressao/depression recusados.
+557 rho periodo 24 recusado puro/hibrido. 558 now+ttl
+acima do teto recusado sem emitir. 559 delete_draft
+remove/libera cap, desconhecido idempotente. 560
+metaprovincia/provincemeta recusados; lojaprovincia ok.
+561 insonia/insomnia recusados. 562 t periodo 18 exato
+recusado puro/hibrido. 563 grant mesmo trio substitui,
+revogar o novo encerra acesso. 564 stub search ordem
+deterministica por ref. 565 metacontinente/
+continentmeta recusados; lojacontinente ok. 566
+tontura/dizziness recusados. 567 rho periodo 25
+recusado puro/hibrido.
+Testes: 548-567 20/20; test_simulator 473/474, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

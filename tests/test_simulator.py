@@ -5043,3 +5043,389 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 21] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_528_surface_confirmation_bad_text_not_consumed(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        for bad in (None, 7, b"texto"):
+            with self.assertRaises(PermissionError):
+                s.execute_overlay_confirmation(
+                    a, conf, bad, now=1_000)  # type: ignore[arg-type]
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, conf, "texto", now=1_000)
+
+    def test_529_offline_flush_truthy_sender_reprovado(self):
+        # Reprovado: retorno truthy nao-True e contrato
+        # estabelecido (cycle 117); strict-True revertido.
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("enviar", "texto")
+        self.assertEqual(e.flush_actions(lambda a: "ok"), 1)
+        self.assertEqual(e.pending_actions, ())
+        e.queue_action("enviar", "texto")
+        self.assertEqual(e.flush_actions(lambda a: False), 0)
+        self.assertEqual(len(e.pending_actions), 1)
+
+    def test_530_namespace_short_unidade_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaunidade", "unitmeta"))
+        self.assertEqual(normalize_alias("lojaunidade"),
+                         "lojaunidade")
+
+    def test_531_overlay_appetite_labelled(self):
+        self._overlay_bad(
+            ("apetite: exemplo", "appetite: exemplo"),
+            "o apetite do personagem esta no livro")
+
+    def test_532_pq_ml_kem_coeffs_multiple71(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [71 * ((37 * i) % 43 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_533_surface_confirmation_now_bound(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        with self.assertRaises(ValueError):
+            s.issue_overlay_confirmation(
+                a, Instruction("texto", "user"),
+                now=253_402_300_800, ttl=60)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+
+    def test_534_offline_peer_refs_cap(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem("aurix:b", "B", "corpo", ())
+        calls = []
+        class Peer:
+            def refs(self):
+                return [f"aurix:i{i}" for i in range(100_001)]
+            def fetch(self, ref):
+                calls.append(ref); return item
+        e = OfflineFirstEngine()
+        self.assertEqual(e.sync_from_peer(Peer()), 0)
+        self.assertEqual((e.refs(), calls), ((), []))
+        ok = OfflineFirstEngine([item])
+        self.assertEqual(e.sync_from_peer(ok), 1)
+
+    def test_535_namespace_short_lote_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metalote", "lotmeta"))
+        self.assertEqual(normalize_alias("lojalote"), "lojalote")
+
+    def test_536_overlay_mood_labelled(self):
+        self._overlay_bad(
+            ("humor: exemplo", "mood: exemplo"),
+            "o humor do personagem esta no livro")
+
+    def test_537_pq_ml_kem_rho_period22(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121]
+        rho = bytes(pat[i % 22] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_538_surface_revoke_forged_grant(self):
+        from anonlab.model import SingleSurface, TabGrant
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        grant = s.grant("loja.aegis", "loja.aegis",
+                        "paste-text", 9_999)
+        forged = TabGrant("loja.aegis", "loja.aegis",
+                          "paste-text", 9_999)
+        with self.assertRaises(ValueError):
+            s.revoke(forged)
+        self.assertEqual(
+            s.overlay_paste(a, "texto", now=1_000), "texto")
+        dup = s.grant("loja.aegis", "loja.aegis",
+                      "paste-text", 9_999)
+        self.assertIs(dup, grant)
+        s.revoke(grant); s.revoke(grant)  # idempotent
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "texto", now=1_000)
+
+    def test_539_offline_stub_search_whole_token(self):
+        from anonlab.model import ContentItem, LocalAurixStub
+        item = ContentItem("aurix:guia", "Guia",
+                           "conteúdo local", ())
+        stub = LocalAurixStub([item])
+        self.assertEqual(stub.search("gui"), ())
+        self.assertEqual(stub.search("conteud"), ())
+        self.assertEqual(stub.search("guia conteudo"), (item,))
+        self.assertEqual(stub.search("ausente"), ())
+
+    def test_540_namespace_short_setor_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metasetor", "sectormeta"))
+        self.assertEqual(normalize_alias("lojasetor"),
+                         "lojasetor")
+
+    def test_541_overlay_energy_labelled(self):
+        self._overlay_bad(
+            ("energia: exemplo", "energy: exemplo"),
+            "a energia do personagem esta no livro")
+
+    def test_542_pq_ml_kem_coeffs_period17(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 17]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_543_surface_confirmation_bad_space_not_consumed(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        for bad in (True, "1", 1.0, None):
+            with self.assertRaises(PermissionError):
+                s.execute_overlay_confirmation(
+                    bad, conf, "texto", now=1_000)  # type: ignore[arg-type]
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+
+    def test_544_offline_sync_stub_version_reprovado(self):
+        # Reprovado: teto no stub quebrava o cycle 174;
+        # quem recusa o salto e o sync, nao a construcao.
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        item = ContentItem("aurix:b", "B", "corpo", ())
+        stub = LocalSyncStub([item], version=2_000_000)
+        e = OfflineFirstEngine()
+        self.assertEqual(e.sync(stub), 0)
+        self.assertEqual(e.refs(), ())
+        ok = LocalSyncStub([item], version=1_000_000)
+        self.assertEqual(ok.updates(0), (1_000_000, (item,)))
+
+    def test_545_namespace_short_regiao_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaregiao", "regionmeta"))
+        self.assertEqual(normalize_alias("lojaregiao"),
+                         "lojaregiao")
+
+    def test_546_overlay_stress_labelled(self):
+        self._overlay_bad(
+            ("estresse: exemplo", "stress: exemplo"),
+            "o estresse do personagem esta no livro")
+
+    def test_547_pq_ml_kem_rho_period23(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121, 44]
+        rho = bytes(pat[i % 23] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_548_surface_forged_confirmation_not_consumed(self):
+        from anonlab.model import (Instruction,
+                                   OverlayConfirmation,
+                                   SingleSurface)
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        forged = OverlayConfirmation(
+            conf.token, conf.space_id, conf.origin,
+            conf.payload_hash, conf.expires_at)
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, forged, "texto", now=1_000)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, conf, "texto", now=1_000)
+
+    def test_549_offline_peer_refs_invalid_no_fetch(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem("aurix:b", "B", "corpo", ())
+        for refs in (["aurix:b", "https://x.aegis/"],
+                     ["aurix:b", 7], ["aurix:b", None],
+                     ["aurix:../b"]):
+            calls = []
+            class Peer:
+                def __init__(self, r): self._r = r
+                def refs(self): return self._r
+                def fetch(self, ref):
+                    calls.append(ref); return item
+            e = OfflineFirstEngine()
+            self.assertEqual(e.sync_from_peer(Peer(refs)), 0)
+            self.assertEqual((e.refs(), calls), ((), []))
+        ok = OfflineFirstEngine([item])
+        e = OfflineFirstEngine()
+        self.assertEqual(e.sync_from_peer(ok), 1)
+        self.assertEqual(e.refs(), ("aurix:b",))
+
+    def test_550_namespace_short_distrito_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metadistrito", "districtmeta"))
+        self.assertEqual(normalize_alias("lojadistrito"),
+                         "lojadistrito")
+
+    def test_551_overlay_anxiety_labelled(self):
+        self._overlay_bad(
+            ("ansiedade: exemplo", "anxiety: exemplo"),
+            "a ansiedade do personagem esta no livro")
+
+    def test_552_pq_ml_kem_coeffs_multiple73(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [73 * ((37 * i) % 41 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_553_surface_confirmation_wrong_space_retry(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("outra.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                b, conf, "texto", now=1_000)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, conf, "texto", now=1_000)
+
+    def test_554_offline_snapshot_preserves_version(self):
+        import hashlib
+        import json
+        import zlib
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        item = ContentItem("aurix:b", "B", "corpo novo", ())
+        e = OfflineFirstEngine()
+        self.assertEqual(e.sync(LocalSyncStub([item], version=5)), 1)
+        back = OfflineFirstEngine.import_cache(e.export_cache())
+        self.assertEqual((back.version, back.refs()),
+                         (5, ("aurix:b",)))
+        stale = ContentItem("aurix:b", "B", "corpo velho", ())
+        self.assertEqual(
+            back.sync(LocalSyncStub([stale], version=3)), 0)
+        self.assertEqual(back.fetch("aurix:b").body, "corpo novo")
+        # Legacy pre-554 list snapshot still imports (version 0).
+        payload = json.dumps(
+            [["aurix:b", "B", "corpo novo", []]]).encode()
+        legacy = (hashlib.sha256(payload).hexdigest().encode()
+                  + b"\n" + zlib.compress(payload))
+        old = OfflineFirstEngine.import_cache(legacy)
+        self.assertEqual((old.version, old.refs()),
+                         (0, ("aurix:b",)))
+
+    def test_555_namespace_short_municipio_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metamunicipio", "municipalitymeta"))
+        self.assertEqual(normalize_alias("lojamunicipio"),
+                         "lojamunicipio")
+
+    def test_556_overlay_depression_labelled(self):
+        self._overlay_bad(
+            ("depressão: exemplo", "depression: exemplo"),
+            "a depressão do personagem esta no livro")
+
+    def test_557_pq_ml_kem_rho_period24(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121, 44, 197]
+        rho = bytes(pat[i % 24] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_558_surface_confirmation_expiry_ceiling(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        with self.assertRaises(ValueError):
+            s.issue_overlay_confirmation(
+                a, Instruction("texto", "user"),
+                now=253_402_300_799 - 30, ttl=60)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "texto", now=1_000), "texto")
+
+    def test_559_offline_delete_draft(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for i in range(256):
+            e.save_draft(f"aurix:d{i}", "rascunho")
+        with self.assertRaises(ValueError):
+            e.save_draft("aurix:extra", "rascunho")
+        self.assertTrue(e.delete_draft("aurix:d0"))
+        self.assertIsNone(e.draft("aurix:d0"))
+        e.save_draft("aurix:extra", "rascunho")  # cap freed
+        self.assertFalse(e.delete_draft("aurix:d0"))
+        with self.assertRaises(ValueError):
+            e.delete_draft("https://x.aegis/")
+
+    def test_560_namespace_short_provincia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaprovincia", "provincemeta"))
+        self.assertEqual(normalize_alias("lojaprovincia"),
+                         "lojaprovincia")
+
+    def test_561_overlay_insomnia_labelled(self):
+        self._overlay_bad(
+            ("insônia: exemplo", "insomnia: exemplo"),
+            "a insônia do personagem esta no livro")
+
+    def test_562_pq_ml_kem_coeffs_period18(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 18]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_563_surface_grant_supersedes_same_triple(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        old = s.grant("loja.aegis", "loja.aegis",
+                      "paste-text", 2_000)
+        new = s.grant("loja.aegis", "loja.aegis",
+                      "paste-text", 9_999)
+        self.assertIsNot(new, old)
+        self.assertEqual(
+            s.overlay_paste(a, "texto", now=5_000), "texto")
+        s.revoke(new)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "texto", now=1_000)
+
+    def test_564_offline_stub_search_deterministic_order(self):
+        from anonlab.model import ContentItem, LocalAurixStub
+        b = ContentItem("aurix:b", "B", "conteudo comum", ())
+        a = ContentItem("aurix:a", "A", "conteudo comum", ())
+        for items in ((b, a), (a, b)):
+            stub = LocalAurixStub(items)
+            self.assertEqual(stub.search("conteudo"), (a, b))
+            self.assertEqual(stub.search("ausente"), ())
+
+    def test_565_namespace_short_continente_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacontinente", "continentmeta"))
+        self.assertEqual(normalize_alias("lojacontinente"),
+                         "lojacontinente")
+
+    def test_566_overlay_dizziness_labelled(self):
+        self._overlay_bad(
+            ("tontura: exemplo", "dizziness: exemplo"),
+            "a tontura do personagem esta no livro")
+
+    def test_567_pq_ml_kem_rho_period25(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121, 44, 197, 160]
+        rho = bytes(pat[i % 25] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
