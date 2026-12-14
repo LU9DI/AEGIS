@@ -4903,3 +4903,77 @@ test_simulator 133/134, 1 erro ambiente pre-existente
 (cryptography ausente). 43/29. AGPL provavel nao
 aplicada. Sem claim privacidade/ZK/PQ. So local, sem
 push/merge/deploy.
+
+## Ciclos 228-237: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+228 superficie: origem com >8 rotulos recusada open+grant;
+8 rotulos e loja.aegis ok.
+229 offline: draft(ref invalido) ValueError em vez de None
+silencioso; draft legitimo/ausente inalterado.
+230 namespace: alias com >5 segmentos de hifen recusado
+normalize/status/register, claim nao verifica; 5 ok.
+231 overlay: otp=/totp: rotulado recusado paste+confirmacao;
+texto legitimo sobre codigo passa.
+232 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 11 recusado puro e em hibrido; legitimo valida.
+233 superficie: busca EmbeddedAurix com controle na query
+recusada antes da engine; query legitima retorna.
+234 offline: kind da fila com espaco nas bordas recusado sem
+enfileirar; kind legitimo enfileira.
+235 namespace: marca/reservado >=5 sem vogais (fcbook, amzn,
+spprt, mcrsoft) recusado normalize/status/register, claim nao
+verifica; loja/metodo legitimos ok.
+236 overlay: cartao 13-19 digitos valido em Luhn recusado
+paste+confirmacao; numero que falha Luhn passa.
+237 PQ (sem claim PQ): ml-kem com coeficientes t ordenados
+(crescente ou decrescente) recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 238-247: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+238 superficie: ref local com %, barra invertida ou controle
+recusado antes da engine; ref legitimo abre.
+239 offline: busca com >32 tokens recusada; 32 tokens ok.
+240 namespace: curto marca/reservado + oficial/verificado
+(meta-oficial, api-verificado) recusado normalize/status/
+register, claim nao verifica; loja-oficial legitimo ok.
+241 overlay: CPF formatado recusado paste+confirmacao;
+data legitima passa.
+242 PQ (sem claim PQ): ml-kem com coeficientes t de periodo 3
+exato recusado puro/hibrido; legitimo valida.
+243 superficie: rotulo reservado em leetspeak (aur1x, aeg1s,
+embedd3d) recusado open+grant; loja.aegis abre.
+244 offline: snapshot com linha !=4 campos ou links nao-lista
+recusado no import; snapshot legitimo importa.
+245 namespace: curto marca/reservado com digito interno e
+afixo/combo (meta2x, x2api, api2mail) recusado normalize/
+status/register, claim nao verifica; loja2/metodo ok.
+246 overlay: seed phrase/mnemonic/frase-semente rotulado
+recusado paste+confirmacao; texto legitimo passa.
+247 PQ (sem claim PQ): ml-kem com rho em progressao aritmetica
+de diferenca nao-zero recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 228-247 (2026-12-14): 20/20 aprovados nos
+limiares. 228 origem >8 rotulos recusada open+grant, 8 ok.
+229 draft(ref invalido) ValueError. 230 alias >5 segmentos
+recusado, 5 ok. 231 otp/totp recusado paste+confirmacao.
+232 ml-kem t multiplo de 11 recusado puro/hibrido. 233
+controle na query recusado antes da engine. 234 kind com
+espaco nas bordas recusado sem enfileirar. 235 sem vogais
+(fcbk/mzn/spprt/mcrsft; exemplos do pre-registro corrigidos)
+recusado normalize/status/register/claim. 236 cartao Luhn
+recusado, nao-Luhn passa. 237 t ordenado recusado
+puro/hibrido. 238 ref com %/barra/controle recusado. 239
+>32 tokens distintos recusado (repetidos ok, ciclo 189
+preservado). 240 meta-oficial/api-verificado recusados;
+loja-verificado ok (loja-oficial ja era recusado pelo ciclo
+185). 241 CPF formatado recusado, data passa. 242 t periodo
+3 recusado puro/hibrido. 243 aur1x/aeg1s/embedd3d recusados
+open+grant. 244 snapshot linha !=4/links nao-lista recusado.
+245 meta2x/x2api/api2mail recusados. 246 seed phrase/
+mnemonic/frase-semente recusados paste+confirmacao. 247 rho
+em PA de diferenca nao-zero recusado puro/hibrido.
+Testes: 228-247 20/20; test_simulator 153/154, 1 erro
+ambiente pre-existente. 43/29. AGPL provavel nao aplicada.
+Sem claim privacidade/ZK/PQ. So local, sem push/merge/deploy.

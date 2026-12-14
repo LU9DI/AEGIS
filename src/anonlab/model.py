@@ -374,10 +374,31 @@ def normalize_alias(alias: object) -> str:
             return True
         return any(c.isdigit() for c in t) and \
             "".join(c for c in t if not c.isdigit()) in names
+    # Cycle 235: vowel-dropped >=5 brand/reserved (fcbook).
+    _devoweled = {"".join(c for c in n if c not in "aeiou")
+                  for n in _RESERVED_ALIASES
+                  | _OBVIOUS_BRAND_ALIASES if len(n) >= 5}
+    # Cycle 245: digit-internal short affix/combo (meta2x,
+    # api2mail): strip digits, re-apply short checks.
+    def _digit_short(t: str) -> bool:
+        stripped = "".join(c for c in t if not c.isdigit())
+        return bool(stripped) and stripped != t and (
+                _short_affix(stripped)
+                                  or _short_combo(stripped)
+                                  or _short_affix2(stripped))
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
             _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES)
+    # Cycle 230: bounded hyphen segments. Cycle 240: short
+    # brand/reserved dressed as official/verified (PT).
+    _segs = folded.split("-")
+    _short_names = {n for n in _RESERVED_ALIASES
+                    | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+    if len(_segs) > 5 or (
+            any(seg in ("oficial", "verificado") for seg in _segs)
+            and any(seg in _short_names for seg in _segs)):
+        raise ValueError(f"invalid or reserved alias: {alias!r}")
     if not _ALIAS_RE.match(folded) or any(
             variant in _RESERVED_ALIASES
             or variant in _OBVIOUS_BRAND_ALIASES
@@ -385,7 +406,8 @@ def normalize_alias(alias: object) -> str:
             or _transposed(variant) or _deleted(variant)
             or _edit1(variant) or _reversed(variant)
             or _short_affix(variant) or _short_combo(variant)
-            or _short_affix2(variant)
+            or _short_affix2(variant) or variant in _devoweled
+            or _digit_short(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg) or _digit_affix(seg)
                    for seg in folded.split("-")) \
@@ -613,7 +635,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|'(?:access_token|refresh_token|client_secret|password"
     r"|senha|api_key|private_key(?:_id)?)'\s*:\s*'[^']+'"
     # Cycle 221: labelled session id is a credential too.
-    r"|\b(?:sessionid|session_id|session)\s*[:=]\s*\S+)")
+    r"|\b(?:sessionid|session_id|session)\s*[:=]\s*\S+"
+    # Cycle 231: labelled one-time code. Cycle 241: formatted
+    # CPF. Cycle 246: labelled seed phrase / mnemonic.
+    r"|\b(?:otp|totp)\s*[:=]\s*\S+"
+    r"|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b"
+    r"|\b(?:seed[ _-]?phrase|mnemonic|frase[ _-]?semente)"
+    r"\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -662,6 +690,15 @@ class TabWorkspace:
         # Cycle 223: punycode label can render as a lookalike
         # of a named principal; refuse it as an origin.
         if any(label.startswith("xn--") for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 228: bounded label count (deep-subdomain
+        # impersonation / scan cost); cycle 243: leetspeak
+        # reserved label (aur1x, aeg1s, embedd3d).
+        if len(labels) > 8 or any(
+                label.translate(str.maketrans("0134578", "oieastb"))
+                in ("aurix", "aegis", "embedded")
+                and label not in ("aurix", "aegis", "embedded")
+                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         if len(canonical) > 253 or any(
                 not 1 <= len(label) <= 63 or not _re.match(
@@ -792,6 +829,18 @@ class TabWorkspace:
         if _CREDENTIAL_PATTERNS.search(text):
             raise PermissionError(
                 "payload looks like a credential; refusing to paste")
+        # Cycle 236: payment-card number (13-19 digits, Luhn).
+        for cand in _re.findall(r"\d[\d -]{11,30}\d", text):
+            digits = _re.sub(r"\D", "", cand)
+            if 13 <= len(digits) <= 19:
+                total = sum(int(d) if i % 2 == 0 else
+                            (2 * int(d) - 9 if 2 * int(d) > 9
+                             else 2 * int(d))
+                            for i, d in enumerate(reversed(digits)))
+                if total % 10 == 0:
+                    raise PermissionError(
+                        "payload looks like a credential; "
+                        "refusing to paste")
         # Cycle 191: percent-encoding must not smuggle a
         # labelled secret past the patterns (%61pi_key=,
         # api_key%3D); decode (bounded rounds) and re-check.
@@ -1074,7 +1123,10 @@ def _check_local_ref(ref: object) -> str:
     if (not isinstance(ref, str) or not ref.startswith("aurix:")
             or len(ref) <= len("aurix:") or len(ref) > 512
             or ".." in ref
-            or "//" in ref or any(c.isspace() for c in ref)):
+            or "//" in ref or any(c.isspace() for c in ref)
+            # Cycle 238: encoded/backslash/control smuggling.
+            or "%" in ref or "\\" in ref or any(
+                ord(c) < 32 or ord(c) == 127 for c in ref)):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
 
@@ -1150,7 +1202,9 @@ class EmbeddedAurix:
         self._require_open()
         # Cycle 178: bounded query, refused before the engine.
         if not isinstance(query, str) or not query.strip() \
-                or len(query) > 512:
+                or len(query) > 512 or any(
+                    ord(c) < 32 or ord(c) == 127 for c in query):
+            # Cycle 233: control chars never reach the engine.
             raise ValueError("query must be bounded text")
         results = self._engine.search(query)
         if not isinstance(results, (tuple, list)):
@@ -1332,6 +1386,10 @@ class OfflineFirstEngine:
                 or len(query) > 512:
             raise ValueError("query must be bounded text")
         tokens = re.findall(r"[a-z0-9]+", self._fold(query))
+        # Cycle 239: bounded distinct-token count (index-scan
+        # DoS); repeats of one token stay legal (cycle 189).
+        if len(set(tokens)) > 32:
+            raise ValueError("query has too many tokens")
         # Cycle 214: tokenless query is not a search.
         if not tokens:
             raise ValueError("query must contain a token")
@@ -1453,10 +1511,12 @@ class OfflineFirstEngine:
         self._drafts[ref] = checked
 
     def draft(self, ref: str) -> str | None:
+        _check_local_ref(ref)  # cycle 229: fail closed
         return self._drafts.get(ref)
 
     def queue_action(self, kind: str, text: str) -> int:
         if not isinstance(kind, str) or not kind.strip() \
+                or kind != kind.strip() \
                 or len(kind) > 64 or any(
                     ord(c) < 32 or ord(c) == 127 for c in kind):
             # Cycle 169: bounded, control-free action kind.
@@ -1540,6 +1600,10 @@ class OfflineFirstEngine:
             if not isinstance(rows, list) \
                     or len(rows) > max_items:
                 raise ValueError("cache snapshot exceeds bound")
+            # Cycle 244: exact row shape, links a list.
+            if any(not isinstance(r, list) or len(r) != 4
+                   or not isinstance(r[3], list) for r in rows):
+                raise ValueError("cache snapshot row shape")
             items = [ContentItem(r[0], r[1], r[2], tuple(r[3]))
                      for r in rows]
             if len({i.ref for i in items}) != len(items):
@@ -1735,8 +1799,25 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
              for a, b in zip(coeffs, coeffs[1:])}
     if len(diffs) == 1:
         return True
-    return all(c < 1665 for c in coeffs) or \
-        all(c >= 1665 for c in coeffs)
+    if all(c < 1665 for c in coeffs) or \
+            all(c >= 1665 for c in coeffs):
+        return True
+    # Cycle 232: all coefficients divisible by 11.
+    # Cycle 237: sorted coefficients. Cycle 242: exact
+    # period-3 coefficients. All constructed, not sampled.
+    if all(c % 11 == 0 for c in coeffs):
+        return True
+    if all(a <= b for a, b in zip(coeffs, coeffs[1:])) or \
+            all(a >= b for a, b in zip(coeffs, coeffs[1:])):
+        return True
+    if all(coeffs[i] == coeffs[i % 3]
+           for i in range(len(coeffs))):
+        return True
+    # Cycle 247: rho bytes in arithmetic progression with
+    # nonzero difference (constant rho stays as before).
+    rho = key[-32:]
+    diffs_rho = {(b - a) % 256 for a, b in zip(rho, rho[1:])}
+    return len(diffs_rho) == 1 and diffs_rho != {0}
 
 
 def validate_key_record(record: object) -> KeyRecord:

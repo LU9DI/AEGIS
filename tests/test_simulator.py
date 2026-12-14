@@ -2481,3 +2481,202 @@ class Cycles120To124Tests(unittest.TestCase):
                     validate_key_record(KeyRecord(
                         kem + "+x25519", key + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_228_surface_origin_label_cap(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); s.open_space("loja.aegis")
+        bad = "a.b.c.d.e.f.g.h.i"
+        with self.assertRaises(ValueError):
+            SingleSurface().open_space(bad)
+        with self.assertRaises(ValueError):
+            s.grant(bad, "loja.aegis", "paste-text", 9_999)
+        SingleSurface().open_space("a.b.c.d.e.f.g.h")
+
+    def test_229_offline_draft_invalid_ref(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:guia", "rascunho")
+        for bad in ("https://x", "aurix:", 42):
+            with self.assertRaises(ValueError):
+                e.draft(bad)
+        self.assertEqual(e.draft("aurix:guia"), "rascunho")
+        self.assertIsNone(e.draft("aurix:extra"))
+
+    def test_230_namespace_segment_cap(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("a-b-c-d-e-f", "meu-loja-de-bairro-x-y"))
+        self.assertEqual(normalize_alias("a-b-c-d-e"), "a-b-c-d-e")
+
+    def test_231_overlay_labelled_otp(self) -> None:
+        self._overlay_bad(
+            ("otp=123456", "totp: abc123def456"),
+            "codigo de barras do produto")
+
+    def test_232_pq_ml_kem_coeffs_multiple_of_11(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            key = self._kem_key(size, [11, 2002, 902, 3003]
+                                * (n // 4))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_233_surface_search_control_query(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        calls = []
+
+        class Engine:
+            def search(self, q):
+                calls.append(q); return ()
+            def fetch(self, r):
+                raise ValueError(r)
+        e = EmbeddedAurix(SingleSurface(), Engine())
+        with self.assertRaises(ValueError):
+            e.search("guia\x1b[31m")
+        self.assertEqual(calls, [])
+        self.assertEqual(e.search("guia"), ())
+
+    def test_234_offline_kind_edge_space(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for bad in (" nota", "nota ", " nota "):
+            with self.assertRaises(ValueError):
+                e.queue_action(bad, "texto")
+        self.assertEqual(e.pending_actions, ())
+        e.queue_action("nota", "texto")
+        self.assertEqual(len(e.pending_actions), 1)
+
+    def test_235_namespace_devoweled_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("fcbk", "mzn", "spprt", "mcrsft",
+                           "meu-spprt"))
+        for ok in ("loja", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_236_overlay_luhn_card(self) -> None:
+        self._overlay_bad(
+            ("4111 1111 1111 1111", "378282246310005"),
+            "numero 4111 1111 1111 1112 do pedido")
+
+    def test_237_pq_ml_kem_sorted_coeffs(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            base = sorted((i * i) % 3329 for i in range(n))
+            for coeffs in (base, base[::-1]):
+                key = self._kem_key(size, coeffs)
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(kem, key))
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(
+                        kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_238_surface_ref_smuggling(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        for bad in ("aurix:%2e%2e", "aurix:a\\b", "aurix:a\x01b"):
+            with self.assertRaises(ValueError):
+                e.open(bad)
+        self.assertEqual(e.open("aurix:guia").ref, "aurix:guia")
+
+    def test_239_offline_search_token_cap(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo comum", ())])
+        with self.assertRaises(ValueError):
+            e.search(" ".join(f"t{i}" for i in range(33)))
+        self.assertEqual(
+            len(e.search("comum " + " ".join(
+                f"t{i}" for i in range(31)))), 1)
+
+    def test_240_namespace_short_official(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("meta-oficial", "api-verificado",
+                           "meu-root-verificado"))
+        self.assertEqual(normalize_alias("loja-verificado"),
+                         "loja-verificado")
+
+    def test_241_overlay_cpf(self) -> None:
+        self._overlay_bad(
+            ("documento 123.456.789-09",),
+            "reuniao em 14.12.2026 as 10h")
+
+    def test_242_pq_ml_kem_period3_coeffs(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            coeffs = ([100, 2000, 901] * (n // 3 + 1))[:n]
+            key = self._kem_key(size, coeffs)
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_243_surface_leetspeak_reserved_label(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); s.open_space("loja.aegis")
+        for bad in ("aur1x.loja", "loja.aeg1s", "embedd3d.loja"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+
+    def test_244_offline_snapshot_row_shape(self) -> None:
+        import hashlib, json, zlib
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo", ())])
+        snap = e.export_cache()
+        self.assertEqual(
+            OfflineFirstEngine.import_cache(snap).refs(),
+            ("aurix:a",))
+        for rows in ([["aurix:a", "A", "corpo"]],
+                     [["aurix:a", "A", "corpo", [], "extra"]],
+                     [["aurix:a", "A", "corpo", "aurix:b"]]):
+            payload = json.dumps(rows).encode()
+            blob = hashlib.sha256(payload).hexdigest().encode() \
+                + b"\n" + zlib.compress(payload)
+            with self.assertRaises(ValueError):
+                OfflineFirstEngine.import_cache(blob)
+
+    def test_245_namespace_digit_internal_short(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("meta2x", "x2api", "api2mail"))
+        for ok in ("loja2", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_246_overlay_seed_phrase(self) -> None:
+        self._overlay_bad(
+            ("seed phrase: alfa bravo charlie",
+             "mnemonic: alfa bravo",
+             "frase-semente: alfa bravo"),
+            "a semente da planta germinou")
+
+    def test_247_pq_ml_kem_rho_arithmetic(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        rho = bytes((3 + 7 * i) % 256 for i in range(32))
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytes([7]) * (size - 32) + rho
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
