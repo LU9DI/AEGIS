@@ -117,6 +117,16 @@ def _parse_envelope_json(raw: bytes) -> object:
     # TLS-unsigned paths.
     if not isinstance(raw, bytes):
         raise PirRpcProtocolError("message must be bytes")
+    # Cycle 81: the wire (_read_frame) and every sealer cap
+    # frames at MAX_FRAME_BYTES, but direct opening did not:
+    # an AEAD-valid crafted envelope of 2,797,839B opened.
+    # Cap before json.loads so no path (hybrid/HMAC/TLS-
+    # unsigned) parses an over-limit frame pre-authentication.
+    # The honest inner body is below the cap (it comes from a
+    # ciphertext under it); an over-cap seal payload already
+    # rejected on frame length.
+    if len(raw) > MAX_FRAME_BYTES:
+        raise PirRpcProtocolError("message exceeds frame limit")
     try:
         return json.loads(raw, object_pairs_hook=_strict_json_object,
                           parse_constant=_reject_json_constant)
@@ -203,6 +213,17 @@ HYBRID_PUBLIC_KEY_BYTES = 1184 + 32
 HYBRID_PRIVATE_KEY_BYTES = 64 + 32
 _HYBRID_PAD_BUCKET = 1024
 HYBRID_MAX_PAD_BYTES = 65536
+# Cycle 83: the canonical envelope is a fixed template
+# around the four base64 fields (cycle 80); one definition
+# serves seal assembly, parse checking and frame length,
+# so the three cannot drift apart.
+_HYBRID_ENVELOPE_PARTS = (
+    b'{"alg":"' + HYBRID_KEM_ALG.encode("ascii") + b'","ct":"',
+    b'","eph_pk":"',
+    b'","kem_ct":"',
+    b'","nonce":"',
+    b'","v":1}',
+)
 
 
 def _validate_hybrid_pad_bytes(pad_bytes) -> None:
@@ -428,9 +449,7 @@ def _hybrid_frame_len(padded_len: int) -> int:
     size is known before any KEM work."""
     def b64_len(n):
         return 4 * -(-n // 3)
-    overhead = len(_canonical_json({
-        "v": 1, "alg": HYBRID_KEM_ALG, "kem_ct": "",
-        "eph_pk": "", "nonce": "", "ct": ""}))
+    overhead = sum(len(part) for part in _HYBRID_ENVELOPE_PARTS)
     return (overhead + b64_len(1088) + b64_len(32)
             + b64_len(12) + b64_len(padded_len + 16))
 
@@ -516,14 +535,17 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     nonce = secrets.token_bytes(12)
     ciphertext = ChaCha20Poly1305(key).encrypt(
         nonce, plaintext, transcript + domain)
-    envelope = {
-        "v": 1, "alg": HYBRID_KEM_ALG,
-        "kem_ct": base64.b64encode(kem_ct).decode("ascii"),
-        "eph_pk": base64.b64encode(ephemeral_pk).decode("ascii"),
-        "nonce": base64.b64encode(nonce).decode("ascii"),
-        "ct": base64.b64encode(ciphertext).decode("ascii"),
-    }
-    encoded = _canonical_json(envelope)
+    # Cycle 83: assemble the canonical envelope from the
+    # fixed template with base64 bytes directly, instead of
+    # decoding each field to str and re-dumping a
+    # frame-sized dict through _canonical_json.
+    parts = _HYBRID_ENVELOPE_PARTS
+    encoded = b"".join((
+        parts[0], base64.b64encode(ciphertext),
+        parts[1], base64.b64encode(ephemeral_pk),
+        parts[2], base64.b64encode(kem_ct),
+        parts[3], base64.b64encode(nonce),
+        parts[4]))
     if not 0 < len(encoded) <= MAX_FRAME_BYTES:
         raise PirRpcProtocolError("message exceeds frame limit")
     return len(encoded).to_bytes(4, "big") + encoded
@@ -579,6 +601,30 @@ def _parse_hybrid_envelope(raw: bytes):
             or envelope["alg"] != HYBRID_KEM_ALG:
         raise PirRpcProtocolError(
             "hybrid envelope version/alg rejected (no downgrade)")
+    # Cycle 82: encoded lengths are deterministic (kem_ct
+    # 1088B -> 1452 chars, eph_pk 32B -> 44, nonce 12B -> 16;
+    # ct is a 1024B-multiple plaintext + 16B tag). Reject an
+    # impossible shape from the string lengths alone instead
+    # of base64-decoding up to a frame-sized field
+    # pre-authentication just to fail the size check below.
+    # Non-str fields still reject in _decode_b64; the
+    # post-decode checks stay as defense in depth.
+    for field, encoded_len in (("kem_ct", 1452),
+                               ("eph_pk", 44),
+                               ("nonce", 16)):
+        value = envelope[field]
+        if isinstance(value, str) and len(value) != encoded_len:
+            raise PirRpcProtocolError(
+                "invalid hybrid envelope fields")
+    ct_text = envelope["ct"]
+    if isinstance(ct_text, str):
+        pad = 2 if ct_text.endswith("==") else \
+            1 if ct_text.endswith("=") else 0
+        decoded_len = len(ct_text) // 4 * 3 - pad
+        if len(ct_text) % 4 or decoded_len < _HYBRID_PAD_BUCKET + 16 \
+                or (decoded_len - 16) % _HYBRID_PAD_BUCKET:
+            raise PirRpcProtocolError(
+                "invalid hybrid envelope fields")
     kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
     ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
     nonce = _decode_b64(envelope["nonce"], "nonce")
@@ -596,16 +642,13 @@ def _parse_hybrid_envelope(raw: bytes):
     # a frame-sized envelope pre-authentication. A non-base64
     # field now rejects in _decode_b64 first, with the same
     # protocol error.
+    parts = _HYBRID_ENVELOPE_PARTS
     if raw != b"".join((
-            b'{"alg":"', HYBRID_KEM_ALG.encode("ascii"),
-            b'","ct":"', envelope["ct"].encode("ascii"),
-            b'","eph_pk":"',
-            envelope["eph_pk"].encode("ascii"),
-            b'","kem_ct":"',
-            envelope["kem_ct"].encode("ascii"),
-            b'","nonce":"',
-            envelope["nonce"].encode("ascii"),
-            b'","v":1}')):
+            parts[0], envelope["ct"].encode("ascii"),
+            parts[1], envelope["eph_pk"].encode("ascii"),
+            parts[2], envelope["kem_ct"].encode("ascii"),
+            parts[3], envelope["nonce"].encode("ascii"),
+            parts[4])):
         raise PirRpcProtocolError(
             "hybrid envelope is not canonical JSON")
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \

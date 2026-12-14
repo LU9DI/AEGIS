@@ -3844,3 +3844,197 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             pir_rpc._hybrid_kem_open_any(
                 prepared, raw, _REQUEST_DOMAIN), {"a": 1})
+
+    def test_envelope_frame_cap_before_parse(self):
+        # Cycle 81: over-limit raw rejects before parse/derive
+        # on hybrid, HMAC and TLS-unsigned paths; the crafted
+        # AEAD-valid 2MiB-plaintext envelope that used to open
+        # now rejects, honest frames are unchanged.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        _, serialization, mlkem, X25519PrivateKey, \
+            X25519PublicKey, ChaCha20Poly1305, _ = \
+            pir_rpc._hybrid_crypto()
+        body = pir_rpc._canonical_json({"a": 1})
+        ephemeral = X25519PrivateKey.generate()
+        ephemeral_pk = ephemeral.public_key().public_bytes(
+            serialization.Encoding.Raw,
+            serialization.PublicFormat.Raw)
+        ss_x25519 = ephemeral.exchange(
+            X25519PublicKey.from_public_bytes(pk[1184:]))
+        ss_mlkem, kem_ct = mlkem.MLKEM768PublicKey \
+            .from_public_bytes(pk[:1184]).encapsulate()
+        transcript = pir_rpc._hybrid_transcript(
+            pk, kem_ct, ephemeral_pk)
+        key = pir_rpc._hybrid_derive(
+            ss_mlkem + ss_x25519, transcript, _REQUEST_DOMAIN)
+        padded_len = 2 * 1024 * 1024
+        plaintext = (len(body).to_bytes(4, "big") + body
+                     + bytes(padded_len - len(body) - 4))
+        nonce = secrets.token_bytes(12)
+        ciphertext = ChaCha20Poly1305(key).encrypt(
+            nonce, plaintext, transcript + _REQUEST_DOMAIN)
+        oversized = pir_rpc._canonical_json({
+            "v": 1, "alg": HYBRID_KEM_ALG,
+            "kem_ct": base64.b64encode(kem_ct).decode(),
+            "eph_pk": base64.b64encode(ephemeral_pk).decode(),
+            "nonce": base64.b64encode(nonce).decode(),
+            "ct": base64.b64encode(ciphertext).decode(),
+        })
+        self.assertGreater(len(oversized),
+                           pir_rpc.MAX_FRAME_BYTES)
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        hmac_key = secrets.token_bytes(32)
+        over = b" " * (pir_rpc.MAX_FRAME_BYTES + 1)
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            with self.assertRaises(PirRpcProtocolError) as cm:
+                hybrid_kem_open(sk, oversized, _REQUEST_DOMAIN)
+            self.assertEqual(str(cm.exception),
+                             "message exceeds frame limit")
+            self.assertEqual(calls, 0)
+            for verify in (
+                    lambda: hybrid_kem_open(
+                        sk, over, _REQUEST_DOMAIN),
+                    lambda: _verify_envelope(
+                        over, hmac_key, _REQUEST_DOMAIN),
+                    lambda: pir_rpc._verify_transport_envelope(
+                        over, None, _REQUEST_DOMAIN)):
+                with self.assertRaises(PirRpcProtocolError) as cm:
+                    verify()
+                self.assertEqual(str(cm.exception),
+                                 "message exceeds frame limit")
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+        signed = _signed_envelope({"a": 1}, hmac_key,
+                                  _REQUEST_DOMAIN)
+        self.assertEqual(
+            _verify_envelope(signed[4:], hmac_key,
+                             _REQUEST_DOMAIN), {"a": 1})
+        unsigned = pir_rpc._pack_transport_envelope(
+            {"a": 1}, None, _REQUEST_DOMAIN)
+        self.assertEqual(
+            pir_rpc._verify_transport_envelope(
+                unsigned[4:], None, _REQUEST_DOMAIN), {"a": 1})
+
+    def test_hybrid_encoded_shape_before_b64_decode(self):
+        # Cycle 82: impossible encoded lengths reject from
+        # the string lengths alone, with no base64 decode of
+        # a frame-sized field pre-authentication.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        envelope = json.loads(frame[4:])
+        self.assertEqual(
+            [len(envelope[field]) for field in
+             ("kem_ct", "eph_pk", "nonce", "ct")],
+            [1452, 44, 16, 1388])
+        variants = []
+        for field in ("kem_ct", "eph_pk", "nonce"):
+            variant = dict(envelope)
+            variant[field] = "A" * 1_400_000
+            variants.append(variant)
+        variant = dict(envelope)
+        variant["ct"] = "A" * 1_400_004  # impossible shape
+        variants.append(variant)
+        for ct in ("", "AAAA", "AAA", envelope["ct"][:-4],
+                   envelope["ct"] + "AAAA"):
+            variant = dict(envelope)
+            variant["ct"] = ct
+            variants.append(variant)
+        decode_calls = 0
+        real_decode = pir_rpc._decode_b64
+
+        def counting_decode(*args):
+            nonlocal decode_calls
+            decode_calls += 1
+            return real_decode(*args)
+
+        derive_calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal derive_calls
+            derive_calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_decode_b64",
+                               counting_decode), \
+                mock.patch.object(pir_rpc, "_hybrid_derive",
+                                  counting_derive):
+            for variant in variants:
+                decode_calls = derive_calls = 0
+                raw = pir_rpc._canonical_json(variant)
+                with self.assertRaises(PirRpcProtocolError) as cm:
+                    hybrid_kem_open(sk, raw, _REQUEST_DOMAIN)
+                self.assertEqual(
+                    str(cm.exception),
+                    "invalid hybrid envelope fields")
+                self.assertEqual(decode_calls, 0)
+                self.assertEqual(derive_calls, 0)
+            # Right shape, non-canonical pad bits: still
+            # rejected, now inside the decode.
+            variant = dict(envelope)
+            ct = envelope["ct"]
+            self.assertTrue(ct.endswith("="))
+            variant["ct"] = ct[:-2] + "B="
+            decode_calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(
+                    sk, pir_rpc._canonical_json(variant),
+                    _REQUEST_DOMAIN)
+            self.assertGreater(decode_calls, 0)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+        padded = hybrid_kem_seal(
+            pk, {"a": 1}, _REQUEST_DOMAIN, pad_bytes=65536)
+        self.assertEqual(
+            hybrid_kem_open(sk, padded[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+
+    def test_hybrid_seal_template_byte_identical(self):
+        # Cycle 83: seal assembles the canonical envelope
+        # from the fixed template; bytes are identical to
+        # the old dict + _canonical_json form, and only the
+        # payload still goes through _canonical_json.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        for payload in ({"a": 1}, {"q": "A" * 262144}):
+            frame = hybrid_kem_seal(pk, payload, _REQUEST_DOMAIN)
+            raw = frame[4:]
+            self.assertEqual(
+                raw, pir_rpc._canonical_json(json.loads(raw)))
+            self.assertEqual(
+                len(raw),
+                pir_rpc._hybrid_frame_len(
+                    len(base64.b64decode(
+                        json.loads(raw)["ct"])) - 16))
+            self.assertEqual(
+                hybrid_kem_open(sk, raw, _REQUEST_DOMAIN),
+                payload)
+        calls = 0
+        real_canonical = pir_rpc._canonical_json
+
+        def counting_canonical(value):
+            nonlocal calls
+            calls += 1
+            return real_canonical(value)
+
+        with mock.patch.object(pir_rpc, "_canonical_json",
+                               counting_canonical):
+            frame = hybrid_kem_seal(pk, {"a": 1},
+                                    _REQUEST_DOMAIN)
+            self.assertEqual(calls, 1)
+            calls = 0
+            pir_rpc._parse_hybrid_envelope(frame[4:])
+            self.assertEqual(calls, 0)

@@ -2738,3 +2738,117 @@ decode b64 do ct seguem O(n) pre-auth; campo nao-b64
 rejeita no decode antes do check canonico (mesmo erro de
 protocolo, generico na rotacao). Sem claim privacidade/ZK.
 So local, sem push/merge/deploy.
+
+## Ciclo 81: teto de frame no parse de envelope — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _read_frame limita o fio a
+MAX_FRAME_BYTES=2.000.000 e seal/pack idem, mas a abertura
+direta nao: envelope hibrido AEAD-valido crafted c/
+plaintext de 2MiB (raw 2.797.839B) ABRE {"a":1}; parse de
+JSON de ~2,1MB mediana 12,3ms/10 runs pre-auth. Idem
+_verify_envelope/_verify_transport_envelope aceitam raw
+acima do teto do fio. Desenho: _parse_envelope_json exige
+len(raw)<=MAX_FRAME_BYTES apos o check de bytes e antes do
+json.loads, PirRpcProtocolError("message exceeds frame
+limit") — um ponto cobre hybrid/HMAC/TLS-unsigned; corpo
+interno honesto e < teto (vem de ct sob o teto) e payload
+de seal acima do teto ja rejeitava por frame limit.
+Fio inalterado. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: crafted AEAD-valido de
+2.797.839B rejeitado c/ derive_calls=0; raw de
+MAX_FRAME_BYTES+1 rejeitado nos tres caminhos
+(hybrid/HMAC/TLS-unsigned) sem parse; maior bucket honesto
+que cabe (ciclo 72) sela/abre identico; frame honesto
+pequeno identico nos tres caminhos; regressao hybrid
+verde. Abaixo=reprovado (reverter).
+Resultado ciclo 81 (2026-12-14, local): APROVADO — teto
+MAX_FRAME_BYTES no _parse_envelope_json, antes do parse.
+Medido: crafted AEAD-valido de 2.797.839B (abria {"a":1}
+no baseline) rejeitado "message exceeds frame limit" c/
+derive_calls=0; raw MAX+1 rejeitado idem nos tres
+caminhos; parse de 2.100.020B mediana 0,0009ms/30 runs
+(baseline 12,3ms); maior bucket honesto (teste ciclo 72)
+e frames pequenos identicos nos tres caminhos.
+Regressao: hybrid+frame_cap 26/26; pir_remote_fail_closed
++pir_two_server+pir_rpc_tls 34/34. Residuais: frame sob o
+teto segue pagando parse JSON + decode b64 pre-auth;
+payload de seal >2MB rejeita no parse-back canonico c/ a
+mesma mensagem de frame limit (antes: no frame_len).
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 82: forma codificada hibrida antes do decode b64 — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _parse_hybrid_envelope
+decodifica os 4 campos antes de conferir tamanhos —
+kem_ct/eph_pk de 1.400.000 chars b64 valido: mediana
+18,3/16,7ms/10 runs ate rejeitar por tamanho; ct de
+1.400.004 chars c/ forma impossivel (decodificado-16 nao
+multiplo de 1024): 81,6ms (decode+template de ~1MB
+pre-auth). Tamanhos honestos sao deterministicos:
+kem_ct 1452, eph_pk 44, nonce 16 chars; ct decodificado
+= multiplo de 1024 + 16, >=1040. Desenho: conferir
+comprimento codificado (fixos exatos; ct: multiplo de 4
+e comprimento decodificado implicito pelo padding na
+forma) antes de qualquer _decode_b64, mesmo
+PirRpcProtocolError("invalid hybrid envelope fields");
+campo nao-str segue rejeitando no decode; checks
+pos-decode ficam como defesa. Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: kem_ct/eph_pk/nonce
+gigantes e ct gigante de forma impossivel rejeitados c/
+_decode_b64_calls=0 e derive_calls=0; ct curto/forma
+errada (len%4!=0, plaintext nao-multiplo, <1040)
+rejeitado idem; campo de forma certa mas nao-canonico
+segue rejeitando no decode; seal/open honesto e pad
+65536 inalterados; mediana do parse c/ ct gigante
+<=25ms/10 runs (baseline 81,6ms; piso do parse JSON
+~10ms); regressao hybrid verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 82 (2026-12-14, local): APROVADO — forma
+codificada conferida por comprimento antes do decode.
+Medido: kem_ct/eph_pk/nonce de 1.400.000 chars e ct de
+1.400.004 de forma impossivel rejeitados c/
+_decode_b64_calls=0 e derive_calls=0; ct
+""/curto/len%4!=0/forma errada idem; forma certa c/ bits
+de padding nao-canonicos segue rejeitando no decode;
+mediana parse ct gigante 3,2ms/10 runs (baseline 81,6ms,
+limiar <=25ms), kem_ct gigante 7,7ms (baseline 18,3ms),
+eph_pk 3,2ms (16,7ms); seal/open e pad 65536 inalterados.
+Regressao: hybrid+shape+frame_cap 27/27;
+pir_remote_fail_closed+pir_two_server+pir_rpc_tls 34/34.
+Residuais: parse JSON segue O(n) pre-auth (cria as
+strings); ct de forma possivel gigante ainda decodifica
+(e precisa, p/ AEAD). Sem claim privacidade/ZK. So local,
+sem push/merge/deploy.
+
+## Ciclo 83: seal hibrido por template, sem redump — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: seal monta dict do envelope,
+decodifica cada b64 p/ str e re-dumpa tudo c/
+_canonical_json — envelope de 352.527B: redump mediana
+1,40ms/30 runs; _canonical_json_calls=3 por seal (payload,
+_hybrid_frame_len, envelope). Prototipo template
+b"".join c/ b64encode em bytes: 0,55ms, byte-identico.
+Desenho: pecas constantes do template canonico (mesmas do
+check do ciclo 80, fonte unica) p/ seal, parse e
+_hybrid_frame_len (overhead = soma das pecas, sem dump).
+Fio byte-identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: frame selado ==
+_canonical_json do envelope parseado byte a byte (payload
+pequeno e de ~262KB) e abre identico; _hybrid_frame_len
+exato como no ciclo 72; _canonical_json_calls=1 por seal
+(so o payload; baseline 3) e 0 no parse honesto;
+montagem template de 352.527B mediana <=0,8ms/30 runs em
+probe (baseline redump 1,40ms); regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 83 (2026-12-14, local): APROVADO — seal,
+parse e frame_len compartilham _HYBRID_ENVELOPE_PARTS.
+Medido: frame == _canonical_json(envelope) byte a byte
+p/ payload pequeno e de 262.144 chars, abre identico;
+_hybrid_frame_len exato (351.163 p/ padded 262.144, como
+ciclo 72); _canonical_json_calls=1 por seal (baseline 3;
+so payload) e 0 no parse honesto; montagem template de
+352.527B mediana 0,569ms/30 runs (baseline redump
+1,40ms, limiar <=0,8ms). Regressao: hybrid+novos 28/28;
+test_pir_rpc+pir_remote_fail_closed+pir_two_server+
+pir_rpc_tls 147/147. Residuais: payload segue dump+parse-
+back canonico (ciclo 71); b64encode dos campos segue
+O(n) necessario. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.
