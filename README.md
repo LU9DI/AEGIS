@@ -6,6 +6,40 @@ The repository currently has no open-source license file, and `pyproject.toml` i
 
 The v0.27.4 recovered Python source, tests, design documents, examples, experiment results, and reports are now published as normal Git files. The repository also retains the consolidated recovery ZIP. Eight pre-existing files intentionally differ from the snapshot and were preserved rather than overwritten; their reconciliation is tracked in [Issue #1](https://github.com/LU9DI/AEGIS/issues/1). The original historical Git commit graph has not been reconstructed.
 
+## Product vision: private browser, free unique domains, in-page AI
+
+The direction for AEGIS is a fast, super-private browser where:
+
+- **Free unique domains, created in the tab.** Type a name and the tab
+  shows ✓ available / ✗ unavailable; one click registers it. The
+  canonical name is self-certifying (derived from the owner's public
+  key, verifiable offline with no central authority and no payment),
+  with a human alias on top whose anti-squatting cost is proportional
+  proof of work (shorter name, more work). Names that already exist
+  — in DNS/an existing registry, reserved names, or obvious
+  third-party brands — show as unavailable and cannot be registered;
+  if the existence check is inconclusive, registration fails closed
+  instead of guessing.
+- **Integrated tabs.** Moving between tabs is fluid, but each tab keeps
+  its own storage partition by default; cross-tab integration happens
+  only through explicit, scoped, expiring, revocable permission
+  grants between origins.
+- **AI inside every site.** An AI web app loads alongside the page and
+  a local, permissioned overlay can paste user-selected content into
+  the site — without leaking credentials or page content: payloads
+  are user-selected, size-bounded, destination-bound, and
+  credential-looking text is refused rather than pasted.
+
+Honest limits: global uniqueness of human names without consensus is
+impossible (partitioned views can both see a name as available;
+merging detects the conflict and picks a deterministic winner, which
+cycles 111–114 measure rather than promise away). Post-quantum
+migration and metadata resistance remain open work. No privacy or
+zero-knowledge claim is made beyond what the experiments in
+`experiments/IDEAS-INVENTORY-2026-12-11.md` actually measure; the
+browser, registry distribution, and overlay above are prototypes and
+models at this stage, not a shipped product.
+
 ## Repository layout
 
 Production code and research artifacts are kept in separate folders:

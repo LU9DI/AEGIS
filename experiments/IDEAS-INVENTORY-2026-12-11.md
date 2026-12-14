@@ -3869,3 +3869,144 @@ replicado (-39%, limiar -25%). Oraculo completo verde,
 DurableReplay direcionado 8/8. Residual: float por
 linha segue; read+memcmp O(bytes) durable. Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 111: namespace auto-certificavel (visao browser/dominios) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Visao Lucas: browser superprivado rapido, dominios
+gratuitos unicos verificaveis/criaveis na aba (digita,
+vago/ocupado, clica registra), abas integradas, IA
+dentro do site via app web/overlay local com permissao.
+Gargalo/fundacao: nome unico sem autoridade central nem
+pagamento exige nome derivado da chave publica (como
+onion v3): label = base32 minusculo de 20B de
+SHAKE256(domain-sep || pubkey) + ".aegis" (32 chars,
+160 bits; chave generica 32..4096B p/ caber PQ futura).
+Verificar = recomputar e comparar exato, sem rede/
+autoridade. Limite honesto: label sozinho nao prova
+posse da chave (registro precisa assinatura, fora
+deste ciclo) nem da apelido humano (ciclo 112).
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: 10000 chaves aleatorias
+-> 10000 labels distintos, verify aceita a propria
+10000/10000 e rejeita chave alheia e label adulterado
+(1 char) 10000/10000 cada; forma estrita (maiuscula,
+char fora do alfabeto, tamanho, sufixo, tipo) rejeitada;
+chave fora de 32..4096B rejeitada; derivacao+verify
+mediana process_time <50us/par. Abaixo=reprovado
+(reverter). Sem modulo/test file novo (model.py/
+test_simulator.py existentes).
+Resultado ciclo 111 (2026-12-14, local): APROVADO —
+10000/10000 labels distintos, verify proprio 10000/
+10000, chave alheia e adulterado rejeitados 10000/
+10000 cada, forma/tamanho/tipo fail-closed, chave
+PQ-size (1184B) ok, derivacao+verify mediana
+process_time 11,9us (limiar <50us). Residual: label
+nao prova posse (assinatura no registro); apelido
+humano/unicidade = ciclo 112. Sem claim privacidade/
+ZK. So local, sem push/merge/deploy.
+
+## Ciclo 112: apelido humano, disponibilidade e anti-squatting proporcional — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: label de 32 chars nao e nome humano; apelido
+curto e escasso e, sem autoridade/pagamento, squatting
+em massa e gratis e unicidade global sem consenso e
+impossivel (Zooko). Desenho medivel: apelido canonico
+3..32 [a-z0-9-], sem hifen nas pontas/duplo, reservados
+bloqueados, acento/caixa normalizados (colisao vira
+mesmo apelido, nao dois). Claim = apelido+pubkey+nonce
+com PoW SHAKE256 de bits proporcionais a escassez:
+len<=4:24, 5:20, 6:16, 7:12, >=8:8 bits (custo
+esperado 2^bits hashes; verificar=1 hash). Disponi-
+bilidade e por visao (conjunto de claims conhecido):
+vago/ocupado/conflito; merge de visoes particionadas
+detecta conflito e escolhe vencedor deterministico
+(maior PoW, desempate menor digest), independente da
+ordem. Limite honesto a medir: duas visoes isoladas
+veem "vago" e ambas registram — unicidade so vale
+dentro de uma visao/consenso, nao global. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: oraculo de normalizacao
+(caixa/acento/hifen/reservado/tamanho/tipo); tabela de
+bits exata e monotonica; claim minerado len>=8 verifica
+e claim com nonce fraco/adulterado (apelido/chave)
+rejeita; particao: 100 apelidos reivindicados nas duas
+visoes -> 100/100 conflito no merge, vencedor igual nas
+2 ordens de merge, perdedor detectavel; disponibilidade
+vago/ocupado/conflito exata numa visao. Abaixo=
+reprovado (reverter).
+Resultado ciclo 112 (2026-12-14, local): APROVADO —
+normalizacao/reservados ok, bits 24/24/20/16/12/8
+(len 3..8+), claim minerado verifica, fraco/
+adulterado rejeita, vago/ocupado/invalido exatos;
+particao 100/100 conflito no merge com vencedor
+identico nas 2 ordens e perdedor detectavel (limite
+global medido, nao prometido). Mineracao 8 bits (100 claims): mediana 208 hashes
+(esperado 256), 52ms total; verificar 14us.
+Residual: PoW unico nao impede squatter com GPU/
+renovacao; consenso/distribuicao de claims fora do
+ciclo; posse da chave exige assinatura no registro.
+Sem claim privacidade/ZK. So local.
+
+## Ciclo 113: abas integradas + overlay IA local com permissao — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: transitar/integrar abas e IA dentro do site
+(app web carregada, overlay local injetavel colando no
+site) sem vazar credencial/conteudo entre origens.
+Desenho: cada aba tem particao de armazenamento
+propria (sem cookie/storage compartilhado por padrao);
+integracao so via grant explicito origem->origem com
+escopo (read-selection/paste-text/open-link), expiracao
+e revogacao; overlay so com grant paste-text da aba
+alvo, payload = texto selecionado pelo usuario,
+<=16KiB, destino=origem do grant, e fail-closed se o
+texto parecer credencial (private key/bearer/password=
+/token=) em vez de redigir em silencio. Fechar aba
+revoga grants dela. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: caminho permitido
+(grant valido cola selecao entre abas e no overlay);
+matriz negada 100% fail-closed: sem grant, expirado,
+revogado, escopo errado, origem errada, aba fechada,
+payload >16KiB, 4 padroes de credencial, particoes
+distintas sem grant; troca de aba ativa nao altera
+grants. Abaixo=reprovado (reverter).
+Resultado ciclo 113 (2026-12-14, local): APROVADO —
+caminho permitido cola entre abas e no overlay;
+negados fail-closed: sem grant, direcao/escopo
+errados, expirado (fronteira), revogado, aba fechada
+(reabrir mesma origem nao herda grant), >16KiB,
+4/4 padroes de credencial; particoes distintas;
+troca de aba nao altera grants. Residual: modelo,
+nao browser; deteccao de credencial e heuristica
+(falso negativo possivel), app web/overlay real e
+isolamento de processo fora do ciclo. Sem claim
+privacidade/ZK. So local.
+
+## Ciclo 114: nomes ja existentes indisponiveis (DNS/reservado/marca) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Requisito Lucas: nome ja existente aparece indisponivel
+no verificar da aba; nao registrar nome existente de
+terceiro. Desenho: check de disponibilidade combina
+(1) apelido canonico/reservado/marca obvia (lista
+curta embutida, ex. google/meta/apple/banco central
+nao e lista juridica completa), (2) claims conhecidos
+(ciclo 112), (3) lookup externo injetavel (DNS/registro
+existente) retornando existe/nao-existe/inconclusivo.
+Inconclusivo, excecao ou retorno fora do contrato =
+"unverifiable" e registro bloqueado (fail-closed);
+so "available" com lookup conclusivo negativo libera
+registrar. Teste com stub/fixture, sem rede real.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: fixture DNS existente
+-> taken e can_register falso; marca obvia/reservado
+-> invalid/taken e falso; stub inconclusivo (None),
+excecao e retorno lixo -> unverifiable e falso;
+inexistente conclusivo + sem claim -> available e
+verdadeiro; claim existente vence mesmo com DNS
+negativo; lookup nao e chamado p/ nome invalido.
+Abaixo=reprovado (reverter).
+Resultado ciclo 114 (2026-12-14, local): APROVADO —
+fixture DNS existente -> taken/registro bloqueado;
+marca obvia (google/meta/whatsapp) e reservado ->
+invalid sem chamar lookup; stub inconclusivo/excecao/
+retorno lixo (4/4) -> unverifiable e bloqueado;
+inexistente conclusivo -> available/registravel;
+claim conhecido vence DNS negativo. Residual: lista
+de marcas e curta (nao e registro juridico); lookup
+real DNS/registro e sua confiabilidade fora do ciclo
+(stub injetavel). Sem claim privacidade/ZK. So local.

@@ -197,3 +197,359 @@ class ExperimentResult:
             "fixed_rate_mbps": self.fixed_rate_mbps,
             "interpretation": self.interpretation,
         }
+
+
+# --- Self-certifying namespace (cycle 111) -------------------------------
+# Vision: free unique domains created/verified in the tab, no central
+# authority or payment. The canonical name is derived from the public
+# key (onion-v3 style), so anyone can verify name<->key offline by
+# recomputation. A human alias layer sits on top (cycle 112); the
+# label alone does not prove key possession -- a signed record must.
+import base64 as _base64
+import hashlib as _hashlib
+import re as _re
+
+AEGIS_DOMAIN_SUFFIX = ".aegis"
+AEGIS_LABEL_CHARS = 32  # base32 of 20 digest bytes = 160 bits
+MIN_PUBLIC_KEY_BYTES = 32
+MAX_PUBLIC_KEY_BYTES = 4096  # room for post-quantum public keys
+_AEGIS_LABEL_RE = _re.compile(r"^[a-z2-7]{32}$")
+
+
+def aegis_domain_for_public_key(public_key: bytes) -> str:
+    """Canonical self-certifying domain for a public key."""
+    if not isinstance(public_key, bytes) or not (
+            MIN_PUBLIC_KEY_BYTES <= len(public_key)
+            <= MAX_PUBLIC_KEY_BYTES):
+        raise ValueError(
+            f"public_key must be {MIN_PUBLIC_KEY_BYTES}.."
+            f"{MAX_PUBLIC_KEY_BYTES} bytes")
+    digest = _hashlib.shake_256(
+        b"AEGIS/self-certifying-domain/v1\x00" + public_key
+    ).digest(20)
+    label = _base64.b32encode(digest).decode("ascii").lower()
+    return label + AEGIS_DOMAIN_SUFFIX
+
+
+def verify_aegis_domain(domain: object, public_key: object) -> bool:
+    """True iff domain is exactly the canonical name of public_key.
+
+    Fail-closed on any malformed input; no network or authority."""
+    if not isinstance(domain, str) or not domain.endswith(
+            AEGIS_DOMAIN_SUFFIX):
+        return False
+    if not _AEGIS_LABEL_RE.match(domain[:-len(AEGIS_DOMAIN_SUFFIX)]):
+        return False
+    try:
+        return domain == aegis_domain_for_public_key(public_key)  # type: ignore[arg-type]
+    except ValueError:
+        return False
+
+
+# --- Human alias claims (cycle 112) --------------------------------------
+# Scarce short names without authority/payment: proportional proof of
+# work makes mass squatting cost 2**bits hashes per name while
+# verification is one hash. Availability is per view (known claim
+# set): partitioned views can both see "available" and both claim;
+# merging detects the conflict and picks a deterministic winner.
+# Global uniqueness without consensus is NOT claimed (Zooko limit).
+import unicodedata as _unicodedata
+
+_ALIAS_RE = _re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$")
+_RESERVED_ALIASES = frozenset({
+    "aegis", "admin", "api", "login", "mail", "official",
+    "root", "support", "www",
+})
+# Obvious third-party brands: never registrable here. This short
+# embedded list is a guardrail, not a complete trademark register;
+# the injected existing-name lookup (cycle 114) is the real check.
+_OBVIOUS_BRAND_ALIASES = frozenset({
+    "amazon", "apple", "chatgpt", "facebook", "github", "google",
+    "instagram", "meta", "microsoft", "netflix", "openai",
+    "twitter", "whatsapp", "youtube",
+})
+
+
+def normalize_alias(alias: object) -> str:
+    """Canonical human alias or ValueError (fail-closed).
+
+    Case/accents fold to one canonical form, so lookalikes collide
+    as the same alias instead of becoming distinct names."""
+    if not isinstance(alias, str):
+        raise ValueError("alias must be a string")
+    folded = "".join(
+        ch for ch in _unicodedata.normalize("NFKD", alias)
+        if not _unicodedata.combining(ch)).lower()
+    if not _ALIAS_RE.match(folded) or folded in _RESERVED_ALIASES \
+            or folded in _OBVIOUS_BRAND_ALIASES:
+        raise ValueError(f"invalid or reserved alias: {alias!r}")
+    return folded
+
+
+def alias_required_bits(alias: str) -> int:
+    """Anti-squatting PoW bits, proportional to name scarcity."""
+    length = len(normalize_alias(alias))
+    return {3: 24, 4: 24, 5: 20, 6: 16, 7: 12}.get(length, 8)
+
+
+def _alias_claim_digest(alias: str, public_key: bytes,
+                        nonce: int) -> bytes:
+    return _hashlib.shake_256(
+        b"AEGIS/alias-claim/v1\x00" + alias.encode("ascii") + b"\x00"
+        + public_key + nonce.to_bytes(8, "big")).digest(32)
+
+
+def _leading_zero_bits(digest: bytes) -> int:
+    bits = 0
+    for byte in digest:
+        if byte:
+            return bits + 8 - byte.bit_length()
+        bits += 8
+    return bits
+
+
+@dataclass(frozen=True, slots=True)
+class AliasClaim:
+    alias: str
+    public_key: bytes
+    nonce: int
+
+    @property
+    def domain(self) -> str:
+        return aegis_domain_for_public_key(self.public_key)
+
+    @property
+    def pow_bits(self) -> int:
+        return _leading_zero_bits(_alias_claim_digest(
+            self.alias, self.public_key, self.nonce))
+
+
+def verify_alias_claim(claim: object) -> bool:
+    """True iff canonical alias, valid key, PoW meets the table."""
+    if not isinstance(claim, AliasClaim):
+        return False
+    if not isinstance(claim.nonce, int) or isinstance(
+            claim.nonce, bool) or not 0 <= claim.nonce < 2**64:
+        return False
+    try:
+        if normalize_alias(claim.alias) != claim.alias:
+            return False
+        aegis_domain_for_public_key(claim.public_key)
+    except ValueError:
+        return False
+    return claim.pow_bits >= alias_required_bits(claim.alias)
+
+
+def mine_alias_claim(alias: str, public_key: bytes) -> AliasClaim:
+    """Register-click path: grind the nonce until PoW suffices.
+
+    Expected 2**required_bits hashes; short names are deliberately
+    expensive. Deterministic from nonce 0 (no trusted time needed)."""
+    canonical = normalize_alias(alias)
+    aegis_domain_for_public_key(public_key)  # validate key shape
+    required = alias_required_bits(canonical)
+    nonce = 0
+    while _leading_zero_bits(_alias_claim_digest(
+            canonical, public_key, nonce)) < required:
+        nonce += 1
+    return AliasClaim(canonical, public_key, nonce)
+
+
+def alias_status(alias: object, claims) -> str:
+    """Tab check within one view: available/taken/conflict/invalid."""
+    try:
+        canonical = normalize_alias(alias)
+    except ValueError:
+        return "invalid"
+    owners = {c.public_key for c in claims
+              if isinstance(c, AliasClaim) and c.alias == canonical
+              and verify_alias_claim(c)}
+    return ("available" if not owners
+            else "taken" if len(owners) == 1 else "conflict")
+
+
+def merge_alias_claims(*views):
+    """Merge claim views -> (winners, conflicts), order-independent.
+
+    Winner per alias: highest PoW, tie-break lowest claim digest.
+    Losers stay visible as conflicts; nothing is silently dropped."""
+    by_alias: dict[str, list[AliasClaim]] = {}
+    for view in views:
+        for claim in view:
+            if verify_alias_claim(claim):
+                by_alias.setdefault(claim.alias, []).append(claim)
+    winners, conflicts = {}, {}
+    for alias, claims in by_alias.items():
+        ranked = sorted(
+            {c.public_key: c for c in claims}.values(),
+            key=lambda c: (-c.pow_bits, _alias_claim_digest(
+                c.alias, c.public_key, c.nonce)))
+        winners[alias] = ranked[0]
+        if len(ranked) > 1:
+            conflicts[alias] = tuple(ranked[1:])
+    return winners, conflicts
+
+
+# --- Integrated tabs + local AI overlay (cycle 113) ----------------------
+# Each tab is its own storage partition; cross-tab integration and
+# the in-page AI overlay exist only through explicit, scoped,
+# expiring, revocable origin->origin grants. Overlay payload is the
+# user-selected text only, size-bounded, destination-bound, and
+# credential-looking text fails closed instead of leaking.
+MAX_OVERLAY_PAYLOAD_BYTES = 16 * 1024
+TAB_GRANT_SCOPES = frozenset(
+    {"read-selection", "paste-text", "open-link"})
+_CREDENTIAL_PATTERNS = _re.compile(
+    r"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|\bbearer\s+[A-Za-z0-9._~+/-]{8,}"
+    r"|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+)")
+
+
+@dataclass(frozen=True, slots=True)
+class TabGrant:
+    source_origin: str
+    target_origin: str
+    scope: str
+    expires_at: int
+
+    def allows(self, source: str, target: str, scope: str,
+               now: int) -> bool:
+        return (self.source_origin == source
+                and self.target_origin == target
+                and self.scope == scope
+                and isinstance(now, int)
+                and not isinstance(now, bool)
+                and now < self.expires_at)
+
+
+class TabWorkspace:
+    """Minimal integrated-tabs model: isolated partitions, grants."""
+
+    def __init__(self) -> None:
+        self._tabs: dict[int, str] = {}
+        self._next_id = 1
+        self.active_tab: int | None = None
+        self._grants: list[TabGrant] = []
+
+    def open_tab(self, origin: str) -> int:
+        if not isinstance(origin, str) or not origin:
+            raise ValueError("origin must be a non-empty string")
+        tab_id = self._next_id
+        self._next_id += 1
+        self._tabs[tab_id] = origin
+        self.active_tab = tab_id
+        return tab_id
+
+    def switch_tab(self, tab_id: int) -> None:
+        if tab_id not in self._tabs:
+            raise ValueError("unknown tab")
+        self.active_tab = tab_id
+
+    def close_tab(self, tab_id: int) -> None:
+        origin = self._tabs.pop(tab_id, None)
+        if origin is None:
+            raise ValueError("unknown tab")
+        # Closing revokes every grant touching that origin's tab
+        # only if no other open tab still holds the origin.
+        if origin not in self._tabs.values():
+            self._grants = [g for g in self._grants
+                            if origin not in (g.source_origin,
+                                              g.target_origin)]
+        if self.active_tab == tab_id:
+            self.active_tab = next(iter(self._tabs), None)
+
+    def partition(self, tab_id: int) -> str:
+        if tab_id not in self._tabs:
+            raise ValueError("unknown tab")
+        return f"partition-{tab_id}"
+
+    def grant(self, source_origin: str, target_origin: str,
+              scope: str, expires_at: int) -> TabGrant:
+        if scope not in TAB_GRANT_SCOPES:
+            raise ValueError(f"unknown grant scope: {scope!r}")
+        if not isinstance(expires_at, int) or isinstance(
+                expires_at, bool):
+            raise ValueError("expires_at must be an integer")
+        grant = TabGrant(source_origin, target_origin, scope,
+                         expires_at)
+        self._grants.append(grant)
+        return grant
+
+    def revoke(self, grant: TabGrant) -> None:
+        self._grants = [g for g in self._grants if g != grant]
+
+    def _require_grant(self, source: str, target: str, scope: str,
+                       now: int) -> None:
+        if not any(g.allows(source, target, scope, now)
+                   for g in self._grants):
+            raise PermissionError(
+                f"no valid {scope} grant {source} -> {target}")
+
+    @staticmethod
+    def _check_payload(text: object) -> str:
+        if not isinstance(text, str) or not text:
+            raise ValueError("payload must be non-empty text")
+        if len(text.encode("utf-8")) > MAX_OVERLAY_PAYLOAD_BYTES:
+            raise ValueError("payload exceeds overlay size bound")
+        if _CREDENTIAL_PATTERNS.search(text):
+            raise PermissionError(
+                "payload looks like a credential; refusing to paste")
+        return text
+
+    def transfer_selection(self, source_tab: int, target_tab: int,
+                           text: str, *, now: int) -> str:
+        """Paste user-selected text across tabs, grant required."""
+        if source_tab not in self._tabs or target_tab not in self._tabs:
+            raise PermissionError("source or target tab is closed")
+        self._require_grant(self._tabs[source_tab],
+                            self._tabs[target_tab],
+                            "paste-text", now)
+        return self._check_payload(text)
+
+    def overlay_paste(self, tab_id: int, text: str, *,
+                      now: int) -> str:
+        """AI overlay pasting into its own tab: needs a self-origin
+        paste-text grant (explicit user permission), same bounds."""
+        if tab_id not in self._tabs:
+            raise PermissionError("overlay tab is closed")
+        origin = self._tabs[tab_id]
+        self._require_grant(origin, origin, "paste-text", now)
+        return self._check_payload(text)
+
+
+# --- Existing-name availability (cycle 114) ------------------------------
+# A name that already exists (DNS/existing registry, reserved, or
+# obvious third-party brand) shows unavailable and cannot be
+# registered. The external lookup is injected (stub in tests, DNS/
+# registry in the browser); inconclusive or broken lookup fails
+# closed as "unverifiable" -- never as available.
+def check_alias_availability(alias: object, claims,
+                             existing_lookup) -> str:
+    """available/taken/conflict/invalid/unverifiable for the tab UI.
+
+    existing_lookup(canonical_alias) -> True (exists), False (does
+    not exist), or None (inconclusive). Anything else, or raising,
+    is inconclusive."""
+    try:
+        canonical = normalize_alias(alias)
+    except ValueError:
+        return "invalid"
+    status = alias_status(canonical, claims)
+    if status != "available":
+        return status
+    try:
+        exists = existing_lookup(canonical)
+    except Exception:
+        return "unverifiable"
+    if exists is True:
+        return "taken"
+    if exists is False:
+        return "available"
+    return "unverifiable"
+
+
+def can_register_alias(alias: object, claims,
+                       existing_lookup) -> bool:
+    """Register-click guard: only a conclusively available name."""
+    return check_alias_availability(
+        alias, claims, existing_lookup) == "available"

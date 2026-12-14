@@ -274,3 +274,190 @@ class BenchmarkOutputHardeningTests(unittest.TestCase):
             if "args.output.write_text" in f.read_text(encoding="utf-8")
         ]
         self.assertEqual(offenders, [])
+
+
+class SelfCertifyingNamespaceTests(unittest.TestCase):
+    def test_cycle111_threshold(self):
+        import os
+        import time
+
+        from anonlab.model import (
+            aegis_domain_for_public_key, verify_aegis_domain)
+
+        keys = [os.urandom(32) for _ in range(10_000)]
+        domains = [aegis_domain_for_public_key(k) for k in keys]
+        self.assertEqual(len(set(domains)), 10_000)
+        self.assertTrue(all(
+            verify_aegis_domain(d, k) for d, k in zip(domains, keys)))
+        self.assertFalse(any(
+            verify_aegis_domain(d, keys[(i + 1) % 10_000])
+            for i, d in enumerate(domains)))
+        tampered = [
+            ("a" if d[0] != "a" else "b") + d[1:] for d in domains]
+        self.assertFalse(any(
+            verify_aegis_domain(d, k)
+            for d, k in zip(tampered, keys)))
+        good = domains[0]
+        for bad in (good.upper(), good[:-6], good + "x",
+                    "0" + good[1:], good.replace(".aegis", ".com"),
+                    None, 42, b"x" * 38):
+            self.assertFalse(verify_aegis_domain(bad, keys[0]))
+        for bad_key in (b"", b"x" * 31, b"x" * 4097, "x" * 32, None):
+            with self.assertRaises(ValueError):
+                aegis_domain_for_public_key(bad_key)
+            self.assertFalse(verify_aegis_domain(good, bad_key))
+        # PQ-sized key works; derivation+verify fast (tab check).
+        big = os.urandom(1184)
+        self.assertTrue(verify_aegis_domain(
+            aegis_domain_for_public_key(big), big))
+        samples = []
+        for k in keys[:200]:
+            start = time.process_time()
+            verify_aegis_domain(aegis_domain_for_public_key(k), k)
+            samples.append(time.process_time() - start)
+        samples.sort()
+        self.assertLess(samples[len(samples) // 2], 50e-6)
+
+
+class HumanAliasClaimTests(unittest.TestCase):
+    def test_cycle112_threshold(self):
+        import os
+
+        from anonlab.model import (
+            AliasClaim, alias_required_bits, alias_status,
+            merge_alias_claims, mine_alias_claim, normalize_alias,
+            verify_alias_claim)
+
+        self.assertEqual(normalize_alias("José-Loja"), "jose-loja")
+        self.assertEqual(normalize_alias("JOSE-LOJA"), "jose-loja")
+        for bad in ("ab", "-abc", "abc-", "a--bc", "a_b", "a.b",
+                    "admin", "AEGIS", "x" * 33, "", None, 7):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+        table = [alias_required_bits("a" * n) for n in range(3, 13)]
+        self.assertEqual(table, [24, 24, 20, 16, 12, 8, 8, 8, 8, 8])
+
+        key = os.urandom(32)
+        claim = mine_alias_claim("minha-loja", key)
+        self.assertTrue(verify_alias_claim(claim))
+        self.assertGreaterEqual(claim.pow_bits, 8)
+        weak = next(AliasClaim("minha-loja", key, n)
+                    for n in range(10_000)
+                    if AliasClaim("minha-loja", key, n).pow_bits < 8)
+        self.assertFalse(verify_alias_claim(weak))
+        self.assertFalse(verify_alias_claim(
+            AliasClaim("outra-loja", key, claim.nonce)))
+        self.assertFalse(verify_alias_claim(
+            AliasClaim("minha-loja", os.urandom(32), claim.nonce)))
+
+        self.assertEqual(alias_status("minha-loja", []), "available")
+        self.assertEqual(
+            alias_status("Minha-Loja", [claim]), "taken")
+        self.assertEqual(alias_status("admin", []), "invalid")
+
+        # Partition: both views see available, both register.
+        view_a, view_b = [], []
+        for i in range(100):
+            alias = f"loja-numero-{i}"
+            self.assertEqual(alias_status(alias, view_a), "available")
+            self.assertEqual(alias_status(alias, view_b), "available")
+            view_a.append(mine_alias_claim(alias, os.urandom(32)))
+            view_b.append(mine_alias_claim(alias, os.urandom(32)))
+        winners_ab, conflicts_ab = merge_alias_claims(view_a, view_b)
+        winners_ba, conflicts_ba = merge_alias_claims(view_b, view_a)
+        self.assertEqual(len(conflicts_ab), 100)  # global limit
+        self.assertEqual(winners_ab, winners_ba)
+        self.assertEqual(conflicts_ab, conflicts_ba)
+        self.assertEqual(
+            alias_status("loja-numero-0", view_a + view_b), "conflict")
+
+
+class IntegratedTabsOverlayTests(unittest.TestCase):
+    def test_cycle113_threshold(self):
+        from anonlab.model import TabWorkspace
+
+        ws = TabWorkspace()
+        a = ws.open_tab("loja.aegis")
+        b = ws.open_tab("ia.aegis")
+        self.assertNotEqual(ws.partition(a), ws.partition(b))
+        now = 1_000
+        # No grant: denied both ways.
+        with self.assertRaises(PermissionError):
+            ws.transfer_selection(a, b, "ola", now=now)
+        with self.assertRaises(PermissionError):
+            ws.overlay_paste(a, "ola", now=now)
+        grant = ws.grant("loja.aegis", "ia.aegis", "paste-text", 2_000)
+        self.assertEqual(
+            ws.transfer_selection(a, b, "ola", now=now), "ola")
+        # Wrong direction/scope/origin and expiry: denied.
+        with self.assertRaises(PermissionError):
+            ws.transfer_selection(b, a, "ola", now=now)
+        with self.assertRaises(PermissionError):
+            ws.transfer_selection(a, b, "ola", now=2_000)
+        ws.grant("loja.aegis", "ia.aegis", "open-link", 2_000)
+        ws.revoke(grant)
+        with self.assertRaises(PermissionError):
+            ws.transfer_selection(a, b, "ola", now=now)
+        # Overlay: self-origin grant, bounds, credential patterns.
+        ws.grant("loja.aegis", "loja.aegis", "paste-text", 2_000)
+        self.assertEqual(ws.overlay_paste(a, "resposta", now=now),
+                         "resposta")
+        ws.switch_tab(b)
+        ws.switch_tab(a)  # switching does not alter grants
+        self.assertEqual(ws.overlay_paste(a, "ok", now=now), "ok")
+        with self.assertRaises(ValueError):
+            ws.overlay_paste(a, "x" * 16_385, now=now)
+        for secret in ("-----BEGIN PRIVATE KEY----- abc",
+                       "Authorization: Bearer abcdefgh1234",
+                       "password=hunter2", "api_key: xyz123"):
+            with self.assertRaises(PermissionError):
+                ws.overlay_paste(a, secret, now=now)
+        # Closing the tab revokes its grants.
+        ws.close_tab(a)
+        with self.assertRaises(PermissionError):
+            ws.overlay_paste(a, "ola", now=now)
+        c = ws.open_tab("loja.aegis")
+        with self.assertRaises(PermissionError):
+            ws.overlay_paste(c, "ola", now=now)
+
+
+class ExistingNameAvailabilityTests(unittest.TestCase):
+    def test_cycle114_threshold(self):
+        import os
+
+        from anonlab.model import (
+            can_register_alias, check_alias_availability,
+            mine_alias_claim)
+
+        existing = {"loja-existente", "banco-exemplo"}
+        calls = []
+
+        def stub_dns(alias):
+            calls.append(alias)
+            return alias in existing
+
+        self.assertEqual(check_alias_availability(
+            "loja-existente", [], stub_dns), "taken")
+        self.assertFalse(can_register_alias(
+            "loja-existente", [], stub_dns))
+        for brand in ("google", "Meta", "whatsapp", "admin"):
+            self.assertEqual(check_alias_availability(
+                brand, [], stub_dns), "invalid")
+            self.assertFalse(can_register_alias(brand, [], stub_dns))
+        self.assertEqual(calls, ["loja-existente"] * 2)  # no lookup
+        for broken in (lambda a: None,
+                       lambda a: (_ for _ in ()).throw(OSError("dns")),
+                       lambda a: "yes", lambda a: 0):
+            self.assertEqual(check_alias_availability(
+                "nome-livre", [], broken), "unverifiable")
+            self.assertFalse(can_register_alias(
+                "nome-livre", [], broken))
+        self.assertEqual(check_alias_availability(
+            "nome-livre", [], stub_dns), "available")
+        self.assertTrue(can_register_alias(
+            "nome-livre", [], stub_dns))
+        claim = mine_alias_claim("nome-livre", os.urandom(32))
+        self.assertEqual(check_alias_availability(
+            "nome-livre", [claim], stub_dns), "taken")
+        self.assertFalse(can_register_alias(
+            "nome-livre", [claim], stub_dns))
