@@ -3,6 +3,7 @@
 Positive control: unpadded retrievals are distinguishable by
 request count (1 vs 4 targets). Padded batches must not be.
 """
+import asyncio
 import hashlib
 import itertools
 import secrets
@@ -16,6 +17,8 @@ from anonlab.pir_rpc import (
     PirRpcEndpoint,
     augment_records_experimental,
     retrieve_experimental_pir_threshold_authenticated_encrypted,
+    make_experimental_threshold_queries,
+    retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted,
     retrieve_experimental_pir_threshold_batch_authenticated_encrypted,
 )
 from anonlab.pir_two_server import PirReferenceServer
@@ -33,6 +36,7 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             DATA, epoch=EPOCH, authority_key=self.authority_key)
         self.reference = PirReferenceServer(augmented)
         self.calls = []
+        self.cancelled = []
 
     def _endpoints(self):
         ctx = ssl.create_default_context()
@@ -42,13 +46,19 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             ssl_context=ctx, server_hostname=f"bat-{i}.test")
             for i in range(5))
 
-    def _fake(self, liars=()):
+    def _fake(self, liars=(), delays=None):
         async def fake_query(endpoint, query, item_count, record_bytes,
                              timeout_seconds, session=None,
                              threshold_share_x=None, threshold_mode=None):
             self.calls.append((endpoint.server_id, len(query), session))
-            answer = self.reference.answer_gf256(query)
             pos = int(endpoint.server_id.split("-")[1])
+            try:
+                if delays and delays[pos]:
+                    await asyncio.sleep(delays[pos])
+            except asyncio.CancelledError:
+                self.cancelled.append(pos)
+                raise
+            answer = self.reference.answer_gf256(query)
             if pos in liars:
                 digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
                 mask = digest * (len(answer) // len(digest) + 1)
@@ -56,17 +66,20 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             return answer, SNAPSHOT
         return fake_query
 
-    async def _batch(self, targets, batch_size=4, liars=()):
+    async def _batch(self, targets, batch_size=4, liars=(),
+                     wait_for_all=False, delays=None):
         self.calls = []
+        self.cancelled = []
         with mock.patch.object(pir_rpc, "_query_endpoint",
-                               self._fake(liars)):
+                               self._fake(liars, delays)):
             return await \
                 retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
                     self._endpoints(), N, targets, epoch=EPOCH,
                     authority_key=self.authority_key,
                     data_bytes=DATA_BYTES,
                     expected_snapshot_sha256=SNAPSHOT,
-                    batch_size=batch_size, threshold=3)
+                    batch_size=batch_size, threshold=3,
+                    wait_for_all=wait_for_all)
 
     async def test_request_count_constant_vs_unpadded_control(self):
         # Positive control: unpadded 1 vs 4 targets -> 5 vs 20 calls.
@@ -121,6 +134,147 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                         data_bytes=DATA_BYTES,
                         expected_snapshot_sha256=SNAPSHOT,
                         batch_size=batch_size, threshold=3)
+            self.assertEqual(self.calls, [])
+
+    async def test_wait_all_constant_shape_vs_early_exit_control(self):
+        delays = [0, 0, 0, 0.3, 0.3]
+        control = await self._batch([9], delays=delays)
+        self.assertLess(control.replicas_answered, 20)
+        self.assertTrue(self.cancelled)
+        for targets in ([9], [9, 10], [9, 10, 11], [9, 10, 11, 12]):
+            result = await self._batch(targets, wait_for_all=True,
+                                       delays=delays)
+            self.assertEqual(result.replicas_answered, 20)
+            self.assertEqual(self.cancelled, [])
+            self.assertEqual(len(self.calls), 20)
+            self.assertEqual(result.records,
+                             tuple(DATA[t] for t in targets))
+            self.assertEqual(result.suspected_faulty_server_ids, ())
+
+    async def test_wait_all_suspected_union_exact(self):
+        for size in (1, 2):
+            for liars in itertools.combinations(range(5), size):
+                result = await self._batch([5, 60], liars=liars,
+                                           wait_for_all=True)
+                self.assertEqual(result.records, (DATA[5], DATA[60]))
+                self.assertEqual(
+                    result.suspected_faulty_server_ids,
+                    tuple(f"bat-{i}" for i in liars))
+                self.assertEqual(result.replicas_answered, 20)
+        for liars in itertools.combinations(range(5), 3):
+            with self.assertRaises(ExperimentalPirAbort):
+                await self._batch([5, 60], liars=liars,
+                                  wait_for_all=True)
+        self.calls = []
+        with mock.patch.object(pir_rpc, "_query_endpoint", self._fake()):
+            with self.assertRaises(ValueError):
+                await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                    self._endpoints(), N, [1], epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT, batch_size=4,
+                    threshold=3, wait_for_all="yes")
+        self.assertEqual(self.calls, [])
+
+class PaddedBatch2dTests(unittest.IsolatedAsyncioTestCase):
+    BN = 4096
+    BDATA = tuple(hashlib.sha256(i.to_bytes(4, "big")).digest()
+                  + i.to_bytes(16, "big") for i in range(BN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.authority_key = secrets.token_bytes(32)
+        cls.reference = PirReferenceServer(augment_records_experimental(
+            cls.BDATA, epoch=EPOCH, authority_key=cls.authority_key))
+
+    def _endpoints(self):
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        return tuple(PirRpcEndpoint(
+            f"bat2-{i}", "127.0.0.1", 24000 + i, secrets.token_bytes(32),
+            ssl_context=ctx, server_hostname=f"bat2-{i}.test")
+            for i in range(8))
+
+    async def _batch2d(self, targets, liars=(), wait_for_all=False,
+                       batch_size=4, privacy_threshold=2):
+        self.calls = []
+
+        async def fake_query(endpoint, query, item_count, record_bytes,
+                             timeout_seconds, session=None,
+                             threshold_share_x=None, threshold_mode=None):
+            self.calls.append((endpoint.server_id, len(query), session,
+                               threshold_mode))
+            answer = self.reference.answer_gf256_2d(query)
+            pos = int(endpoint.server_id.split("-")[1])
+            if pos in liars:
+                digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
+                mask = digest * (len(answer) // len(digest) + 1)
+                answer = bytes(a ^ b for a, b in zip(answer, mask))
+            return answer, SNAPSHOT
+
+        with mock.patch.object(pir_rpc, "_query_endpoint", fake_query):
+            return await \
+                retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
+                    self._endpoints(), self.BN, targets, epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT,
+                    batch_size=batch_size,
+                    privacy_threshold=privacy_threshold,
+                    wait_for_all=wait_for_all)
+
+    async def test_query_32x_smaller_count_constant(self):
+        # Positive control: 1D query for n=4096 is 4096 bytes.
+        control = make_experimental_threshold_queries(
+            self.BN, 9, server_count=5, threshold=3)
+        self.assertEqual(len(control[0][1]), 4096)
+        for targets in ([9], [9, 10], [9, 10, 11],
+                        [4095, 0, 4095, 123]):
+            result = await self._batch2d(targets)
+            self.assertEqual(len(self.calls), 32)
+            self.assertTrue(all(size == 128 for _, size, _, _ in self.calls))
+            self.assertTrue(all(mode == "gf256-shamir-2d-v1"
+                                for *_, mode in self.calls))
+            self.assertEqual(len({c[2] for c in self.calls}), 4)
+            self.assertEqual(result.records,
+                             tuple(self.BDATA[t] for t in targets))
+            self.assertEqual(result.query_bytes_per_server, 128)
+            self.assertEqual(result.threshold, 5)
+            self.assertEqual(result.privacy_threshold, 2)
+            self.assertEqual(result.collusion_threshold, 2)
+
+    async def test_wait_all_suspected_and_fault_tolerance(self):
+        for size in (1, 2):
+            for liars in itertools.combinations(range(8), size):
+                result = await self._batch2d([5, 4000], liars=liars,
+                                             wait_for_all=True)
+                self.assertEqual(result.records,
+                                 (self.BDATA[5], self.BDATA[4000]))
+                self.assertEqual(result.replicas_answered, 32)
+                self.assertEqual(
+                    result.suspected_faulty_server_ids,
+                    tuple(f"bat2-{i}" for i in liars))
+        # 3 liars = N-(2t+1) tolerated; 4 abort, no partial records.
+        for liars in [(0, 1, 2), (3, 5, 7), (0, 4, 7)]:
+            result = await self._batch2d([5, 4000], liars=liars,
+                                         wait_for_all=True)
+            self.assertEqual(result.records,
+                             (self.BDATA[5], self.BDATA[4000]))
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"bat2-{i}" for i in liars))
+        for liars in [(0, 1, 2, 3), (4, 5, 6, 7), (0, 2, 5, 7)]:
+            with self.assertRaises(ExperimentalPirAbort):
+                await self._batch2d([5, 4000], liars=liars,
+                                    wait_for_all=True)
+
+    async def test_invalid_rejected_before_any_query(self):
+        for kwargs, targets in [
+                ({"privacy_threshold": 1}, [1]),
+                ({"privacy_threshold": 4}, [1]),
+                ({"batch_size": 1}, [1, 2]),
+                ({"wait_for_all": "yes"}, [1])]:
+            with self.assertRaises(ValueError):
+                await self._batch2d(targets, **kwargs)
             self.assertEqual(self.calls, [])
 
 

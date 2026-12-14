@@ -909,3 +909,88 @@ Suspeitos exatos 1 mentiroso 5/5 e 2 mentirosos 10/10; 1 down
 Regressão wait-all+batch+RSA 10/10, threshold TLS 1D+2D 14/14.
 Suspeita não é prova; default early-exit inalterado; sem claim
 privacidade/ZK. Só local.
+
+## PIR limiar: batch padded + wait-all forma constante — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Composição pendente: batch (ciclo 25) fixa requests mas cada slot
+usa early-exit, logo nº de respostas/cancelamentos varia com
+latência/falha e suspeitos (ciclo 26) não são reportados no batch.
+Hipótese opt-in wait_for_all no batch: todos slots coletam todas
+respostas, suspeitos = união entre slots (réplica em nenhum
+subconjunto tag-válido de algum slot; suspeita, não prova),
+replicas_answered total reportado. Default inalterado. Timing
+residual fora de escopo. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: B=4, r=1..4, réplicas lentas
+determinísticas: wait_all respondidas=20 (B*N) e 0 cancelamentos
+p/ todo r vs controle early-exit <20 respondidas c/ cancelamentos;
+registros corretos/ordem; suspeitos exatos 1 mentiroso 5/5 e
+2 mentirosos 10/10 (união), honesto vazio; 3 mentirosos aborta
+sem parcial; wait_for_all não-bool rejeita c/ 0 queries;
+regressão batch/wait-all/RSA verde. Abaixo=reprovado (reverter).
+Resultado ciclo 27 (2026-12-14, local): APROVADO — wait_for_all
+opt-in no batch padded c/ replicas_answered total e suspeitos
+(união entre slots). Controle early-exit r=1 c/ 2 lentas: 12
+respondidas + 8 cancelamentos; wait_all B=4: 20 respondidas,
+0 cancelamentos, 20 requests p/ r=1/2/3/4, registros/ordem ok,
+suspeitos vazio honesto. Suspeitos exatos 1 mentiroso 5/5 e
+2 mentirosos 10/10; 3 mentirosos aborta 10/10 sem parcial;
+não-bool rejeita c/ 0 queries. Regressão batch+wait-all+RSA
+12/12. Default inalterado; sem claim privacidade/ZK. Só local.
+
+## PIR limiar: batch padded c/ autoridade RSA pública — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Composição pendente: batch padded (25/27) só existe c/ tag HMAC,
+cujo segredo todo cliente detém (forja registro tag-válido,
+controle 100/100 no ciclo 24); RSA público (24) só existe
+single, vazando contagem r por requests. Hipótese: batch core
+generalizado (autoridade/trailer/verificador por alvo) + entrada
+RSA batch c/ wait_for_all, cliente só chave pública. Custo
+trailer 256B vs 16B e verify RSA por subconjunto. Sem claim
+privacidade/ZK/prova de computação.
+Limiar, aprovação exige TODOS: B=4 r=1..4 requests=20 mesmo
+tamanho, sessões distintas, registros corretos/ordem c/
+repetidos/extremos; wait_all respondidas=20 suspeitos exatos
+1 mentiroso 5/5 e 2 mentirosos 10/10, 3 aborta sem parcial;
+chave pública errada aborta sem registro; inválidos (B<r,
+chave não-RSA, wait não-bool) rejeitam c/ 0 queries; regressão
+batch HMAC+wait-all+RSA single verde. Abaixo=reprovado.
+Resultado ciclo 28 (2026-12-14, local): APROVADO — batch core
+generalizado (autoridade/trailer/verificador por alvo) + entrada
+RSA batch c/ wait_for_all; cliente só chave pública. B=4 r=1..4:
+20 requests mesmo tamanho, 4 sessões, registros/ordem c/
+repetidos/extremos, trailer 256B. Wait-all respondidas=20,
+suspeitos exatos 1 mentiroso 5/5 e 2 mentirosos 10/10, 3 aborta
+10/10 sem parcial, chave pública errada aborta. Inválidos
+rejeitam c/ 0 queries. Regressão RSA batch+HMAC batch 8/8.
+Sem claim privacidade/ZK/prova de computação. Só local.
+
+## PIR limiar: batch padded 2D query O(sqrt(n)) — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Composição pendente: batch padded usa query 1D de item_count
+bytes/slot/réplica (n=4096,B=4: 16KiB/réplica); 2D single usa
+rows+cols (128B p/ n=4096) mas vaza contagem r. Hipótese: batch
+core generalizado p/ modo 2D (shares row||col grau t, reconstrução
+2t+1, N=6..8) + entrada batch 2D c/ wait_for_all. Privacidade no
+modelo: t shares uniformes; sem claim privacidade/ZK além disso.
+Limiar, aprovação exige TODOS: n=4096 query/slot=128B (32x menor
+que 1D, controle medido), B=4 r=1..4 requests=32 (B*N,N=8) mesmo
+tamanho/sessões distintas, registros corretos/ordem; t=2
+reconstrução 5: 3 mentirosos tolerados (amostra combos),
+4 aborta sem parcial; wait_all respondidas=32 suspeitos exatos
+1 mentiroso 8/8 e 2 mentirosos 28/28; inválidos (t<2, 2t+1>=N,
+B<r, wait não-bool) rejeitam c/ 0 queries; regressão batch
+1D/RSA/wait-all verde. Abaixo=reprovado (reverter).
+Resultado ciclo 29 (2026-12-14, local): APROVADO — batch core
+generalizado p/ modo 2D + entrada batch 2D c/ wait_for_all.
+n=4096: query/slot 128B vs controle 1D 4096B (32x menor),
+B=4 r=1..4 requests=32 mesmo tamanho, 4 sessões, registros/
+ordem c/ repetidos/extremos, threshold=5 privacy/collusion=2.
+Wait-all respondidas=32, suspeitos exatos 1 mentiroso 8/8 e
+2 mentirosos 28/28; 3 mentirosos tolerados (3 combos c/
+suspeitos exatos), 4 aborta (3 combos) sem parcial. Inválidos
+rejeitam c/ 0 queries. Regressão batch 1D+2D+wait-all+RSA
+batch 14/14. Sem claim privacidade/ZK além do modelo. Só local.
+Correção (2026-12-14, local): regressão ampla test_pir_rpc achou
+NameError pré-existente (desde cff9cf5, ciclo 24) em
+retrieve_experimental_pir: validação inline usava trailer_bytes
+indefinido; 8 testes em erro. Corrigido p/ EXPERIMENTAL_TAG_BYTES.
+Pós-correção: 11/12 nas classes afetadas; resta 1 erro de
+ambiente (ModuleNotFoundError: cryptography, dependência
+opcional onion-lab ausente neste Python), não de código.

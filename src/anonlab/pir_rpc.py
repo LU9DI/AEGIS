@@ -1334,7 +1334,7 @@ async def retrieve_experimental_pir(
     if authority_key is not None:
         _validate_experimental_authority_key(authority_key)
     if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
-            or not 1 <= data_bytes <= MAX_RECORD_BYTES - trailer_bytes:
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
         raise ValueError("data_bytes is outside the supported range")
     if not isinstance(expected_snapshot_sha256, str) \
             or len(expected_snapshot_sha256) != 64 \
@@ -2203,22 +2203,20 @@ class ExperimentalThresholdBatchPirTransfer:
     collusion_threshold: int = 2
     privacy_threshold: int = 2
     authenticated_messages: int = 0
+    replicas_answered: int = 0  # summed over slots
+    suspected_faulty_server_ids: tuple[str, ...] = ()
+    authority: str = "hmac-sha256 tag (client holds authority secret)"
     experimental: bool = True
     is_production_secure: bool = False
 
 
-async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
-    endpoints: Sequence[PirRpcEndpoint],
-    item_count: int,
-    target_indices: Sequence[int],
-    *,
-    epoch: int,
-    authority_key: bytes,
-    data_bytes: int,
-    expected_snapshot_sha256: str,
-    batch_size: int,
-    threshold: int = 3,
-    timeout_seconds: float = 5.0,
+async def _retrieve_threshold_batch_core(
+    endpoints, item_count, target_indices, *, epoch, authority_key,
+    data_bytes, expected_snapshot_sha256, batch_size, threshold,
+    timeout_seconds, wait_for_all,
+    trailer_bytes=EXPERIMENTAL_TAG_BYTES, verify_factory=None,
+    authority_label="hmac-sha256 tag (client holds authority secret)",
+    mode="1d", privacy_threshold=None,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval: hide how many records are real.
 
@@ -2229,9 +2227,15 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
     ones and discarded, so a replica/observer counting requests
     learns only ``batch_size``, not the real count (<= batch_size).
     All-or-nothing: any slot aborting returns no records at all.
-    Cost is batch_size/real_count times the traffic. Residual:
-    response counts still vary with quorum early-exit, and timing
-    is out of scope. No privacy/ZK claim."""
+    Cost is batch_size/real_count times the traffic. By default
+    response counts still vary with quorum early-exit;
+    wait_for_all=True instead collects every answer in every slot
+    (constant B*N shape, no cancellations, latency = slowest
+    replica/timeout) and reports suspected_faulty_server_ids as
+    the union over slots (suspicion, not proof). Timing is out of
+    scope. No privacy/ZK claim."""
+    if not isinstance(wait_for_all, bool):
+        raise ValueError("wait_for_all must be a bool")
     if not isinstance(batch_size, int) or isinstance(batch_size, bool) \
             or not 1 <= batch_size <= 16:
         raise ValueError("batch_size must be within 1..16")
@@ -2246,11 +2250,31 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
             endpoints, item_count, target, epoch=epoch,
             authority_key=authority_key, data_bytes=data_bytes,
             expected_snapshot_sha256=expected_snapshot_sha256,
-            timeout_seconds=timeout_seconds, endpoint_counts=range(4, 9))
-    if not isinstance(threshold, int) or isinstance(threshold, bool) \
-            or not 3 <= threshold < len(endpoints):
-        raise ValueError("threshold must satisfy 3 <= threshold < N")
-    _validate_threshold_transport(endpoints, item_count, data_bytes)
+            timeout_seconds=timeout_seconds,
+            endpoint_counts=range(6, 9) if mode == "2d" else range(4, 9),
+            trailer_bytes=trailer_bytes)
+    if mode == "2d":
+        if not isinstance(privacy_threshold, int) \
+                or isinstance(privacy_threshold, bool) \
+                or privacy_threshold < 2 \
+                or 2 * privacy_threshold + 1 >= len(endpoints):
+            raise ValueError(
+                "privacy_threshold must satisfy t >= 2 and 2t+1 < N")
+        reconstruction = 2 * privacy_threshold + 1
+        collusion = privacy = privacy_threshold
+        rows = math.isqrt(item_count - 1) + 1
+        query_bytes = rows + (item_count + rows - 1) // rows
+    elif mode == "1d":
+        if not isinstance(threshold, int) or isinstance(threshold, bool) \
+                or not 3 <= threshold < len(endpoints):
+            raise ValueError("threshold must satisfy 3 <= threshold < N")
+        reconstruction = threshold
+        collusion = privacy = threshold - 1
+        query_bytes = item_count
+    else:
+        raise ValueError("mode must be '1d' or '2d'")
+    _validate_threshold_transport(
+        endpoints, item_count, data_bytes, trailer_bytes)
     slots: list[tuple[int | None, int]] = [
         (position, target)
         for position, target in enumerate(target_indices)]
@@ -2259,16 +2283,24 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
     secrets.SystemRandom().shuffle(slots)
 
     async def run_slot(target: int) -> tuple[bytes, int, tuple]:
-        queries = make_experimental_threshold_queries(
+        queries = (make_experimental_threshold_2d_queries(
             item_count, target, server_count=len(endpoints),
-            threshold=threshold)
+            privacy_threshold=privacy_threshold) if mode == "2d"
+            else make_experimental_threshold_queries(
+                item_count, target, server_count=len(endpoints),
+                threshold=threshold))
         record, answered, _suspected = await _retrieve_threshold_core(
             endpoints, item_count, target, epoch=epoch,
             authority_key=authority_key, data_bytes=data_bytes,
             expected_snapshot_sha256=expected_snapshot_sha256,
-            queries=queries, mode="gf256-shamir-v1",
-            reconstruction=threshold,
-            timeout_seconds=timeout_seconds)
+            queries=queries,
+            mode="gf256-shamir-2d-v1" if mode == "2d"
+            else "gf256-shamir-v1",
+            reconstruction=reconstruction,
+            timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+            trailer_bytes=trailer_bytes,
+            verify_trailer=(verify_factory(target)
+                            if verify_factory is not None else None))
         return record, answered, _suspected
 
     tasks = [asyncio.ensure_future(run_slot(target))
@@ -2282,19 +2314,132 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
         raise
     records: list[bytes] = [b""] * len(target_indices)
     answered = 0
-    for (position, _), (record, slot_answered, _suspected) in zip(
+    suspected: set[int] = set()
+    for (position, _), (record, slot_answered, slot_suspected) in zip(
             slots, results, strict=True):
         answered += slot_answered
+        suspected.update(slot_suspected)
         if position is not None:
             records[position] = record
     return ExperimentalThresholdBatchPirTransfer(
         records=tuple(records), epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
         snapshot_sha256=expected_snapshot_sha256,
-        query_bytes_per_server=item_count,
-        response_bytes_per_server=data_bytes + EXPERIMENTAL_TAG_BYTES,
-        threshold=threshold, padded_batch_size=batch_size,
+        query_bytes_per_server=query_bytes,
+        response_bytes_per_server=data_bytes + trailer_bytes,
+        threshold=reconstruction, padded_batch_size=batch_size,
         real_count=len(target_indices),
-        collusion_threshold=threshold - 1,
-        privacy_threshold=threshold - 1,
-        authenticated_messages=2 * answered)
+        collusion_threshold=collusion,
+        privacy_threshold=privacy,
+        authenticated_messages=2 * answered,
+        replicas_answered=answered,
+        suspected_faulty_server_ids=tuple(
+            endpoints[x - 1].server_id for x in sorted(suspected)),
+        authority=authority_label)
+
+
+async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_indices: Sequence[int],
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    batch_size: int,
+    threshold: int = 3,
+    timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Padded batch threshold retrieval, HMAC-tag authority.
+
+    See _retrieve_threshold_batch_core for the padded/wait-all
+    semantics; the client holds the authority secret here."""
+    return await _retrieve_threshold_batch_core(
+        endpoints, item_count, target_indices, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        batch_size=batch_size, threshold=threshold,
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all)
+
+
+async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_indices: Sequence[int],
+    *,
+    epoch: int,
+    authority_public_key,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    batch_size: int,
+    threshold: int = 3,
+    timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Padded batch threshold retrieval, RSA public authority.
+
+    Same padded/wait-all semantics as the HMAC batch entry point,
+    but record trailers are RSA PKCS#1 v1.5/SHA-256 signatures
+    (pir_authority_rsa.augment_records_rsa_experimental) and the
+    client holds only the authority public key, so it cannot forge
+    a signature-valid record. Trailer is the modulus size (256
+    bytes at RSA-2048) instead of 16. No privacy/ZK/proof-of-
+    computation claim."""
+    from .pir_authority_rsa import (
+        ExperimentalRsaAuthorityPublicKey,
+        verify_experimental_record_signature)
+    if not isinstance(authority_public_key,
+                      ExperimentalRsaAuthorityPublicKey):
+        raise ValueError(
+            "authority_public_key must be an RSA authority public key")
+
+    def verify_factory(target):
+        def verify_trailer(data, trailer):
+            return verify_experimental_record_signature(
+                authority_public_key, epoch=epoch, index=target,
+                data=data, signature=trailer)
+        return verify_trailer
+
+    return await _retrieve_threshold_batch_core(
+        endpoints, item_count, target_indices, epoch=epoch,
+        authority_key=None, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        batch_size=batch_size, threshold=threshold,
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        trailer_bytes=authority_public_key.signature_bytes,
+        verify_factory=verify_factory,
+        authority_label="rsa-pkcs1v15-sha256 signature (public key only)")
+
+
+async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_indices: Sequence[int],
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    batch_size: int,
+    privacy_threshold: int = 2,
+    timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Padded batch threshold retrieval with 2D O(sqrt(n)) queries.
+
+    Same padded/wait-all semantics as the 1D batch entry point,
+    but each slot sends row||column degree-t Shamir shares
+    (rows+cols bytes instead of item_count) and any 2t+1 of the
+    N=6..8 answers reconstruct, so up to N-(2t+1) lying/down
+    replicas are tolerated. t shares are uniform and independent
+    of the target in the model; collusion of >=t+1 replicas,
+    metadata and timing are out of scope. No privacy/ZK claim."""
+    return await _retrieve_threshold_batch_core(
+        endpoints, item_count, target_indices, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        batch_size=batch_size, threshold=None,
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
+        mode="2d", privacy_threshold=privacy_threshold)

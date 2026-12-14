@@ -24,6 +24,7 @@ from anonlab.pir_rpc import (
     ExperimentalPirAbort,
     PirRpcEndpoint,
     augment_records_experimental,
+    retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted,
     retrieve_experimental_pir_threshold_rsa_authenticated_encrypted,
 )
 from anonlab.pir_two_server import PirReferenceServer
@@ -171,6 +172,96 @@ class RsaThresholdRetrievalTests(unittest.IsolatedAsyncioTestCase):
         for liars in itertools.combinations(range(5), 3):
             with self.assertRaises(ExperimentalPirAbort):
                 await self._retrieve(9, liars)
+
+class RsaBatchRetrievalTests(unittest.IsolatedAsyncioTestCase):
+    # Smaller database: RSA trailer makes answers 272B; semantics
+    # under test are count/shape/faults, not database size.
+    BN, BDATA_BYTES = 16, 16
+    BDATA = tuple(hashlib.sha256(f"rsa-batch-{i}".encode()).digest()[:16]
+                  for i in range(16))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.private = _shared_key()
+        cls.reference = PirReferenceServer(
+            augment_records_rsa_experimental(
+                cls.BDATA, epoch=EPOCH, private_key=cls.private))
+        cls.snapshot = "d" * 64
+
+    def _endpoints(self):
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        return tuple(PirRpcEndpoint(
+            f"rsab-{i}", "127.0.0.1", 23000 + i, secrets.token_bytes(32),
+            ssl_context=ctx, server_hostname=f"rsab-{i}.test")
+            for i in range(5))
+
+    async def _batch(self, targets, liars=(), wait_for_all=False,
+                     public_key=None, batch_size=4):
+        self.calls = []
+
+        async def fake_query(endpoint, query, item_count, record_bytes,
+                             timeout_seconds, session=None,
+                             threshold_share_x=None, threshold_mode=None):
+            self.calls.append((endpoint.server_id, len(query), session))
+            answer = self.reference.answer_gf256(query)
+            pos = int(endpoint.server_id.split("-")[1])
+            if pos in liars:
+                digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
+                mask = digest * (len(answer) // len(digest) + 1)
+                answer = bytes(a ^ b for a, b in zip(answer, mask))
+            return answer, self.snapshot
+
+        with mock.patch.object(pir_rpc, "_query_endpoint", fake_query):
+            return await \
+                retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
+                    self._endpoints(), self.BN, targets, epoch=EPOCH,
+                    authority_public_key=public_key
+                    or self.private.public_key,
+                    data_bytes=self.BDATA_BYTES,
+                    expected_snapshot_sha256=self.snapshot,
+                    batch_size=batch_size, threshold=3,
+                    wait_for_all=wait_for_all)
+
+    async def test_padded_count_constant_and_order(self):
+        for targets in ([9], [9, 10], [9, 10, 11], [15, 0, 15, 3]):
+            result = await self._batch(targets)
+            self.assertEqual(len(self.calls), 20)
+            self.assertTrue(all(size == self.BN
+                                for _, size, _ in self.calls))
+            self.assertEqual(len({c[2] for c in self.calls}), 4)
+            self.assertEqual(result.records,
+                             tuple(self.BDATA[t] for t in targets))
+            self.assertEqual(result.response_bytes_per_server,
+                             self.BDATA_BYTES + 256)
+            self.assertIn("public key only", result.authority)
+
+    async def test_wait_all_suspected_and_abort(self):
+        for size in (1, 2):
+            for liars in itertools.combinations(range(5), size):
+                result = await self._batch([5, 12], liars=liars,
+                                           wait_for_all=True)
+                self.assertEqual(result.records,
+                                 (self.BDATA[5], self.BDATA[12]))
+                self.assertEqual(result.replicas_answered, 20)
+                self.assertEqual(
+                    result.suspected_faulty_server_ids,
+                    tuple(f"rsab-{i}" for i in liars))
+        for liars in itertools.combinations(range(5), 3):
+            with self.assertRaises(ExperimentalPirAbort):
+                await self._batch([5, 12], liars=liars,
+                                  wait_for_all=True)
+        wrong = generate_experimental_rsa_authority_key(2048).public_key
+        with self.assertRaises(ExperimentalPirAbort):
+            await self._batch([5], public_key=wrong)
+
+    async def test_invalid_rejected_before_any_query(self):
+        for kwargs in ({"batch_size": 1}, {"public_key": b"x" * 32},
+                       {"wait_for_all": "yes"}):
+            targets = [1, 2] if "batch_size" in kwargs else [1]
+            with self.assertRaises(ValueError):
+                await self._batch(targets, **kwargs)
+            self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
