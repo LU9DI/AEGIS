@@ -5303,3 +5303,83 @@ usuario/username/user id recusados paste+confirmacao.
 pre-existente (cryptography ausente). 43/29. AGPL
 provavel nao aplicada. Sem claim privacidade/ZK/PQ.
 So local, sem push/merge/deploy.
+
+## Ciclos 328-347: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+328 superficie: ref local com "$" ou "^" recusado antes da
+engine; ref legitimo abre.
+329 offline: sync com item de corpo vazio aplica 0 sem
+entrar no cache nem avancar versao; sync legitimo aplica.
+330 namespace: curto marca/reservado + atendimento
+concatenado (metaatendimento, atendimentometa) recusado
+normalize/status/register, claim nao verifica;
+lojaatendimento ok.
+331 overlay: genero/gender rotulado recusado
+paste+confirmacao; texto legitimo passa.
+332 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 29 recusado puro/hibrido; legitimo valida.
+333 superficie: origem aurix/embedded com letra repetida
+e digito (auurix2, 2embeddeed) recusada open+grant;
+aurix.embedded transfere.
+334 offline: sync_from_peer com item de titulo vazio
+aplica 0 sem entrar no cache; peer legitimo aplica.
+335 namespace: curto marca/reservado + pagamento/pagar
+concatenado (metapagamento, pagarmeta) recusado
+normalize/status/register, claim nao verifica;
+lojapagamento ok.
+336 overlay: estado civil/marital status rotulado
+recusado paste+confirmacao; texto legitimo passa.
+337 PQ (sem claim PQ): ml-kem com rho de periodo 6 exato
+nao-2/3 recusado puro/hibrido; legitimo valida.
+338 superficie: ref local com "[" ou "]" recusado antes
+da engine; ref legitimo abre.
+339 offline: corpus stub com item de titulo/corpo vazio
+recusado na construcao; item legitimo constroi.
+340 namespace: curto marca/reservado + entrega/delivery
+concatenado (metaentrega, deliverymeta) recusado
+normalize/status/register, claim nao verifica;
+lojaentrega ok.
+341 overlay: profissao/occupation rotulado recusado
+paste+confirmacao; texto legitimo passa.
+342 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 7 exato recusado puro/hibrido; legitimo valida.
+343 superficie: origem aegis com letra repetida e digito
+(aeegis2, 2aegiss) recusada open+grant; outra.aegis abre.
+344 offline: snapshot importado com item de corpo vazio
+recusado sem engine parcial; snapshot legitimo importa.
+345 namespace: curto marca/reservado + desconto
+concatenado (metadesconto, descontometa) recusado
+normalize/status/register, claim nao verifica;
+lojadesconto ok.
+346 overlay: nacionalidade/nationality rotulado recusado
+paste+confirmacao; texto legitimo passa.
+347 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+pares (nem todos multiplos de 4) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 328-347 (2026-12-14): 20/20 aprovados nos
+limiares. 328 ref com $/^ recusado. 329 sync corpo vazio
+aplica 0 sem avancar versao. 330 metaatendimento/
+atendimentometa recusados; lojaatendimento ok. 331
+genero/gender recusados paste+confirmacao. 332 t
+multiplo de 29 recusado puro/hibrido. 333 auurix2/
+2embeddeed recusados open+grant, aurix.embedded
+transfere. 334 peer titulo vazio aplica 0. 335
+metapagamento/pagarmeta recusados; lojapagamento ok.
+336 estado civil/marital status recusados
+paste+confirmacao. 337 rho periodo 6 exato recusado
+puro/hibrido. 338 ref com [] recusado. 339 stub
+titulo/corpo vazio recusado. 340 metaentrega/
+deliverymeta recusados; lojaentrega ok. 341 profissao/
+occupation recusados paste+confirmacao. 342 t periodo
+7 recusado puro/hibrido. 343 aeegis2/2aegiss recusados
+open+grant; outra.aegis abre. 344 snapshot corpo vazio
+recusado, legitimo importa. 345 metadesconto/
+descontometa recusados; lojadesconto ok. 346
+nacionalidade/nationality recusados paste+confirmacao.
+347 rho par recusado puro/hibrido. Testes: 328-347
+20/20; test_simulator 253/254, 1 erro ambiente
+pre-existente (cryptography ausente). 43/29. AGPL
+provavel nao aplicada. Sem claim privacidade/ZK/PQ.
+So local, sem push/merge/deploy.

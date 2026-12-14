@@ -441,7 +441,11 @@ def normalize_alias(alias: object) -> str:
                  "gratis", "free", "promo",  # cycle 310
                  "confirmado",  # cycle 315
                  "download", "baixar",  # cycle 320
-                 "premium", "vip")  # cycle 325
+                 "premium", "vip",  # cycle 325
+                 "atendimento",  # cycle 330
+                 "pagamento", "pagar",  # cycle 335
+                 "entrega", "delivery",  # cycle 340
+                 "desconto")  # cycle 345
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -727,12 +731,19 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:telefone|whatsapp|phone)\s*[:=]\s*\S+"
     # Cycle 311: labelled email. Cycle 316: full name.
     # Cycle 321: birth date. Cycle 326: username/user id.
+    # Cycle 331: gender. Cycle 336: marital status.
+    # Cycle 341: occupation. Cycle 346: nationality.
     r"|\be-?mail\s*[:=]\s*\S+"
     r"|\b(?:nome[ _-]?completo|full[ _-]?name)\s*[:=]\s*\S+"
     r"|\b(?:nascimento|data[ _-]?de[ _-]?nascimento"
     r"|date[ _-]?of[ _-]?birth|dob)\s*[:=]\s*\S+"
     r"|\b(?:usu[a\u00e1]rio|username|user[ _-]?id)"
-    r"\s*[:=]\s*\S+)")
+    r"\s*[:=]\s*\S+"
+    r"|\b(?:g[e\u00ea]nero|gender)\s*[:=]\s*\S+"
+    r"|\b(?:estado[ _-]?civil|marital[ _-]?status)"
+    r"\s*[:=]\s*\S+"
+    r"|\b(?:profiss[a\u00e3]o|occupation)\s*[:=]\s*\S+"
+    r"|\b(?:nacionalidade|nationality)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -802,10 +813,17 @@ class TabWorkspace:
         # Cycles 313/323: aurix/embedded/aegis label dressed
         # with digits (aurix2, 2aegis) impersonates it; the
         # exact labels stay as before (aegis suffix, reserved).
+        # Cycles 333/343: repeated letter + digit too
+        # (auurix2, aeegis2): strip digits, collapse repeats.
         if any(label not in ("aurix", "embedded", "aegis")
-               and "".join(c for c in label
-                           if not c.isdigit())
-               in ("aurix", "embedded", "aegis")
+               and "".join(
+                   c for i, c in enumerate(
+                       "".join(c for c in label
+                               if not c.isdigit()))
+                   if i == 0 or c != "".join(
+                       c for c in label
+                       if not c.isdigit())[i - 1])
+               in ("aurix", "embedded", "aegis", "embeded")
                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
@@ -1258,7 +1276,8 @@ def _check_local_ref(ref: object) -> str:
             # Cycle 268: empty segment. Cycle 278: second
             # colon. Cycle 283: authority/matrix dressing.
             or "" in ref[len("aurix:"):].split("/")
-            or any(c in ref[len("aurix:"):] for c in ":@;+=~!*,")  # 308/318
+            or any(c in ref[len("aurix:"):]
+                   for c in ":@;+=~!*,$^[]")  # 308/318/328/338
             # Cycle 294: spoofing chars in ref/link.
             or any(c in _SPOOF_CHARS for c in ref)
             # Cycle 298: segment edge "-" or "." dressing.
@@ -1282,7 +1301,7 @@ class LocalAurixStub:
     def __init__(self, items) -> None:
         self._items: dict[str, ContentItem] = {}
         for item in items:
-            _check_local_ref(item.ref)
+            _validate_content_item(item)  # cycle 339
             if item.ref in self._items:  # cycle 319
                 raise ValueError("duplicate refs in corpus")
             for link in item.links:
@@ -1990,6 +2009,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 23 == 0 for c in coeffs):  # cycle 312
         return True
+    if all(c % 29 == 0 for c in coeffs):  # cycle 332
+        return True
+    if all(coeffs[i] == coeffs[i % 7]  # cycle 342
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 6]  # cycle 322
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2024,6 +2048,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
             rho0[i] == rho0[i % 5] for i in range(32)):
         return True
     if all(b % 4 == 0 for b in rho0):  # cycle 327
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 337
+            rho0[i] == rho0[i % 6] for i in range(32)) \
+            and not any(all(rho0[i] == rho0[i % d]
+                            for i in range(32))
+                        for d in (2, 3)):
+        return True
+    if all(b % 2 == 0 for b in rho0):  # cycle 347
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
