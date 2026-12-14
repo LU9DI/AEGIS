@@ -399,13 +399,40 @@ def normalize_alias(alias: object) -> str:
                    and t != n and skel(t) == skel(n)
                    for n in _RESERVED_ALIASES
                    | _OBVIOUS_BRAND_ALIASES)
+    # Cycles 275/280/285: short brand/reserved reversed,
+    # adjacent-transposed, or one edit away (atem, mtea,
+    # neta/mta/apx) is the same impersonation.
+    def _short_near(t: str, seg: str) -> bool:
+        short = {n for n in _RESERVED_ALIASES
+                 | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+        if t in short or not seg.isalpha():
+            return False  # numeric leet segment (41->ai) ok
+        if t[::-1] in short:
+            return True
+        if any(t[:i] + t[i + 1] + t[i] + t[i + 2:] in short
+               for i in range(len(t) - 1)):
+            return True
+        for n in short:
+            if len(t) == len(n) and sum(
+                    a != b for a, b in zip(t, n)) == 1:
+                return True
+            if len(t) == len(n) - 1 and any(
+                    t == n[:i] + n[i + 1:]
+                    for i in range(len(n))):
+                return True
+            if len(t) == len(n) + 1 and any(
+                    t[:i] + t[i + 1:] == n
+                    for i in range(len(t))):
+                return True
+        return False
     # Cycles 255/260: short brand/reserved dressed with
     # oficial/verificado/online/site/app/web, concatenated.
     def _short_dressed(t: str) -> bool:
         short = {n for n in _RESERVED_ALIASES
                  | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
         words = ("oficial", "verificado", "online",
-                 "site", "app", "web")
+                 "site", "app", "web", "ajuda", "suporte",
+                 "conta")  # cycle 270
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -426,6 +453,7 @@ def normalize_alias(alias: object) -> str:
             or _short_affix(variant) or _short_combo(variant)
             or _short_affix2(variant) or variant in _devoweled
             or _digit_short(variant) or _vowel_swap(variant)
+            or _short_near(variant, seg)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg) or _digit_affix(seg)
                    for seg in folded.split("-")) \
@@ -670,7 +698,16 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:recovery[ _-]?code|backup[ _-]?code"
     r"|c[o\u00f3]digo[ _-]?de[ _-]?recupera[c\u00e7][a\u00e3]o)"
     r"\s*[:=]\s*\S+"
-    r"|\bssh-(?:ed25519|rsa|ecdsa)\s+AAAA[A-Za-z0-9+/=]{20,})")
+    r"|\bssh-(?:ed25519|rsa|ecdsa)\s+AAAA[A-Za-z0-9+/=]{20,}"
+    # Cycle 271: labelled Pix key. Cycle 276: labelled
+    # card. Cycle 281: labelled access code. Cycle 286:
+    # labelled IBAN/bank account.
+    r"|\bchave[ _-]?pix\s*[:=]\s*\S+"
+    r"|\b(?:cart[a\u00e3]o|card)\s*[:=]\s*\S+"
+    r"|\b(?:c[o\u00f3]digo[ _-]?de[ _-]?acesso|access[ _-]?code"
+    r"|auth[ _-]?code)\s*[:=]\s*\S+"
+    r"|\b(?:iban|conta[ _-]?banc[a\u00e1]ria|bank[ _-]?account)"
+    r"\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,6 +773,13 @@ class TabWorkspace:
                 in ("aurix", "aegis", "embedded")
                 and label not in ("aurix", "aegis", "embedded")
                 for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 273: aurix/embedded as a hyphen component
+        # of a label impersonates the embedded principal.
+        if canonical != "aurix.embedded" and any(
+                part in ("aurix", "embedded")
+               for label in labels
+               for part in label.split("-")):
             raise ValueError(f"invalid origin: {origin!r}")
         if len(canonical) > 253 or any(
                 not 1 <= len(label) <= 63 or not _re.match(
@@ -1168,7 +1212,11 @@ def _check_local_ref(ref: object) -> str:
             # Cycle 253: query/fragment smuggling; cycle
             # 263: "." path segment traversal dressing.
             or "?" in ref or "#" in ref
-            or "." in ref[len("aurix:"):].split("/")):
+            or "." in ref[len("aurix:"):].split("/")
+            # Cycle 268: empty segment. Cycle 278: second
+            # colon. Cycle 283: authority/matrix dressing.
+            or "" in ref[len("aurix:"):].split("/")
+            or any(c in ref[len("aurix:"):] for c in ":@;")):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
 
@@ -1355,6 +1403,11 @@ class ZlibCacheCodec:
 
 
 MAX_OFFLINE_QUEUE = 1_000
+# Cycles 274/279/284: bidi/zero-width spoofing characters.
+_SPOOF_CHARS = frozenset(
+    "\u200b\u200c\u200d\u200e\u200f\ufeff"
+    "\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069")
 
 
 class OfflineFirstEngine:
@@ -1427,7 +1480,8 @@ class OfflineFirstEngine:
         if not isinstance(query, str) or not query.strip() \
                 or len(query) > 512 or any(
                     ord(c) < 32 or ord(c) == 127
-                    for c in query):  # cycle 264
+                    or c in _SPOOF_CHARS
+                    for c in query):  # cycles 264/274
             raise ValueError("query must be bounded text")
         tokens = re.findall(r"[a-z0-9]+", self._fold(query))
         # Cycle 249: bounded token length (index-scan cost).
@@ -1565,7 +1619,8 @@ class OfflineFirstEngine:
         if not isinstance(kind, str) or not kind.strip() \
                 or kind != kind.strip() or "  " in kind \
                 or len(kind) > 64 or any(
-                    ord(c) < 32 or ord(c) == 127 for c in kind):
+                    ord(c) < 32 or ord(c) == 127
+                    or c in _SPOOF_CHARS for c in kind):
             # Cycle 169: bounded, control-free action kind.
             raise ValueError("action kind must be bounded text")
         # Cycle 204: a labelled secret in the kind would
@@ -1720,10 +1775,15 @@ def _validate_content_item(item: object) -> ContentItem:
     # Cycle 224: control characters (terminal escapes, NUL)
     # in cached content fail closed; newline/tab stay legal.
     if any((ord(c) < 32 and c not in "\n\t\r") or ord(c) == 127
+           or c in _SPOOF_CHARS  # cycle 279
            for c in item.title + item.body):
         raise ValueError("content item has control characters")
     for link in item.links:
         _check_local_ref(link)
+    # Cycle 269: self-link is a navigation loop, never
+    # content (duplicate links stay legal, cycle 199).
+    if item.ref in item.links:
+        raise ValueError("content item links to itself")
     return item
 
 
@@ -1862,7 +1922,16 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
            for i in range(len(coeffs))):
         return True
     # Cycle 257: all coefficients divisible by 13.
+    # Cycle 272: likewise by 17. Cycle 282: exact
+    # period-4 coefficients that are not period-2.
     if all(c % 13 == 0 for c in coeffs):
+        return True
+    if all(c % 17 == 0 for c in coeffs):
+        return True
+    if all(coeffs[i] == coeffs[i % 4]
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[i % 2]
+               for i in range(len(coeffs))):
         return True
     rho0 = key[-32:]
     # Cycle 252: rho of exact period 2, non-constant.
@@ -1873,6 +1942,13 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(a < b for a, b in zip(rho0, rho0[1:])) or \
             all(a > b for a, b in zip(rho0, rho0[1:])):
+        return True
+    # Cycle 277: rho of exact period 3, non-constant.
+    # Cycle 287: every rho byte a multiple of 16.
+    if len(set(rho0)) > 1 and all(
+            rho0[i] == rho0[i % 3] for i in range(32)):
+        return True
+    if all(b % 16 == 0 for b in rho0):
         return True
     if len(set(rho0)) > 1 and any(
             all(rho0[i + 1] == rho0[i] * r % 256

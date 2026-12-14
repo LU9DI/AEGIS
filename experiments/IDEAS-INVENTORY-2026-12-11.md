@@ -5063,3 +5063,84 @@ razao !=1 recusado puro/hibrido. Testes: 248-267
 pre-existente (cryptography ausente). 43/29. AGPL
 provavel nao aplicada. Sem claim privacidade/ZK/PQ.
 So local, sem push/merge/deploy.
+
+## Ciclos 268-277: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+268 superficie: ref local com segmento vazio (aurix:/guia,
+aurix:guia/) recusado antes da engine; ref legitimo abre.
+269 offline: item com link para si mesmo recusado no put
+sem entrar no cache; links legitimos entram. (Limiar
+original, links duplicados, reprovado: conflita com o
+ciclo 199 aprovado; substituido antes de implementar.)
+270 namespace: curto marca/reservado + ajuda/suporte/conta
+concatenado (metaajuda, apisuporte, contameta) recusado
+normalize/status/register, claim nao verifica; lojaajuda ok.
+271 overlay: chave pix rotulada recusada paste+confirmacao;
+texto legitimo sobre pix passa.
+272 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 17 recusado puro/hibrido; legitimo valida.
+273 superficie: origem com componente hifen aurix/embedded
+(aurix-embedded, embedded-aurix, loja-aurix) recusada
+open+grant; aurix.embedded transfere.
+274 offline: busca com caractere bidi/zero-width recusada;
+busca legitima retorna.
+275 namespace: curto marca/reservado invertido (atem, toor,
+liam) recusado normalize/status/register, claim nao
+verifica; loja/metodo ok.
+276 overlay: cartao/card rotulado recusado
+paste+confirmacao; texto legitimo passa.
+277 PQ (sem claim PQ): ml-kem com rho de periodo 3 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 278-287: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+278 superficie: ref local com segundo ":" (aurix:guia:extra)
+recusado antes da engine; ref legitimo abre.
+279 offline: item com bidi/zero-width em titulo/corpo
+recusado no put sem entrar no cache; item legitimo entra.
+280 namespace: curto marca/reservado com transposicao
+adjacente (mtea, aip, roto) recusado
+normalize/status/register, claim nao verifica; loja ok.
+281 overlay: codigo de acesso/access code rotulado
+recusado paste+confirmacao; texto legitimo passa.
+282 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 4 exato (nao periodo 2) recusado puro/hibrido;
+legitimo valida.
+283 superficie: ref local com "@" ou ";" recusado antes da
+engine; ref legitimo abre.
+284 offline: kind da fila com bidi/zero-width recusado sem
+enfileirar; kind legitimo enfileira.
+285 namespace: curto marca/reservado a 1 edicao (neta,
+mta, apx) recusado normalize/status/register, claim nao
+verifica; loja/metodo ok.
+286 overlay: iban/conta bancaria rotulado recusado
+paste+confirmacao; texto legitimo passa.
+287 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+multiplos de 16 recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 268-287 (2026-12-14): 20/20 aprovados nos
+limiares (269 com limiar substituido, ver acima; original
+reprovado por conflito com ciclo 199). 268 ref segmento
+vazio recusado. 269 self-link recusado sem entrar. 270
+metaajuda/apisuporte/contameta recusados; lojaajuda ok.
+271 chave pix recusada paste+confirmacao. 272 t multiplo
+de 17 recusado puro/hibrido. 273 aurix-embedded/
+embedded-aurix/loja-aurix recusados open+grant,
+aurix.embedded transfere. 274 busca bidi/zero-width
+recusada. 275 atem/toor/liam recusados. 276 cartao/card
+recusados paste+confirmacao. 277 rho periodo 3 recusado
+puro/hibrido. 278 ref segundo ":" recusado. 279 item
+bidi/zero-width recusado sem entrar. 280 mtea/aip/roto
+recusados. 281 codigo de acesso/access code recusados
+paste+confirmacao. 282 t periodo 4 nao-2 recusado
+puro/hibrido. 283 ref com @/; recusado. 284 kind
+bidi/zero-width recusado sem enfileirar. 285 neta/mta/apx
+recusados (segmento numerico leet 41->ai segue legitimo,
+ciclo 112). 286 iban/conta bancaria recusados
+paste+confirmacao. 287 rho multiplo de 16 recusado
+puro/hibrido. Testes: 268-287 20/20; test_simulator
+193/194, 1 erro ambiente pre-existente (cryptography
+ausente). 43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.
