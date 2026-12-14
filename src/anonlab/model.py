@@ -445,7 +445,12 @@ def normalize_alias(alias: object) -> str:
                  "atendimento",  # cycle 330
                  "pagamento", "pagar",  # cycle 335
                  "entrega", "delivery",  # cycle 340
-                 "desconto")  # cycle 345
+                 "desconto",  # cycle 345
+                 "cupom", "coupon",  # cycle 350
+                 "oferta", "offer",  # cycle 355
+                 # cycle 360 reprovado/revertido: loja/store
+                 # generico bloqueava apiloja legitimo (205)
+                 "garantia", "warranty")  # cycle 365
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -733,6 +738,8 @@ _CREDENTIAL_PATTERNS = _re.compile(
     # Cycle 321: birth date. Cycle 326: username/user id.
     # Cycle 331: gender. Cycle 336: marital status.
     # Cycle 341: occupation. Cycle 346: nationality.
+    # Cycles 351/356/361/366: religion/ethnicity/
+    # education/income labels.
     r"|\be-?mail\s*[:=]\s*\S+"
     r"|\b(?:nome[ _-]?completo|full[ _-]?name)\s*[:=]\s*\S+"
     r"|\b(?:nascimento|data[ _-]?de[ _-]?nascimento"
@@ -743,7 +750,12 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:estado[ _-]?civil|marital[ _-]?status)"
     r"\s*[:=]\s*\S+"
     r"|\b(?:profiss[a\u00e3]o|occupation)\s*[:=]\s*\S+"
-    r"|\b(?:nacionalidade|nationality)\s*[:=]\s*\S+)")
+    r"|\b(?:nacionalidade|nationality)\s*[:=]\s*\S+"
+    r"|\b(?:religi[\u00e3a]o|religion)\s*[:=]\s*\S+"
+    r"|\b(?:etnia|ethnicity)\s*[:=]\s*\S+"
+    r"|\b(?:escolaridade|education[ _-]?level)"
+    r"\s*[:=]\s*\S+"
+    r"|\b(?:renda|income)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -815,14 +827,18 @@ class TabWorkspace:
         # exact labels stay as before (aegis suffix, reserved).
         # Cycles 333/343: repeated letter + digit too
         # (auurix2, aeegis2): strip digits, collapse repeats.
+        # Cycles 353/363: leet + digit too (aur1x2, aeg1s2):
+        # leet-translate before stripping digits.
+        def _dressed(label: str) -> str:
+            leet = label.translate(
+                str.maketrans("0134578", "oieastb"))
+            stripped = "".join(
+                c for c in leet if not c.isdigit())
+            return "".join(
+                c for i, c in enumerate(stripped)
+                if i == 0 or c != stripped[i - 1])
         if any(label not in ("aurix", "embedded", "aegis")
-               and "".join(
-                   c for i, c in enumerate(
-                       "".join(c for c in label
-                               if not c.isdigit()))
-                   if i == 0 or c != "".join(
-                       c for c in label
-                       if not c.isdigit())[i - 1])
+               and _dressed(label)
                in ("aurix", "embedded", "aegis", "embeded")
                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
@@ -1277,7 +1293,7 @@ def _check_local_ref(ref: object) -> str:
             # colon. Cycle 283: authority/matrix dressing.
             or "" in ref[len("aurix:"):].split("/")
             or any(c in ref[len("aurix:"):]
-                   for c in ":@;+=~!*,$^[]")  # 308/318/328/338
+                   for c in ":@;+=~!*,$^[](){}")  # +348/358
             # Cycle 294: spoofing chars in ref/link.
             or any(c in _SPOOF_CHARS for c in ref)
             # Cycle 298: segment edge "-" or "." dressing.
@@ -2014,6 +2030,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     if all(coeffs[i] == coeffs[i % 7]  # cycle 342
            for i in range(len(coeffs))):
         return True
+    if all(c % 31 == 0 for c in coeffs):  # cycle 352
+        return True
+    if all(coeffs[i] == coeffs[i % 8]  # cycle 362 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 4)):
+        return True
     if all(coeffs[i] == coeffs[i % 6]  # cycle 322
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2056,6 +2080,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
                         for d in (2, 3)):
         return True
     if all(b % 2 == 0 for b in rho0):  # cycle 347
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 357
+            rho0[i] == rho0[i % 7] for i in range(32)):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 367
+            b % 2 == 1 for b in rho0):
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

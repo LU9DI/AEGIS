@@ -5383,3 +5383,85 @@ nacionalidade/nationality recusados paste+confirmacao.
 pre-existente (cryptography ausente). 43/29. AGPL
 provavel nao aplicada. Sem claim privacidade/ZK/PQ.
 So local, sem push/merge/deploy.
+
+## Ciclos 348-367: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+348 superficie: ref local com "(" ou ")" recusado antes da
+engine; ref legitimo abre.
+349 offline: sync com item de titulo vazio aplica 0 sem
+entrar no cache nem avancar versao; sync legitimo aplica.
+350 namespace: curto marca/reservado + cupom/coupon
+concatenado (metacupom, couponmeta) recusado
+normalize/status/register, claim nao verifica;
+lojacupom ok.
+351 overlay: religiao/religion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+352 PQ (sem claim PQ): ml-kem com todos os coeficientes t
+divisiveis por 31 recusado puro/hibrido; legitimo valida.
+353 superficie: origem aurix/embedded em leet com digito
+(aur1x2, 2embedd3d) recusada open+grant;
+aurix.embedded transfere.
+354 offline: sync_from_peer com item de corpo vazio
+aplica 0 sem entrar no cache; peer legitimo aplica.
+355 namespace: curto marca/reservado + oferta/offer
+concatenado (metaoferta, offermeta) recusado
+normalize/status/register, claim nao verifica;
+lojaoferta ok.
+356 overlay: etnia/ethnicity rotulado recusado
+paste+confirmacao; texto legitimo passa.
+357 PQ (sem claim PQ): ml-kem com rho de periodo 7 exato
+recusado puro/hibrido; legitimo valida.
+358 superficie: ref local com "{" ou "}" recusado antes
+da engine; ref legitimo abre.
+359 offline: prefetch de item titulo/corpo vazio nao entra
+no cache; link legitimo seguinte entra.
+360 namespace: curto marca/reservado + loja/store
+concatenado (metaloja, storemeta) recusado
+normalize/status/register, claim nao verifica;
+minhaloja ok.
+361 overlay: escolaridade/education level rotulado
+recusado paste+confirmacao; texto legitimo passa.
+362 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 8 exato recusado puro/hibrido; legitimo valida.
+363 superficie: origem aegis em leet com digito
+(aeg1s2, 2aeg1s) recusada open+grant; outra.aegis abre.
+364 offline: snapshot importado com item de titulo vazio
+recusado sem engine parcial; snapshot legitimo importa.
+365 namespace: curto marca/reservado + garantia/warranty
+concatenado (metagarantia, warrantymeta) recusado
+normalize/status/register, claim nao verifica;
+lojagarantia ok.
+366 overlay: renda/income rotulado recusado
+paste+confirmacao; texto legitimo passa.
+367 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+impares recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 348-367 (2026-12-14): 19/20 aprovados nos
+limiares; 360 reprovado e revertido. 348 ref com ()
+recusado. 349 sync titulo vazio aplica 0 sem avancar
+versao. 350 metacupom/couponmeta recusados; lojacupom
+ok. 351 religiao/religion recusados paste+confirmacao.
+352 t multiplo de 31 recusado puro/hibrido. 353
+aur1x2/2embedd3d recusados open+grant, aurix.embedded
+transfere. 354 peer corpo vazio aplica 0. 355
+metaoferta/offermeta recusados; lojaoferta ok. 356
+etnia/ethnicity recusados paste+confirmacao. 357 rho
+periodo 7 recusado puro/hibrido. 358 ref com {}
+recusado. 359 prefetch titulo/corpo vazio nao entra,
+legitimo entra. 360 REPROVADO: loja/store generico
+bloqueava apiloja legitimo do ciclo 205; revertido,
+metaloja segue registravel, negativo registrado. 361
+escolaridade/education level recusados
+paste+confirmacao. 362 t periodo 8 exato (nao 1/2/4)
+recusado puro/hibrido. 363 aeg1s2/2aeg1s recusados
+open+grant; outra.aegis abre. 364 snapshot titulo vazio
+recusado, legitimo importa. 365 metagarantia/
+warrantymeta recusados; lojagarantia ok. 366
+renda/income recusados paste+confirmacao. 367 rho
+impar nao-constante recusado puro/hibrido (constante e
+controle legitimo previo). Testes: 348-367 20/20
+(incl. regressao do negativo 360); test_simulator
+273/274, 1 erro ambiente pre-existente (cryptography
+ausente). 43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.
