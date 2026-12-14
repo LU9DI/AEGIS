@@ -2164,3 +2164,103 @@ class Cycles120To124Tests(unittest.TestCase):
                 "ml-kem-768+x448", bytes([7]) * 1184 + key448))
         validate_key_record(KeyRecord(
             "x448", (p448 - 2).to_bytes(56, "little")))
+
+    def test_198_surface_single_embedded(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        s = SingleSurface(); e = EmbeddedAurix(s)
+        with self.assertRaises(ValueError):
+            EmbeddedAurix(s)
+        e.close()
+        self.assertTrue(EmbeddedAurix(s).space_id)
+
+    def test_199_offline_prefetch_duplicate_links(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        items = {r: ContentItem(f"aurix:{r}", r, "corpo", ())
+                 for r in "ab"}
+        root = ContentItem("aurix:root", "R", "corpo",
+                           ("aurix:a", "aurix:a", "aurix:b"))
+        e = OfflineFirstEngine([root]); calls = []
+        class Src:
+            def fetch(self, ref):
+                calls.append(ref); return items[ref[-1]]
+            def search(self, q): return ()
+        self.assertEqual(e.prefetch(Src(), "aurix:root", budget=2), 2)
+        self.assertEqual(calls, ["aurix:a", "aurix:b"])
+
+    def test_200_namespace_repeated_short_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metameta", "apiapi", "wwwwww",
+                           "meu-rootroot"))
+        for ok in ("loja", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_201_overlay_private_key_json(self) -> None:
+        self._overlay_bad(
+            ('{"private_key": "-----BEGIN PRIVATE KEY-----abc"}',
+             "private_key_id=abc123def456"),
+            "chave privada guardada no cofre sem valor")
+
+    def test_202_pq_ml_kem_uniform_coefficients(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        # All coefficients 3328: bytes 00 0d d0 repeated.
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            t = bytes([0, 13, 208]) * ((size - 32) // 3)
+            key = t + bytes([7]) * 32
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_203_surface_reserved_single_label(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        for bad in ("aurix", "aegis", "embedded"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+        e = EmbeddedAurix(s)
+        s.grant("aurix.embedded", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            e.transfer_selection(a, "texto", now=1_000), "texto")
+
+    def test_204_offline_queue_kind_secret(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        with self.assertRaises(PermissionError):
+            e.queue_action("password=segredo123", "texto")
+        self.assertEqual(e.pending_actions, ())
+        e.queue_action("enviar", "um")
+        self.assertEqual(e.flush_actions(lambda item: True), 1)
+
+    def test_205_namespace_two_short_names(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("apimail", "rootmail", "metawww"))
+        for ok in ("mailbox", "metodo", "apiloja"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_206_overlay_userinfo_token(self) -> None:
+        self._overlay_bad(
+            ("https://abc123def456ghi789@loja.aegis/x",),
+            "https://usuario@loja.aegis/guia")
+
+    def test_207_pq_ml_kem_sparse_t(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytearray(size)
+            key[0] = 7; key[-32:] = bytes([7]) * 32
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, bytes(key)))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519",
+                    bytes(key) + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))

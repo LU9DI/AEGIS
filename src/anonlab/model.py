@@ -345,6 +345,15 @@ def normalize_alias(alias: object) -> str:
         short = {n for n in _RESERVED_ALIASES
                  | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
         return t[1:] in short or t[:-1] in short
+    # Cycles 200/205: short brand/reserved repeated
+    # (metameta, wwwwww) or two concatenated (apimail,
+    # rootmail) is the same impersonation.
+    def _short_combo(t: str) -> bool:
+        short = {n for n in _RESERVED_ALIASES
+                 | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+        return any(t == n * k for n in short for k in (2, 3)) \
+            or any(t[:i] in short and t[i:] in short
+                   for i in range(3, len(t) - 2))
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
@@ -355,7 +364,7 @@ def normalize_alias(alias: object) -> str:
             or _collapse(variant) in collapsed
             or _transposed(variant) or _deleted(variant)
             or _edit1(variant) or _reversed(variant)
-            or _short_affix(variant)
+            or _short_affix(variant) or _short_combo(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg)
                    for seg in folded.split("-")) \
@@ -569,7 +578,12 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\bauthorization\s*:\s*digest\s+\S+"
     # Cycle 196: Azure-style labelled keys, SAS signature.
     r"|\b(?:accountkey|sharedaccesskey)\s*[:=]\s*\S+"
-    r"|[?&](?:sig|signature|x-amz-signature)=[^\s&#]+)")
+    r"|[?&](?:sig|signature|x-amz-signature)=[^\s&#]+"
+    # Cycle 201: labelled private key (service-account JSON).
+    r'|"(?:private_key|private_key_id)"\s*:\s*"[^"]+"'
+    r"|\bprivate_key(?:_id)?\s*[:=]\s*\S+"
+    # Cycle 206: long token as URL userinfo, no password.
+    r"|[a-z][a-z0-9+.-]*://[^\s/@:]{16,}@)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,7 +639,10 @@ class TabWorkspace:
         # it and inherit its grants.
         # Cycle 183: sub/super-domain of the reserved origin
         # is the same impersonation.
-        if origin == "aurix.embedded" or origin.endswith(
+        # Cycle 203: single reserved labels too (aurix,
+        # aegis, embedded impersonate the principals).
+        if origin in ("aurix", "aegis", "embedded",
+                      "aurix.embedded") or origin.endswith(
                 ".aurix.embedded") or origin.startswith(
                 "aurix.embedded."):
             raise ValueError("origin is reserved")
@@ -642,6 +659,11 @@ class TabWorkspace:
         # too); refusal creates nothing, closing frees a slot.
         if len(self._tabs) >= MAX_OPEN_SPACES:
             raise ValueError("open space/tab cap reached")
+        # Cycle 198: one embedded principal per surface;
+        # a second would silently share its grants.
+        if origin == "aurix.embedded" and origin in \
+                self._tabs.values():
+            raise ValueError("embedded space already open")
         tab_id = self._next_id
         self._next_id += 1
         self._tabs[tab_id] = origin
@@ -695,7 +717,8 @@ class TabWorkspace:
         # Cycle 188: no grant to/from a reserved-origin
         # variant (cycle 183); aurix.embedded itself is the
         # legitimate embedded principal and stays grantable.
-        if any(o.endswith(".aurix.embedded")
+        if any(o in ("aurix", "aegis", "embedded")
+               or o.endswith(".aurix.embedded")
                or o.startswith("aurix.embedded.")
                for o in (source, target)):
             raise ValueError("origin is reserved")
@@ -1335,7 +1358,13 @@ class OfflineFirstEngine:
         current = self.fetch(ref)
         fetched = 0
         attempts = 0
+        seen_links = set()
         for link in current.links:
+            # Cycle 199: duplicate links fetch once and
+            # do not consume budget.
+            if link in seen_links:
+                continue
+            seen_links.add(link)
             # Cycle 184: cached links do not consume budget.
             if link in self._cache:
                 continue
@@ -1370,6 +1399,9 @@ class OfflineFirstEngine:
                     ord(c) < 32 or ord(c) == 127 for c in kind):
             # Cycle 169: bounded, control-free action kind.
             raise ValueError("action kind must be bounded text")
+        # Cycle 204: a labelled secret in the kind would
+        # be stored and flushed like payload; refuse it.
+        TabWorkspace._check_payload(kind)
         if len(self._queue) >= MAX_OFFLINE_QUEUE:
             raise ValueError("offline queue is full")
         self._queue.append(
@@ -1611,10 +1643,16 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
     # (FIPS 203 encoding); a coefficient >= q (e.g. an
     # 0xff-filled t) is not a valid encapsulation key.
     t = key[:-32]
-    return any(
-        (t[i] | ((t[i + 1] & 0x0F) << 8)) >= 3329
-        or ((t[i + 1] >> 4) | (t[i + 2] << 4)) >= 3329
-        for i in range(0, len(t), 3))
+    coeffs = [c for i in range(0, len(t), 3) for c in (
+        t[i] | ((t[i + 1] & 0x0F) << 8),
+        (t[i + 1] >> 4) | (t[i + 2] << 4))]
+    if any(c >= 3329 for c in coeffs):
+        return True
+    # Cycles 202/207: degenerate t -- all coefficients
+    # equal, or sparse (>50% zero) -- is never a real
+    # encapsulation key (dense, near-uniform mod q).
+    return len(set(coeffs)) == 1 or \
+        coeffs.count(0) * 2 > len(coeffs)
 
 
 def validate_key_record(record: object) -> KeyRecord:

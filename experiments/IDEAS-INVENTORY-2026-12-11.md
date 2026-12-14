@@ -4751,3 +4751,56 @@ sincronizacao posterior; nao e so o Aurix embutido.
 Limite honesto: conteudo novo que nunca chegou ao
 dispositivo nao aparece offline. README ajustado;
 implementacao offline existente mantida.
+
+## Ciclos 198-207: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+198 superficie: segundo EmbeddedAurix na mesma
+superficie recusado (principal aurix.embedded unico);
+apos fechar o primeiro, reabrir funciona.
+199 offline: prefetch com links duplicados busca
+cada ref uma vez e duplicado nao consome budget.
+200 namespace: marca/reservado curto repetido
+(metameta, apiapi, wwwwww, meu-rootroot) recusado
+normalize/status/register, claim nao verifica;
+loja/metodo ok.
+201 overlay: JSON de chave privada rotulada
+("private_key": "...", private_key_id=) recusado
+paste+confirmacao; texto legitimo sobre chave passa.
+202 PQ (sem claim PQ): ml-kem com todos os
+coeficientes t iguais (degenerado, ex. todos 3328)
+recusado puro e em hibrido; legitimo valida.
+203 superficie: rotulo unico reservado (aurix,
+aegis, embedded) recusado em open e grant;
+loja.aegis abre e aurix.embedded legitimo transfere.
+204 offline: kind da fila com segredo rotulado
+(password=...) recusado sem enfileirar; kind
+legitimo enfileira e flush entrega.
+205 namespace: dois nomes curtos reservados/marca
+concatenados (apimail, rootmail, metawww) recusados
+normalize/status/register, claim nao verifica;
+mailbox/metodo/apiloja ok.
+206 overlay: userinfo-token longo sem senha em URL
+(https://<token16+>@host) recusado paste+
+confirmacao; usuario curto legitimo passa.
+207 PQ (sem claim PQ): ml-kem com t esparso
+(>50% coeficientes zero) recusado puro e em
+hibrido; legitimo denso valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 198-207 (2026-12-14): 10/10 aprovados nos
+limiares. 198 segundo EmbeddedAurix recusado, reabre
+apos fechar. 199 prefetch duplicado busca 1x, budget
+preservado. 200 metameta/apiapi/wwwwww recusados.
+201 private_key JSON recusado paste+confirmacao.
+202 ml-kem t uniforme recusado puro/hibrido.
+203 aurix/aegis/embedded recusados open+grant,
+aurix.embedded transfere. 204 kind com segredo
+recusado sem enfileirar. 205 apimail/rootmail/
+metawww recusados; mailbox/apiloja ok. 206
+userinfo-token longo recusado, usuario curto passa.
+207 ml-kem t esparso recusado puro/hibrido.
+Testes: 198-207 10/10; test_simulator 113/114,
+1 erro ambiente pre-existente (cryptography
+ausente). 43/29. AGPL provavel nao aplicada. Sem
+claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.
