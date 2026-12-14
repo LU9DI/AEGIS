@@ -8024,3 +8024,70 @@ Testes: 1068-1087 20/20; test_simulator 993/994 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1088-1107: limiares pre-fixados (2026-12-14, antes de implementar)
+1088 superficie: pin dois, unpin primeiro, tabs so segundo,
+spaces/active intactos.
+1089 offline: busca token do corpo retorna item exato.
+1090 namespace: curto + cristalografia/crystallography
+(metacristalografia, crystallographymeta) recusado;
+lojacrystallography ok.
+1091 overlay: calazio/chalazion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1092 PQ (sem claim PQ): coeficientes t multiplos de 227
+recusados puro/hibrido; legitimo valida.
+1093 superficie: focus desconhecido ValueError,
+active/spaces intactos.
+1094 offline: sobrescrever mesma ref mantem ordem refs,
+fetch novo exato.
+1095 namespace: curto + tectonica/tectonics
+(metatectonica, tectonicsmeta) recusado; lojatectonics ok.
+1096 overlay: hordeolo/hordeolum rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1097 PQ (sem claim PQ): rho todos multiplos de 227
+nao-constante recusado puro/hibrido; legitimo valida.
+1098 superficie: fechar space do meio com pin, spaces
+restantes em ordem, tabs vazio, active intacto.
+1099 offline: draft salvo le exato, ref desconhecida None.
+1100 namespace: curto + geoquimica/geochemistry
+(metageoquimica, geochemistrymeta) recusado;
+lojageochemistry ok.
+1101 overlay: triquiase/trichiasis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1102 PQ (sem claim PQ): coeficientes t periodo 46
+exato recusados puro/hibrido; legitimo valida.
+1103 superficie: pin desconhecido ValueError,
+tabs/spaces/active intactos.
+1104 offline: busca sem acento acha item acentuado exato.
+1105 namespace: curto + geodesia/geodesy
+(metageodesia, geodesymeta) recusado; lojageodesy ok.
+1106 overlay: ectropio/ectropion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1107 PQ (sem claim PQ): rho todos multiplos de 229
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1088-1107: veredito (2026-12-14)
+1088 unpin primeiro mantem segundo. 1089 busca token corpo.
+1090 cristalografia/crystallography vestido recusado.
+1091 calazio/chalazion recusados.
+1092 t multiplo de 227 recusado puro/hibrido.
+1093 focus desconhecido ValueError. 1094 sobrescrita
+mantem ordem refs. 1095 tectonica/tectonics recusado.
+1096 hordeolo/hordeolum recusados.
+1097 rho multiplo de 227 recusado puro/hibrido.
+1098 fechar meio remove pin, ordem/active intactos.
+1099 draft roundtrip, desconhecida None.
+1100 geoquimica/geochemistry vestido recusado.
+1101 triquiase/trichiasis recusados.
+1102 t periodo 46 exato recusado puro/hibrido.
+1103 pin desconhecido ValueError. 1104 busca sem acento.
+1105 geodesia/geodesy vestido recusado.
+1106 ectropio/ectropion recusados. 1107 rho multiplo
+de 229 recusado puro/hibrido.
+Testes: 1088-1107 20/20; test_simulator 1013/1014 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

@@ -594,7 +594,11 @@ def normalize_alias(alias: object) -> str:
                  "mineralogia", "mineralogy",  # 1070
                  "estratigrafia", "stratigraphy",  # 1075
                  "paleontologia", "paleontology",  # 1080
-                 "sedimentologia", "sedimentology")  # 1085
+                 "sedimentologia", "sedimentology",  # 1085
+                 "cristalografia", "crystallography",  # 1090
+                 "tectonica", "tectonics",  # 1095
+                 "geoquimica", "geochemistry",  # 1100
+                 "geodesia", "geodesy")  # 1105
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1054,7 +1058,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:ceratoconjuntivite|keratoconjunctivitis)\s*[:=]\s*\S+"  # 1071
     r"|\b(?:endoftalmite|endophthalmitis)\s*[:=]\s*\S+"  # 1076
     r"|\b(?:panoftalmite|panophthalmitis)\s*[:=]\s*\S+"  # 1081
-    r"|\b(?:meibomite|meibomitis)\s*[:=]\s*\S+")  # 1086
+    r"|\b(?:meibomite|meibomitis)\s*[:=]\s*\S+"  # 1086
+    r"|\b(?:calazio|chalazion)\s*[:=]\s*\S+"  # 1091
+    r"|\b(?:hordeolo|hordeolum)\s*[:=]\s*\S+"  # 1096
+    r"|\b(?:triquiase|trichiasis)\s*[:=]\s*\S+"  # 1101
+    r"|\b(?:ectropio|ectropion)\s*[:=]\s*\S+")  # 1106
 
 
 @dataclass(frozen=True, slots=True)
@@ -2764,6 +2772,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 211 == 0 for c in coeffs):  # cycle 1072
         return True
+    if all(c % 227 == 0 for c in coeffs):  # cycle 1092
+        return True
+    if all(coeffs[i] == coeffs[i % 46]  # cycle 1102 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 23)):
+        return True
     if all(coeffs[i] == coeffs[i % 45]  # cycle 1082 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3111,6 +3127,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1087
             b % 223 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1097
+            b % 227 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1107
+            b % 229 == 0 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

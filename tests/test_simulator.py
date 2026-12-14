@@ -9503,3 +9503,149 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([223 * pat[i] for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1088_surface_unpin_first_keeps_second(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        s.pin_tab(a); tb = s.pin_tab(b); s.unpin_tab(a)
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1089_offline_search_body_token_exact(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem("aurix:guia", "Guia", "capitulo final", ())
+        e = OfflineFirstEngine((item,))
+        self.assertEqual(e.search("capitulo"), (item,))
+
+    def test_1090_namespace_short_cristalografia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacristalografia", "crystallographymeta"))
+        self.assertEqual(normalize_alias("lojacrystallography"),
+                         "lojacrystallography")
+
+    def test_1091_overlay_chalazion_labelled(self):
+        self._overlay_bad(
+            ("calazio: exemplo", "chalazion: exemplo"),
+            "o calazio do personagem esta no livro")
+
+    def test_1092_pq_ml_kem_coeffs_multiple227(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [227 * ((37 * i) % 14 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1093_surface_focus_unknown_raises(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(999999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1094_offline_overwrite_keeps_ref_order(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:alfa", "Alfa", "um", ()),
+            ContentItem("aurix:beta", "Beta", "dois", ())))
+        novo = ContentItem("aurix:alfa", "Alfa novo", "tres", ())
+        e.put(novo)
+        self.assertEqual(e.refs(), ("aurix:alfa", "aurix:beta"))
+        self.assertEqual(e.fetch("aurix:alfa"), novo)
+
+    def test_1095_namespace_short_tectonica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metatectonica", "tectonicsmeta"))
+        self.assertEqual(normalize_alias("lojatectonics"),
+                         "lojatectonics")
+
+    def test_1096_overlay_hordeolum_labelled(self):
+        self._overlay_bad(
+            ("hordeolo: exemplo", "hordeolum: exemplo"),
+            "o hordeolo do personagem esta no livro")
+
+    def test_1097_pq_ml_kem_rho_multiple227(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([227 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1098_surface_close_middle_pinned(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        c = s.open_space("docs.aegis")
+        s.pin_tab(b); s.close_space(b)
+        self.assertEqual(s.spaces(), (a, c))
+        self.assertEqual(s.tabs(), ())
+        self.assertEqual(s.active_space, c)
+
+    def test_1099_offline_draft_roundtrip(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:nota", "texto guardado")
+        self.assertEqual(e.draft("aurix:nota"), "texto guardado")
+        self.assertIsNone(e.draft("aurix:outra"))
+
+    def test_1100_namespace_short_geoquimica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metageoquimica", "geochemistrymeta"))
+        self.assertEqual(normalize_alias("lojageochemistry"),
+                         "lojageochemistry")
+
+    def test_1101_overlay_trichiasis_labelled(self):
+        self._overlay_bad(
+            ("triquiase: exemplo", "trichiasis: exemplo"),
+            "a triquiase do personagem esta no livro")
+
+    def test_1102_pq_ml_kem_coeffs_period46(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111,
+               222, 123, 321, 432, 654, 987, 1111, 2222, 3141,
+               2718, 1618, 2026, 2027, 1359]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 46]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1103_surface_pin_unknown_raises(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.pin_tab(999999)
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1104_offline_search_accent_fold(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem(
+            "aurix:guia", "Guia", "conteúdo completo", ())
+        e = OfflineFirstEngine((item,))
+        self.assertEqual(e.search("conteudo"), (item,))
+
+    def test_1105_namespace_short_geodesia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metageodesia", "geodesymeta"))
+        self.assertEqual(normalize_alias("lojageodesy"),
+                         "lojageodesy")
+
+    def test_1106_overlay_ectropion_labelled(self):
+        self._overlay_bad(
+            ("ectropio: exemplo", "ectropion: exemplo"),
+            "o ectropio do personagem esta no livro")
+
+    def test_1107_pq_ml_kem_rho_multiple229(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([229 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
