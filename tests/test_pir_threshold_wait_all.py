@@ -275,7 +275,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 server_hostname=f"wait-{i}.test")
                 for i in range(count))
 
-        def fake(liars=(), down=(), mode="1d", crafted_liars=()):
+        def fake(liars=(), down=(), mode="1d", crafted_liars=(),
+                     scaled_liars=()):
             async def fake_query(endpoint, query, item_count,
                                  record_bytes, timeout_seconds,
                                  session=None, threshold_share_x=None,
@@ -296,16 +297,25 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                     mask = bytes(v for i in range(len(answer) // 2)
                                  for v in (0xA5 ^ i, 0xA5 ^ i))
                     answer = bytes(a ^ b for a, b in zip(answer, mask))
+                if pos in scaled_liars:
+                    # Distinct fold-cancelling mask per liar:
+                    # dispersion heuristic must not break this.
+                    mask = bytes(
+                        v for i in range(len(answer) // 2)
+                        for v in (0xA5 ^ i ^ (pos * 37 % 256),) * 2)
+                    answer = bytes(a ^ b for a, b in zip(answer, mask))
                 return answer, SNAPSHOT
             return fake_query
 
         async def single(count=12, threshold=6, liars=(), down=(),
                          wait_for_all=True, fast_decode=True,
-                         crafted_liars=(), fast_decode_pad=False):
+                         crafted_liars=(), fast_decode_pad=False,
+                         scaled_liars=()):
             self.calls = 0
             with mock.patch.object(pir_rpc, "_query_endpoint",
                                    fake(liars, down,
-                                        crafted_liars=crafted_liars)):
+                                        crafted_liars=crafted_liars,
+                                        scaled_liars=scaled_liars)):
                 return await \
                     retrieve_experimental_pir_threshold_authenticated_encrypted(
                         endpoints(count), N, 9, epoch=EPOCH,
@@ -442,12 +452,22 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result.suspected_faulty_server_ids,
             tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))
-        # 7 crafted same-mask liars: dozens of maximal
-        # consistent candidates each cost an audit verification
-        # (measured 37; pre-fixed bound <=4 NOT met, recorded
-        # in inventory) -- still far below enumeration 12870.
+        # 7 crafted same-mask liars: dispersion ordering
+        # (cycle 58) audits the dispersion-1 true candidate
+        # first and skips more-dispersed spurious maximal
+        # candidates (was 37 verifications in cycle 56).
         result = await single(count=16, threshold=8,
                               crafted_liars=(0, 2, 4, 6, 8, 10, 12))
+        self.assertEqual(result.record, DATA[9])
+        self.assertLessEqual(result.trailer_verifications, 4)
+        self.assertEqual(
+            result.suspected_faulty_server_ids,
+            tuple(f"wait-{p}" for p in (0, 2, 4, 6, 8, 10, 12)))
+        # Control: 7 liars with distinct fold-cancelling masks
+        # (true dispersion > 1): still correct, exact suspects,
+        # bounded audits, no reliance on same-mask structure.
+        result = await single(count=16, threshold=8,
+                              scaled_liars=(0, 2, 4, 6, 8, 10, 12))
         self.assertEqual(result.record, DATA[9])
         self.assertLessEqual(result.trailer_verifications, 64)
         self.assertEqual(

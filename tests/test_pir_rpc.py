@@ -2576,3 +2576,165 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await asyncio.gather(server_a.close(),
                                  server_b.close())
+
+    async def test_hybrid_threshold_and_shared_mask_loopback(self):
+        # Cycle 57: hybrid-only transport accepted by the
+        # authenticated+encrypted threshold and shared-mask entry
+        # points (real loopback servers, distinct pinned pk each);
+        # mixed/duplicate/layered rejected before any query.
+        import ssl as _ssl
+        from unittest import mock
+        from anonlab.pir_rpc import (
+            augment_records_experimental,
+            retrieve_experimental_pir_shared_mask_authenticated_encrypted,
+            retrieve_experimental_pir_threshold_authenticated_encrypted,
+        )
+        data = tuple(bytes([i]) * 32 for i in range(32))
+        authority = secrets.token_bytes(32)
+        records = augment_records_experimental(
+            data, epoch=3, authority_key=authority)
+        pairs = [generate_hybrid_kem_keypair() for _ in range(5)]
+        servers = [await AuthenticatedPirRpcServer(
+            records, server_id=f"hyb-{i}",
+            hybrid_private_key=sk,
+            allow_threshold_queries=True).start()
+            for i, (_, sk) in enumerate(pairs)]
+        try:
+            endpoints = tuple(PirRpcEndpoint(
+                f"hyb-{i}", "127.0.0.1", servers[i].port,
+                hybrid_public_key=pairs[i][0]) for i in range(5))
+            snapshot = servers[0].snapshot_sha256
+            result = await \
+                retrieve_experimental_pir_threshold_authenticated_encrypted(
+                    endpoints, 32, 19, epoch=3,
+                    authority_key=authority, data_bytes=32,
+                    expected_snapshot_sha256=snapshot, threshold=3,
+                    wait_for_all=True, fast_decode=True)
+            self.assertEqual(result.record, data[19])
+            self.assertEqual(result.replicas_answered, 5)
+            self.assertIn("ML-KEM-768", result.transport)
+            self.assertNotIn("TLS", result.transport)
+            shared = await \
+                retrieve_experimental_pir_shared_mask_authenticated_encrypted(
+                    endpoints[:4], 32, 19, epoch=3,
+                    authority_key=authority, data_bytes=32,
+                    expected_snapshot_sha256=snapshot)
+            self.assertEqual(shared.record, data[19])
+            self.assertIn("ML-KEM-768", shared.transport)
+            self.assertEqual(shared.authenticated_messages, 8)
+            # Rejections before any query: count _query_endpoint.
+            calls = 0
+            async def counting(*a, **kw):
+                nonlocal calls
+                calls += 1
+                raise AssertionError("query sent")
+            ctx = _ssl.create_default_context()
+            ctx.minimum_version = _ssl.TLSVersion.TLSv1_2
+            classic = PirRpcEndpoint(
+                "hyb-4", "127.0.0.1", servers[4].port,
+                secrets.token_bytes(32), ssl_context=ctx,
+                server_hostname="hyb-4.test")
+            duplicate = PirRpcEndpoint(
+                "hyb-4", "127.0.0.1", servers[4].port,
+                hybrid_public_key=pairs[0][0])
+            layered = tuple(PirRpcEndpoint(
+                f"hyb-{i}", "127.0.0.1", servers[i].port,
+                ssl_context=ctx, server_hostname=f"hyb-{i}.test",
+                hybrid_public_key=pairs[i][0]) for i in range(5))
+            bad_threshold = (endpoints[:4] + (classic,),
+                             endpoints[:4] + (duplicate,), layered)
+            bad_shared = (endpoints[:3] + (classic,),
+                          endpoints[:3] + (duplicate,), layered[:4])
+            with mock.patch.object(pir_rpc, "_query_endpoint",
+                                   counting):
+                for bad in bad_threshold:
+                    with self.assertRaises(ValueError):
+                        await retrieve_experimental_pir_threshold_authenticated_encrypted(
+                            bad, 32, 19, epoch=3,
+                            authority_key=authority, data_bytes=32,
+                            expected_snapshot_sha256=snapshot,
+                            threshold=3)
+                for bad in bad_shared:
+                    with self.assertRaises(ValueError):
+                        await retrieve_experimental_pir_shared_mask_authenticated_encrypted(
+                            bad, 32, 19, epoch=3,
+                            authority_key=authority, data_bytes=32,
+                            expected_snapshot_sha256=snapshot)
+            self.assertEqual(calls, 0)
+        finally:
+            await asyncio.gather(*(s.close() for s in servers))
+
+    async def test_hybrid_constant_size_padding_opt_in(self):
+        # Cycle 59: pad=8192 makes frame size exactly constant
+        # up to the ceiling; default bucket shape unchanged.
+        pk, sk = generate_hybrid_kem_keypair()
+        sizes = {len(hybrid_kem_seal(
+            pk, {"q": "A" * n}, _REQUEST_DOMAIN, pad_bytes=8192))
+            for n in (0, 100, 1000, 3000, 7000)}
+        self.assertEqual(len(sizes), 1)
+        padded = sizes.pop()
+        default = len(hybrid_kem_seal(
+            pk, {"q": ""}, _REQUEST_DOMAIN))
+        self.assertEqual(default, 3007)
+        self.assertGreater(padded, default)
+        above = len(hybrid_kem_seal(
+            pk, {"q": "A" * 9000}, _REQUEST_DOMAIN,
+            pad_bytes=8192))
+        self.assertGreater(above, padded)
+        # Roundtrip at the constant size, both domains.
+        for domain in (_REQUEST_DOMAIN, _RESPONSE_DOMAIN):
+            frame = hybrid_kem_seal(
+                pk, {"q": "B" * 500}, domain, pad_bytes=8192)
+            self.assertEqual(len(frame), padded)
+            self.assertEqual(
+                hybrid_kem_open(sk, frame[4:], domain),
+                {"q": "B" * 500})
+        for bad in (0, 512, 1500, 65537, True, "8192"):
+            with self.assertRaises(ValueError):
+                hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN,
+                                pad_bytes=bad)
+            with self.assertRaises(ValueError):
+                PirRpcEndpoint("x", "127.0.0.1", 22000,
+                               hybrid_public_key=pk,
+                               hybrid_pad_bytes=bad)
+        # Pad without hybrid is a configuration error.
+        with self.assertRaises(ValueError):
+            PirRpcEndpoint("x", "127.0.0.1", 22000,
+                           secrets.token_bytes(32),
+                           hybrid_pad_bytes=8192)
+        with self.assertRaises(ValueError):
+            AuthenticatedPirRpcServer(
+                (b"abcd",), server_id="x",
+                shared_key=secrets.token_bytes(32),
+                hybrid_pad_bytes=8192)
+        # Loopback threshold hybrid with pad on both sides.
+        from anonlab.pir_rpc import (
+            augment_records_experimental,
+            retrieve_experimental_pir_threshold_authenticated_encrypted,
+        )
+        data = tuple(bytes([i]) * 32 for i in range(32))
+        authority = secrets.token_bytes(32)
+        records = augment_records_experimental(
+            data, epoch=3, authority_key=authority)
+        pairs = [generate_hybrid_kem_keypair() for _ in range(5)]
+        servers = [await AuthenticatedPirRpcServer(
+            records, server_id=f"pad-{i}",
+            hybrid_private_key=sk_i, hybrid_pad_bytes=8192,
+            allow_threshold_queries=True).start()
+            for i, (_, sk_i) in enumerate(pairs)]
+        try:
+            endpoints = tuple(PirRpcEndpoint(
+                f"pad-{i}", "127.0.0.1", servers[i].port,
+                hybrid_public_key=pairs[i][0],
+                hybrid_pad_bytes=8192) for i in range(5))
+            result = await \
+                retrieve_experimental_pir_threshold_authenticated_encrypted(
+                    endpoints, 32, 19, epoch=3,
+                    authority_key=authority, data_bytes=32,
+                    expected_snapshot_sha256=(
+                        servers[0].snapshot_sha256),
+                    threshold=3, wait_for_all=True)
+            self.assertEqual(result.record, data[19])
+            self.assertEqual(result.replicas_answered, 5)
+        finally:
+            await asyncio.gather(*(s.close() for s in servers))

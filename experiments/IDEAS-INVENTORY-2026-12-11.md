@@ -1895,3 +1895,108 @@ aceito lá); reply_pk efêmero não autentica cliente (anônimo
 como TLS); tamanho revela bucket de 1024B e existência do
 envelope PQ; sem claim privacidade/ZK/"cripto contra IA".
 Só local, sem push/merge/deploy.
+
+## Ciclo 57: híbrido PQ em threshold/shared-mask — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual do ciclo PQ: threshold/shared-mask autenticado+criptografado
+exigiam TLS+HMAC, híbrido não aceito. Desenho: alternativa exclusiva
+(no downgrade/mistura): TODAS réplicas hybrid-only (pk ML-KEM768+X25519
+distinta por réplica, sem HMAC, sem TLS em camada), ou clássico
+TLS+HMAC+hostname como hoje. Autenticação da resposta no híbrido:
+reply_pk efêmero vai dentro do request selado p/ pk pinada da réplica;
+só quem abre o request conhece reply_pk p/ selar a resposta, e
+session+query-digest seguem dentro do AEAD. Cliente segue anônimo
+(sem client auth), como TLS. Sem claim privacidade/ZK/PQ além do
+envelope medido; pk pinada errada = réplica errada (operador pina).
+Limiar, aprovação exige TODOS: threshold híbrido loopback real
+N=5 k=3 registro correto; shared-mask híbrido loopback real N=4
+registro correto; misto clássico/híbrido, pk híbrida duplicada e
+híbrido+TLS em camada rejeitados ANTES de qualquer query (0 chamadas);
+transport declarado híbrido (não TLS/HMAC); clássico intacto;
+regressão direcionada pir_rpc+wait-all verde no venv. Abaixo=
+reprovado (reverter).
+Resultado ciclo 57 (2026-12-14, local): APROVADO — alternativa
+exclusiva híbrida em threshold (1D/2D/RSA/batch via validador
+comum) e shared-mask autenticado+criptografado: todas réplicas
+hybrid-only pk distinta, sem HMAC/TLS em camada, misto rejeitado;
+pk duplicada rejeitada também na validação genérica multi-réplica.
+Medido loopback real: threshold N=5 k=3 wait-all+fast registro
+correto 5/5 respostas, shared-mask N=4 correto 8 msgs autenticadas,
+transport declara ML-KEM-768 (sem TLS); misto/duplicada/em-camada
+rejeitados c/ 0 chamadas a _query_endpoint (threshold e shared).
+Testes: hybrid 5/5 venv; regressão pir_rpc+wait-all 103 passed
+(231s, timing floors). Residuais: cliente anônimo (sem client
+auth, como TLS); pk pinada é a identidade (operador pina fora de
+banda); overhead/forma do envelope como ciclo PQ; sem claim
+privacidade/ZK. Só local.
+
+## Ciclo 58: crafted erasure — ordenação por dispersão de magnitude — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 56: 7 crafted mesma-máscara N=16 k=8 = 37
+verificações (limiar <=4 não atingido). Análise: candidatos
+maximais consistentes espúrios têm magnitudes de erro
+d(x_i)*v distintas entre posições; o verdadeiro mesma-máscara tem
+dispersão 1 (todas magnitudes iguais). Desenho: estágios erasure
+deduplicam candidatos, filtram consistentes+maximais, pontuam por
+nº de magnitudes de erro distintas, auditam em ordem crescente;
+achado registro tag-válido, auditoria de ambiguidade continua só
+p/ candidatos c/ dispersão <= a do achado (heurística de ordem/
+poda de auditoria, nunca rejeita candidato antes do achado;
+correção não depende dela). Residual declarado: segundo registro
+tag-válido só alcançável por candidato de dispersão maior não é
+auditado (mesma classe dos residuais não-maximal/basis-only já
+declarados); adversário que adapte magnitudes p/ imitar dispersão
+baixa em espúrios volta a custar auditorias (limitado pelos
+candidatos maximais, depois fallback enumeração).
+Limiar, aprovação exige TODOS: crafted 7 verificações <=4,
+suspeitos exatos, registro correto; genérico 7 <=4; honesto/4/5/6
+inalterados (1/1/<=2/<=4); controle máscaras escaladas distintas
+(7 mentirosos c_i*v) registro correto e suspeitos exatos c/
+verificações <=64; regressão direcionada wait-all (fast-decode)
+verde. Abaixo=reprovado (reverter).
+Resultado ciclo 58 (2026-12-14, local): APROVADO — candidatos
+erasure deduplicados, filtrados consistentes+maximais, ordenados
+(len, dispersão de magnitude); auditoria de ambiguidade só p/
+dispersão <= a do tag-válido achado. Medido N=16 k=8 7 mentirosos:
+crafted mesma-máscara 37->1 verificação (duas posições de
+mentirosos: 1 e 1), genérico 1, controle máscaras distintas
+fold-cancelling 1 e 1 (limiar <=64), registro correto e suspeitos
+exatos em todos; honesto/4/5/6 inalterados na suíte. Regressão
+direcionada fast-decode 2/2 (52s). Residuais: segundo tag-válido
+só via candidato mais disperso não auditado (declarado);
+adversário imitando dispersão baixa volta ao custo de auditoria
+dos maximais; custo CPU da geração erasure-6 (8008 guesses)
+segue alto e não foi o alvo medido aqui. Sem claim priv/ZK.
+Só local.
+
+## Ciclo 59: forma de tráfego — padding constante opt-in no híbrido — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo PQ: frame híbrido revela bucket de 1024B do payload
+(query/resposta). Desenho: hybrid_pad_bytes opt-in (múltiplo de
+1024, 1024..65536, default 1024 intacto) no endpoint (request) e
+no server (response); seal preenche plaintext até pelo menos esse
+tamanho (múltiplos acima quando payload maior); open já aceita
+qualquer múltiplo de 1024, sem negociação no fio (política local
+de cada lado, sem downgrade negociável). Pad não-default sem
+híbrido = erro de configuração antes de query/start. Overhead
+declarado é o custo; sem claim privacidade/ZK/"cripto contra IA":
+tamanho constante só dentro do teto, existência/timing/endpoints
+seguem visíveis.
+Limiar, aprovação exige TODOS: c/ pad=8192 frame EXATAMENTE
+constante p/ payloads 0..7000B (request e response simulados) e
+maior acima do teto; default 1024 inalterado (3007B bucket base);
+overhead pad8192 vs default medido em bytes; pad inválido
+(0/512/1500/65537/bool) e pad sem híbrido rejeitados; loopback
+threshold híbrido N=5 k=3 c/ pad=8192 nos dois lados registro
+correto; regressão hybrid direcionada verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 59 (2026-12-14, local): APROVADO — hybrid_pad_bytes
+opt-in endpoint(request)/server(response), default 1024 intacto,
+sem negociação no fio. Medido: pad=8192 frame constante 12563B
+p/ payload 0..7000B (request e response), 13931B acima do teto
+(9000B); overhead vs default 3007B = +9556B/frame (pad4096=
+7103B, pad16384=23487B); pad inválido e pad sem híbrido
+rejeitados; loopback threshold híbrido N=5 k=3 pad8192 dois
+lados registro correto 5/5. Regressão: hybrid 6/6, pir_rpc
+91 passed (220s). Inventário 43 módulos/29 test files mantido.
+Residuais: acima do teto volta bucket 1024B; existência do
+envelope PQ, timing, endpoints e nº de frames visíveis; custo
+de banda é do operador que opta. Sem claim privacidade/ZK.
+Só local, sem push/merge/deploy.

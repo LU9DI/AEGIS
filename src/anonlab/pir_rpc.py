@@ -184,6 +184,18 @@ HYBRID_KEM_ALG = "MLKEM768+X25519-HKDF-SHA256-ChaCha20Poly1305"
 HYBRID_PUBLIC_KEY_BYTES = 1184 + 32
 HYBRID_PRIVATE_KEY_BYTES = 64 + 32
 _HYBRID_PAD_BUCKET = 1024
+HYBRID_MAX_PAD_BYTES = 65536
+
+
+def _validate_hybrid_pad_bytes(pad_bytes) -> None:
+    if isinstance(pad_bytes, bool) \
+            or not isinstance(pad_bytes, int) \
+            or pad_bytes < _HYBRID_PAD_BUCKET \
+            or pad_bytes > HYBRID_MAX_PAD_BYTES \
+            or pad_bytes % _HYBRID_PAD_BUCKET:
+        raise ValueError(
+            "hybrid_pad_bytes must be a multiple of 1024 within "
+            f"1024..{HYBRID_MAX_PAD_BYTES}")
 _HYBRID_CRYPTO = None  # None=unloaded, False=forced absent (tests)
 
 
@@ -256,8 +268,18 @@ def _hybrid_derive(shared_secrets, transcript, domain):
 
 def hybrid_kem_seal(recipient_public_key: bytes,
                     payload: dict[str, object],
-                    domain: bytes) -> bytes:
-    """Seal a payload dict to a hybrid recipient; framed bytes."""
+                    domain: bytes,
+                    pad_bytes: int = _HYBRID_PAD_BUCKET) -> bytes:
+    """Seal a payload dict to a hybrid recipient; framed bytes.
+
+    Plaintext is padded to at least ``pad_bytes`` (multiple of
+    1024): with a larger opt-in pad every frame up to that
+    payload ceiling has exactly the same size, so an observer
+    learns only that the payload fit the ceiling, not its
+    1024B bucket. Above the ceiling the size grows in 1024B
+    buckets again. Local sender policy, never negotiated on
+    the wire; the opener accepts any 1024B multiple."""
+    _validate_hybrid_pad_bytes(pad_bytes)
     _validate_hybrid_key(recipient_public_key,
                          HYBRID_PUBLIC_KEY_BYTES,
                          "hybrid_public_key")
@@ -280,7 +302,7 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
     body = _canonical_json(payload)
     padded_len = max(
-        _HYBRID_PAD_BUCKET,
+        pad_bytes,
         -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
         * _HYBRID_PAD_BUCKET)
     plaintext = (len(body).to_bytes(4, "big") + body
@@ -610,6 +632,7 @@ class AuthenticatedPirRpcServer:
         snapshot_merkle_root: bytes | None = None,
         allow_threshold_queries: bool = False,
         hybrid_private_key: bytes | None = None,
+        hybrid_pad_bytes: int = _HYBRID_PAD_BUCKET,
     ) -> None:
         _validate_server_id(server_id)
         if not isinstance(allow_threshold_queries, bool):
@@ -617,6 +640,11 @@ class AuthenticatedPirRpcServer:
         self._allow_threshold_queries = allow_threshold_queries
         if shared_key is not None:
             _validate_key(shared_key)
+        _validate_hybrid_pad_bytes(hybrid_pad_bytes)
+        if hybrid_pad_bytes != _HYBRID_PAD_BUCKET \
+                and hybrid_private_key is None:
+            raise ValueError(
+                "hybrid_pad_bytes requires a hybrid_private_key")
         if hybrid_private_key is not None:
             _validate_hybrid_key(hybrid_private_key,
                                  HYBRID_PRIVATE_KEY_BYTES,
@@ -699,6 +727,7 @@ class AuthenticatedPirRpcServer:
         self._key = bytes(shared_key) if shared_key is not None else None
         self._hybrid_sk = (bytes(hybrid_private_key)
                            if hybrid_private_key is not None else None)
+        self._hybrid_pad_bytes = hybrid_pad_bytes
         self.ssl_context = ssl_context
         self.allow_remote = allow_remote
         self._request_timeout_seconds = float(request_timeout_seconds)
@@ -996,7 +1025,8 @@ class AuthenticatedPirRpcServer:
                 response["merkle_root"] = self.snapshot_merkle_root
             if self._hybrid_sk is not None:
                 _write_frame(writer, hybrid_kem_seal(
-                    reply_pk, response, _RESPONSE_DOMAIN))
+                    reply_pk, response, _RESPONSE_DOMAIN,
+                    pad_bytes=self._hybrid_pad_bytes))
             else:
                 _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
             await asyncio.wait_for(writer.drain(), timeout=self._request_timeout_seconds)
@@ -1024,11 +1054,17 @@ class PirRpcEndpoint:
     ssl_context: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
     server_hostname: str | None = None
     hybrid_public_key: bytes | None = field(default=None, repr=False)
+    hybrid_pad_bytes: int = _HYBRID_PAD_BUCKET
 
     def __post_init__(self) -> None:
         _validate_server_id(self.server_id)
         if self.shared_key is not None:
             _validate_key(self.shared_key)
+        _validate_hybrid_pad_bytes(self.hybrid_pad_bytes)
+        if self.hybrid_pad_bytes != _HYBRID_PAD_BUCKET \
+                and self.hybrid_public_key is None:
+            raise ValueError(
+                "hybrid_pad_bytes requires a hybrid_public_key")
         if self.hybrid_public_key is not None:
             _validate_hybrid_key(self.hybrid_public_key,
                                  HYBRID_PUBLIC_KEY_BYTES,
@@ -1118,7 +1154,8 @@ async def _query_endpoint(
         payload["reply_pk"] = base64.b64encode(
             reply_pk).decode("ascii")
         frame = hybrid_kem_seal(endpoint.hybrid_public_key,
-                                payload, _REQUEST_DOMAIN)
+                                payload, _REQUEST_DOMAIN,
+                                pad_bytes=endpoint.hybrid_pad_bytes)
     else:
         frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
@@ -1533,6 +1570,12 @@ def _validate_experimental_retrieval(
     keys = [e.shared_key for e in endpoints if e.shared_key is not None]
     if len(keys) != len(set(keys)):
         raise ValueError("all PIR endpoints must use distinct pre-shared keys")
+    hybrid_keys = [e.hybrid_public_key for e in endpoints
+                   if e.hybrid_public_key is not None]
+    if len(hybrid_keys) != len(set(hybrid_keys)):
+        raise ValueError(
+            "all PIR endpoints must use distinct hybrid keys: one "
+            "pinned key must never stand for two replicas")
     for endpoint in endpoints:
         if authority_key is not None and endpoint.shared_key is not None \
                 and hmac.compare_digest(endpoint.shared_key, authority_key):
@@ -1544,6 +1587,55 @@ def _validate_experimental_retrieval(
                 "remote PIR computation is disabled: TLS and snapshot "
                 "fingerprints do not prove correct computation; "
                 "no unverified-remote override is permitted")
+
+
+_HYBRID_TRANSPORT = (
+    "loopback hybrid ML-KEM-768+X25519 envelope (distinct pinned "
+    "pk per replica, ephemeral reply pk inside the sealed request "
+    "so only that replica can seal the response), fresh session + "
+    "query-digest-bound responses inside AEAD, nonce replay cache; "
+    "authenticated and encrypted, client anonymous")
+
+
+def _authenticated_encrypted_transport_mode(endpoints) -> str:
+    """Exclusive transport alternatives for authenticated+encrypted
+    entry points; returns "hybrid" or "classic", else ValueError
+    before any query is sent. Hybrid: every replica hybrid-only
+    (distinct pinned pk, no HMAC, no TLS layering). Classic:
+    verified TLS + distinct HMAC PSK + distinct explicit hostname.
+    Mixing modes across replicas is a downgrade surface: rejected.
+    """
+    if all(e.hybrid_public_key is not None for e in endpoints):
+        if any(e.shared_key is not None or e.ssl_context is not None
+               for e in endpoints):
+            raise ValueError(
+                "hybrid transport is exclusive: no HMAC key and no "
+                "TLS layering on hybrid endpoints")
+        if len({e.hybrid_public_key for e in endpoints}) \
+                != len(endpoints):
+            raise ValueError(
+                "hybrid transport requires a distinct pinned "
+                "hybrid public key per replica")
+        return "hybrid"
+    if any(e.hybrid_public_key is not None for e in endpoints):
+        raise ValueError(
+            "all PIR endpoints must use the same transport mode "
+            "(hybrid envelope or classic TLS+HMAC); mixing is "
+            "rejected as a downgrade surface")
+    if any(e.shared_key is None or e.ssl_context is None
+           for e in endpoints):
+        raise ValueError(
+            "authenticated+encrypted transport requires verified "
+            "TLS and a distinct pre-shared key per replica, or a "
+            "distinct pinned hybrid public key per replica; "
+            "neither alone/mixed is accepted")
+    hostnames = [e.server_hostname for e in endpoints]
+    if any(not h for h in hostnames) \
+            or len(set(hostnames)) != len(hostnames):
+        raise ValueError(
+            "authenticated+encrypted transport requires an "
+            "explicit distinct server_hostname per replica")
+    return "classic"
 
 
 def _experimental_tag(authority_key: bytes, epoch: int, index: int, data: bytes) -> bytes:
@@ -1880,6 +1972,8 @@ async def _shared_mask_retrieve(
         collusion_threshold=len(endpoints) - 1,
         authenticated_messages=2 * len(endpoints) if session else 0,
         transport=(
+            _HYBRID_TRANSPORT + ", shared-mask"
+            if encrypted == "hybrid" else
             "loopback TLS (verified CA+hostname, TLS 1.2+) + per-replica "
             "HMAC-SHA256 PSK, fresh session + query-digest-bound "
             "responses, nonce replay cache; authenticated and encrypted"
@@ -1979,10 +2073,10 @@ async def retrieve_experimental_pir_shared_mask_authenticated_encrypted(
     The HMAC-only entry point leaves every mask readable to a passive
     observer of all N flows, whose XOR is the target index -- N/N
     collusion via the network. This entry point additionally requires,
-    per replica, a verified TLS context (CA + hostname, TLS 1.2+;
-    enforced by PirRpcEndpoint), a distinct HMAC pre-shared key, and an
-    explicit distinct server_hostname, so one replica's certificate
-    cannot silently stand in for another. Session/query-digest binding,
+    per replica, either classic verified TLS + distinct HMAC PSK +
+    distinct explicit hostname, or exclusively a distinct pinned
+    hybrid ML-KEM-768+X25519 public key (no HMAC/TLS layering, no
+    mixing), so one replica cannot silently stand in for another. Session/query-digest binding,
     replay cache and abort-with-no-record semantics match the
     authenticated entry point. Metadata (sizes, timing, endpoints), a
     replica lying with its own key (caught only by the epoch+index
@@ -1994,23 +2088,15 @@ async def retrieve_experimental_pir_shared_mask_authenticated_encrypted(
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256,
         timeout_seconds=timeout_seconds, endpoint_counts=range(3, 9))
-    if any(e.shared_key is None or e.ssl_context is None for e in endpoints):
-        raise ValueError(
-            "authenticated+encrypted transport requires verified TLS and "
-            "a distinct pre-shared key per replica; neither alone is "
-            "accepted")
-    hostnames = [e.server_hostname for e in endpoints]
-    if any(not h for h in hostnames) or len(set(hostnames)) != len(hostnames):
-        raise ValueError(
-            "authenticated+encrypted transport requires an explicit "
-            "distinct server_hostname per replica")
+    mode = _authenticated_encrypted_transport_mode(endpoints)
     try:
         return await _shared_mask_retrieve(
             endpoints, item_count, target_index, epoch=epoch,
             authority_key=authority_key, data_bytes=data_bytes,
             expected_snapshot_sha256=expected_snapshot_sha256,
             timeout_seconds=timeout_seconds,
-            session=secrets.token_bytes(NONCE_BYTES), encrypted=True)
+            session=secrets.token_bytes(NONCE_BYTES),
+            encrypted="hybrid" if mode == "hybrid" else True)
     except ExperimentalPirAbort:
         raise
     except PirRpcError as exc:
@@ -2129,19 +2215,11 @@ class ExperimentalThresholdPirTransfer:
 
 def _validate_threshold_transport(
         endpoints, item_count, data_bytes,
-        trailer_bytes=EXPERIMENTAL_TAG_BYTES) -> None:
+        trailer_bytes=EXPERIMENTAL_TAG_BYTES) -> str:
     if item_count * (data_bytes + trailer_bytes) \
             > MAX_THRESHOLD_WORK_BYTES:
         raise ValueError("database exceeds threshold-answer work cap")
-    if any(e.shared_key is None or e.ssl_context is None for e in endpoints):
-        raise ValueError(
-            "threshold transport requires verified TLS and a distinct "
-            "pre-shared key per replica; neither alone is accepted")
-    hostnames = [e.server_hostname for e in endpoints]
-    if any(not h for h in hostnames) or len(set(hostnames)) != len(hostnames):
-        raise ValueError(
-            "threshold transport requires an explicit distinct "
-            "server_hostname per replica")
+    return _authenticated_encrypted_transport_mode(endpoints)
 
 
 def _lagrange_at_zero(x: int, xs: tuple[int, ...]) -> int:
@@ -2594,56 +2672,85 @@ async def _retrieve_threshold_core(
         # trades the wait-all constant verification shape for cost
         # (documented at the entry points); a tag-valid record
         # outside the decoding radius is not detected here.
-        def try_candidates(candidate_sets, tried, collect=False):
+        def candidate_blob(errors):
+            """(blob, dispersion, clean_len) for a consistent,
+            maximal candidate, else None. Dispersion = number of
+            distinct error-magnitude vectors: crafted same-mask
+            liars give the true candidate dispersion 1, while
+            spurious maximal candidates (clean polynomial shifted
+            by d(x)*v) have varying magnitudes d(x_i)*v."""
+            clean = [(x, a) for x, a in answered
+                     if x not in errors]
+            if len(clean) < reconstruction:
+                return None
+            basis = clean[:reconstruction]
+            xs = tuple(x for x, _ in basis)
+
+            def interpolate(point):
+                acc = 0
+                for x, answer in basis:
+                    coeff = _lagrange_at(point, x, xs)
+                    if coeff:
+                        acc ^= int.from_bytes(
+                            answer if coeff == 1
+                            else answer.translate(
+                                gf256_table(coeff)), "little")
+                return acc.to_bytes(record_bytes, "little")
+
+            if any(interpolate(x) != answer
+                   for x, answer in clean[reconstruction:]):
+                return None
+            magnitudes = set()
+            for x, answer in answered:
+                if x in errors:
+                    magnitude = bytes(
+                        a ^ b for a, b in
+                        zip(answer, interpolate(x)))
+                    if not any(magnitude):
+                        # Non-maximal: excluded answer fits the
+                        # clean polynomial, so this can never be
+                        # the exact suspected set. Skipping can
+                        # only lose a record to enumeration
+                        # fallback, never return a wrong one; a
+                        # second tag-valid record reachable only
+                        # via a non-maximal candidate joins the
+                        # documented ambiguity residual.
+                        return None
+                    magnitudes.add(magnitude)
+            return interpolate(0), len(magnitudes), len(clean)
+
+        def try_candidates(candidate_sets, tried, collect=False,
+                           dispersions=None):
             nonlocal record, fast_suspected, verifications, fast_attempts
+            found_dispersion = None
             for errors in candidate_sets:
                 if errors in tried:
                     continue
                 tried.add(errors)
-                clean = [(x, a) for x, a in answered
-                         if x not in errors]
-                if len(clean) < reconstruction:
-                    continue
-                basis = clean[:reconstruction]
-                xs = tuple(x for x, _ in basis)
-
-                def interpolate(point, basis=basis, xs=xs):
-                    acc = 0
-                    for x, answer in basis:
-                        coeff = _lagrange_at(point, x, xs)
-                        if coeff:
-                            acc ^= int.from_bytes(
-                                answer if coeff == 1
-                                else answer.translate(
-                                    gf256_table(coeff)), "little")
-                    return acc.to_bytes(record_bytes, "little")
-
-                if any(interpolate(x) != answer
-                       for x, answer in clean[reconstruction:]):
-                    continue
-                if any(interpolate(x) == answer
-                       for x, answer in answered if x in errors):
-                    # Non-maximal candidate: an excluded answer
-                    # already fits the clean polynomial, so this
-                    # error set can never be the exact suspected
-                    # set (the same record is reachable with that
-                    # replica clean). Crafted same-mask liars
-                    # generate dozens of these; auditing each
-                    # costs a trailer verification. Skipping can
-                    # only lose a record to enumeration fallback,
-                    # never return a wrong one; a second tag-valid
-                    # record reachable only via a non-maximal
-                    # candidate joins the documented ambiguity
-                    # residual.
-                    continue
                 if collect and record is not None \
-                        and len(clean) <= reconstruction:
+                        and dispersions is not None \
+                        and found_dispersion is not None \
+                        and dispersions.get(errors, 1 << 30) \
+                        > found_dispersion:
+                    # Ambiguity audit continues only for
+                    # candidates at most as dispersed as the
+                    # tag-valid one found (cycle 58): a second
+                    # tag-valid record reachable only via a
+                    # more-dispersed candidate joins the
+                    # documented ambiguity residual, alongside
+                    # non-maximal/basis-only candidates.
+                    continue
+                evaluated = candidate_blob(errors)
+                if evaluated is None:
+                    continue
+                blob, dispersion, clean_len = evaluated
+                if collect and record is not None \
+                        and clean_len <= reconstruction:
                     # No consistency evidence beyond the basis:
                     # auditing this candidate would cost a trailer
                     # verification per subset (enumeration), so
                     # ambiguity there stays a documented residual.
                     continue
-                blob = interpolate(0)
                 if blob in unique_blobs:
                     continue  # already trailer-verified
                 data, trailer = blob[:data_bytes], blob[data_bytes:]
@@ -2661,6 +2768,7 @@ async def _retrieve_threshold_core(
                     if record is None:
                         record = data
                         fast_suspected = errors
+                        found_dispersion = dispersion
                     if not collect:
                         return True
             return record is not None
@@ -2684,12 +2792,19 @@ async def _retrieve_threshold_core(
             # f=e+3. All audited (collect) for a second distinct
             # tag-valid record.
             def erasure_candidates(guess_size, randomized):
-                # Fewest total errors first: the correct guess
-                # needs the fewest located errors on top, so it
-                # is trailer-verified before wrong guesses whose
-                # clean set is only basis-sized (no consistency
-                # check to reject them for free).
-                scored = []
+                # Fewest total errors first, then lowest error-
+                # magnitude dispersion (cycle 58): crafted
+                # same-mask liars make the true candidate
+                # dispersion 1 while spurious maximal candidates
+                # vary, so it is trailer-verified first and the
+                # ambiguity audit then skips more-dispersed
+                # candidates. Ordering/pruning only: no candidate
+                # is rejected before a tag-valid record is found,
+                # so correctness never depends on the heuristic;
+                # an adversary mimicking low dispersion in
+                # spurious candidates just pays the old audit
+                # cost, bounded by the maximal candidates.
+                distinct = set()
                 for guess in itertools.combinations(
                         [x for x, _ in answered], guess_size):
                     remaining = [(x, a) for x, a in answered
@@ -2704,18 +2819,21 @@ async def _retrieve_threshold_core(
                         # Majority-of-sequences filter: the true
                         # locator is named by (nearly) every
                         # fold/functional, spurious locators by
-                        # one. Without it, crafted same-mask
-                        # liars at guess 6 produce dozens of
-                        # maximal consistent candidates, each
-                        # costing an audit trailer verification.
-                        # Filtering can only lose a record to
+                        # one. Filtering can only lose a record to
                         # enumeration fallback, never return a
                         # wrong one.
                         if count * 2 <= total:
                             continue
-                        scored.append((len(errors), guess,
-                                       tuple(sorted(guess + errors))))
-                return [errors for _, _, errors in sorted(scored)]
+                        distinct.add(tuple(sorted(guess + errors)))
+                dispersions = {}
+                for errors in distinct:
+                    evaluated = candidate_blob(errors)
+                    if evaluated is not None:
+                        dispersions[errors] = evaluated[1]
+                ordered = sorted(
+                    dispersions,
+                    key=lambda e: (len(e), dispersions[e], e))
+                return ordered, dispersions
 
             # Gated so the guessed remainder keeps redundancy
             # (m>k+2 for guess 2, m>=k+6 for guess 4, m>=k+8
@@ -2731,13 +2849,17 @@ async def _retrieve_threshold_core(
                 if resolved is not False \
                         or len(answered) < minimum:
                     continue
+                ordered, dispersions = erasure_candidates(
+                    guess_size, False)
                 resolved = try_candidates(
-                    erasure_candidates(guess_size, False), tried,
-                    collect=True)
+                    ordered, tried, collect=True,
+                    dispersions=dispersions)
                 if resolved is False:
+                    ordered, dispersions = erasure_candidates(
+                        guess_size, True)
                     resolved = try_candidates(
-                        erasure_candidates(guess_size, True), tried,
-                        collect=True)
+                        ordered, tried, collect=True,
+                        dispersions=dispersions)
         if record is None:
             verified_records(answered, len(answered))
     if wait_for_all and (record is None or fast_decode_pad):
@@ -2832,8 +2954,9 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
     lying/down/blackhole replicas are tolerated (quorum early-exit) and
     more abort with no record. Query is item_count bytes per replica;
     see the 2D entry point for an O(sqrt(item_count)) query. Requires
-    per replica verified TLS, a distinct HMAC PSK and a distinct
-    explicit server_hostname, plus replicas started with
+    per replica either verified TLS + distinct HMAC PSK + distinct
+    explicit server_hostname, or exclusively a distinct pinned hybrid
+    ML-KEM-768+X25519 pk (no mixing/layering), plus replicas started with
     allow_threshold_queries=True. Collusion of >=k replicas, metadata
     and >N-k faults are out of scope. No privacy/ZK claim.
     wait_for_all=True instead collects every answer (constant shape,
@@ -2859,7 +2982,8 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
     if not isinstance(threshold, int) or isinstance(threshold, bool) \
             or not 3 <= threshold < len(endpoints):
         raise ValueError("threshold must satisfy 3 <= threshold < N")
-    _validate_threshold_transport(endpoints, item_count, data_bytes)
+    hybrid = _validate_threshold_transport(
+        endpoints, item_count, data_bytes) == "hybrid"
     queries = make_experimental_threshold_queries(
         item_count, target_index, server_count=len(endpoints),
         threshold=threshold)
@@ -2887,7 +3011,9 @@ async def _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected),
         unanswered_server_ids=tuple(
-            endpoints[x - 1].server_id for x in unanswered))
+            endpoints[x - 1].server_id for x in unanswered),
+        **({"transport": _HYBRID_TRANSPORT
+            + ", k-of-N Shamir GF(256)"} if hybrid else {}))
 
 
 async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
@@ -2926,7 +3052,8 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
             or 2 * privacy_threshold + 1 >= len(endpoints):
         raise ValueError(
             "privacy_threshold must satisfy t >= 2 and 2t+1 < N")
-    _validate_threshold_transport(endpoints, item_count, data_bytes)
+    hybrid = _validate_threshold_transport(
+        endpoints, item_count, data_bytes) == "hybrid"
     queries = make_experimental_threshold_2d_queries(
         item_count, target_index, server_count=len(endpoints),
         privacy_threshold=privacy_threshold)
@@ -2956,7 +3083,10 @@ async def _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
             endpoints[x - 1].server_id for x in suspected),
         unanswered_server_ids=tuple(
             endpoints[x - 1].server_id for x in unanswered),
-        transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
+        transport=(_HYBRID_TRANSPORT
+                   + ", 2D k-of-N Shamir GF(256), O(sqrt(n)) query"
+                   if hybrid else
+                   "loopback TLS (verified CA+hostname, TLS 1.2+) + "
                    "per-replica HMAC-SHA256 PSK, fresh session + "
                    "query-digest-bound responses, nonce replay cache; "
                    "authenticated and encrypted, 2D k-of-N Shamir "
@@ -3008,8 +3138,8 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
     if not isinstance(threshold, int) or isinstance(threshold, bool) \
             or not 3 <= threshold < len(endpoints):
         raise ValueError("threshold must satisfy 3 <= threshold < N")
-    _validate_threshold_transport(
-        endpoints, item_count, data_bytes, trailer_bytes)
+    hybrid = _validate_threshold_transport(
+        endpoints, item_count, data_bytes, trailer_bytes) == "hybrid"
     queries = make_experimental_threshold_queries(
         item_count, target_index, server_count=len(endpoints),
         threshold=threshold)
@@ -3045,7 +3175,9 @@ async def _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner
         suspected_faulty_server_ids=tuple(
             endpoints[x - 1].server_id for x in suspected),
         unanswered_server_ids=tuple(
-            endpoints[x - 1].server_id for x in unanswered))
+            endpoints[x - 1].server_id for x in unanswered),
+        **({"transport": _HYBRID_TRANSPORT
+            + ", k-of-N Shamir GF(256)"} if hybrid else {}))
 
 
 async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_inner(
@@ -3094,8 +3226,8 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
             or 2 * privacy_threshold + 1 >= len(endpoints):
         raise ValueError(
             "privacy_threshold must satisfy t >= 2 and 2t+1 < N")
-    _validate_threshold_transport(
-        endpoints, item_count, data_bytes, trailer_bytes)
+    hybrid = _validate_threshold_transport(
+        endpoints, item_count, data_bytes, trailer_bytes) == "hybrid"
     queries = make_experimental_threshold_2d_queries(
         item_count, target_index, server_count=len(endpoints),
         privacy_threshold=privacy_threshold)
@@ -3133,7 +3265,10 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
             endpoints[x - 1].server_id for x in suspected),
         unanswered_server_ids=tuple(
             endpoints[x - 1].server_id for x in unanswered),
-        transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
+        transport=(_HYBRID_TRANSPORT
+                   + ", 2D k-of-N Shamir GF(256), O(sqrt(n)) query"
+                   if hybrid else
+                   "loopback TLS (verified CA+hostname, TLS 1.2+) + "
                    "per-replica HMAC-SHA256 PSK, fresh session + "
                    "query-digest-bound responses, nonce replay cache; "
                    "authenticated and encrypted, 2D k-of-N Shamir "
