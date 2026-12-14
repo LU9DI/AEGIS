@@ -7646,3 +7646,74 @@ lojasemasiology ok. 966 vulvite/vulvitis recusados.
 Testes: 948-967 20/20; test_simulator 874/874 local.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 968-987: limiares pre-fixados (2026-12-14, antes de implementar)
+968 superficie: fechar space nao-ativo mantem ativo e
+spaces restantes exatos.
+969 offline: busca dois tokens retorna refs dos dois
+itens na ordem do cache.
+970 namespace: curto + dialetologia/dialectology
+(metadialetologia, dialectologymeta) recusado;
+lojadialectology ok.
+971 overlay: cervicite/cervicitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+972 PQ (sem claim PQ): coeficientes t multiplos de 181
+recusados puro/hibrido; legitimo valida.
+973 superficie: fechar space pinado remove tab,
+spaces/active exatos.
+974 offline: flush com sucesso total retorna contagem
+e fila vazia.
+975 namespace: curto + onomasiologia/onomasiology
+(metaonomasiologia, onomasiologymeta) recusado;
+lojaonomasiology ok.
+976 overlay: vaginite/vaginitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+977 PQ (sem claim PQ): rho todos multiplos de 151
+nao-constante recusado puro/hibrido; legitimo valida.
+978 superficie: unpin de space sem pin ValueError,
+spaces/active intactos.
+979 offline: busca sem acento encontra titulo/corpo
+acentuados, ref exato.
+980 namespace: curto + paremiologia/paremiology
+(metaparemiologia, paremiologymeta) recusado;
+lojaparemiology ok.
+981 overlay: balanite/balanitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+982 PQ (sem claim PQ): coeficientes t periodo 40
+exato recusados puro/hibrido; legitimo valida.
+983 superficie: partition estavel por space e distinta
+entre spaces.
+984 offline: fetch de ref ausente ValueError, refs
+intactos.
+985 namespace: curto + grafologia/graphology
+(metagrafologia, graphologymeta) recusado;
+lojagraphology ok.
+986 overlay: orquite/orchitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+987 PQ (sem claim PQ): rho todos multiplos de 157
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 968-987: veredito (2026-12-14)
+968 fechar nao-ativo mantem ativo/spaces. 969 busca
+dois tokens ordem cache. 970 dialetologia/dialectology
+vestido recusado. 971 cervicite/cervicitis recusados.
+972 t multiplo de 181 recusado puro/hibrido.
+973 fechar pinado remove tab. 974 flush total esvazia.
+975 onomasiologia/onomasiology vestido recusado.
+976 vaginite/vaginitis recusados. 977 rho multiplo de
+151 recusado puro/hibrido. 978 unpin sem pin ValueError.
+979 busca sem acento encontra acentuado.
+980 paremiologia/paremiology vestido recusado.
+981 balanite/balanitis recusados. 982 t periodo 40
+exato recusado puro/hibrido. 983 partition estavel/
+distinta. 984 fetch ausente ValueError.
+985 grafologia/graphology vestido recusado.
+986 orquite/orchitis recusados. 987 rho multiplo de
+157 recusado puro/hibrido.
+Testes: 968-987 20/20; test_simulator 893/894 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

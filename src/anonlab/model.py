@@ -570,7 +570,11 @@ def normalize_alias(alias: object) -> str:
                  "morfologia", "morphology",  # 950
                  "lexicologia", "lexicology",  # 955
                  "fraseologia", "phraseology",  # 960
-                 "semasiologia", "semasiology")  # 965
+                 "semasiologia", "semasiology",  # 965
+                 "dialetologia", "dialectology",  # 970
+                 "onomasiologia", "onomasiology",  # 975
+                 "paremiologia", "paremiology",  # 980
+                 "grafologia", "graphology")  # 985
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1006,7 +1010,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:ooforite|oophoritis)\s*[:=]\s*\S+"  # 951
     r"|\b(?:mastoidite|mastoiditis)\s*[:=]\s*\S+"  # 956
     r"|\b(?:bartolinite|bartholinitis)\s*[:=]\s*\S+"  # 961
-    r"|\b(?:vulvite|vulvitis)\s*[:=]\s*\S+")  # 966
+    r"|\b(?:vulvite|vulvitis)\s*[:=]\s*\S+"  # 966
+    r"|\b(?:cervicite|cervicitis)\s*[:=]\s*\S+"  # 971
+    r"|\b(?:vaginite|vaginitis)\s*[:=]\s*\S+"  # 976
+    r"|\b(?:balanite|balanitis)\s*[:=]\s*\S+"  # 981
+    r"|\b(?:orquite|orchitis)\s*[:=]\s*\S+")  # 986
 
 
 @dataclass(frozen=True, slots=True)
@@ -2704,6 +2712,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 179 == 0 for c in coeffs):  # cycle 952
         return True
+    if all(c % 181 == 0 for c in coeffs):  # cycle 972
+        return True
+    if all(coeffs[i] == coeffs[i % 40]  # cycle 982 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 4, 5, 8, 10, 20)):
+        return True
     if all(coeffs[i] == coeffs[i % 39]  # cycle 962 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2979,6 +2995,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 967
             b % 149 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 977
+            b % 151 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 987
+            b % 157 == 0 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
