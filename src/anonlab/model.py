@@ -466,7 +466,11 @@ def normalize_alias(alias: object) -> str:
                  "troca", "exchange",  # cycle 430
                  "frete", "shipping",  # cycle 435
                  "estoque", "stock",  # cycle 440
-                 "preco", "price")  # cycle 445
+                 "preco", "price",  # cycle 445
+                 "validade", "validity",  # cycle 450
+                 "devolucao", "return",  # cycle 455
+                 "horario", "hours",  # cycle 460
+                 "endereco", "address")  # cycle 465
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -792,7 +796,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:doen[c\u00e7]a|disease)\s*[:=]\s*\S+"  # 436
     r"|\b(?:press[a\u00e3]o|blood[ _-]?pressure)"
     r"\s*[:=]\s*\S+"  # 441
-    r"|\b(?:peso|weight)\s*[:=]\s*\S+)")  # 446
+    r"|\b(?:peso|weight)\s*[:=]\s*\S+"  # 446
+    r"|\b(?:altura|height)\s*[:=]\s*\S+"  # 451
+    r"|\b(?:febre|fever)\s*[:=]\s*\S+"  # 456
+    r"|\b(?:glicose|glucose)\s*[:=]\s*\S+"  # 461
+    r"|\b(?:colesterol|cholesterol)\s*[:=]\s*\S+)")  # 466
 
 
 @dataclass(frozen=True, slots=True)
@@ -959,6 +967,32 @@ class TabWorkspace:
                 "-", "").translate(_leet)
                in ("aurix", "embedded", "aegis")
                for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycles 448/453/458/463: reserved dressed and
+        # concatenated into a label -- leetspeak (aur1xloja),
+        # repeated letter (auurixloja), reversed (xirualoja),
+        # vowel-swapped (aurexloja) -- impersonates it; exact
+        # labels / aurix.embedded / outra.aegis unchanged.
+        def _collapse(t: str) -> str:
+            return "".join(c for i, c in enumerate(t)
+                           if i == 0 or c != t[i - 1])
+        def _vowel_sub(t: str) -> bool:
+            return any(
+                len(t) >= len(r) and any(
+                    all((a in "aeiou") == (b in "aeiou")
+                        and (a in "aeiou" or a == b)
+                        for a, b in zip(t[i:i + len(r)], r))
+                    for i in range(len(t) - len(r) + 1))
+                for r in ("aurix", "embedded", "aegis"))
+        if canonical != "aurix.embedded" and any(
+                label not in ("aurix", "embedded", "aegis")
+                and (any(r in label.translate(_leet)
+                         or r in _collapse(label)
+                         or "embeded" in _collapse(label)
+                         or r[::-1] in label
+                         for r in ("aurix", "embedded", "aegis"))
+                     or _vowel_sub(label))
+                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
         # a label (aurixembedded, aurixloja) impersonates it.
@@ -1459,8 +1493,12 @@ class LocalAurixStub:
             self._items[item.ref] = item
 
     def search(self, query: str) -> tuple[ContentItem, ...]:
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("query must be non-empty text")
+        # Cycle 459: bounded, control/spoof-free like 178.
+        if not isinstance(query, str) or not query.strip() \
+                or len(query) > 512 or any(
+                    ord(c) < 32 or ord(c) == 127
+                    or c in _SPOOF_CHARS for c in query):
+            raise ValueError("query must be bounded text")
         q = query.lower()
         return tuple(i for i in self._items.values()
                      if q in i.title.lower() or q in i.body.lower())
@@ -1645,8 +1683,15 @@ class ZlibCacheCodec:
             raise ValueError("codec input must be bytes")
         # Cycle 149: bounded decompression -- a bomb is refused
         # without materializing the full payload.
-        out = zlib.decompressobj().decompress(
-            data, MAX_SNAPSHOT_PAYLOAD_BYTES + 1)
+        try:  # cycle 464: corrupt/truncated fails closed
+            _d = zlib.decompressobj()
+            out = _d.decompress(
+                data, MAX_SNAPSHOT_PAYLOAD_BYTES + 1)
+            if len(out) <= MAX_SNAPSHOT_PAYLOAD_BYTES \
+                    and not _d.eof:  # truncated stream
+                raise ValueError("corrupt codec payload")
+        except zlib.error:
+            raise ValueError("corrupt codec payload") from None
         if len(out) > MAX_SNAPSHOT_PAYLOAD_BYTES:
             raise ValueError("snapshot payload exceeds cap")
         return out
@@ -1813,6 +1858,10 @@ class OfflineFirstEngine:
         Cycle 139: atomic like sync() -- an oversize peer or a
         ref-mismatched item applies 0 instead of silently
         evicting/truncating the cache."""
+        # Cycle 449: non-peer fails closed, not silent 0.
+        if not (callable(getattr(peer, "refs", None))
+                and callable(getattr(peer, "fetch", None))):
+            raise ValueError("peer must provide refs/fetch")
         try:
             missing = [ref for ref in peer.refs()
                        if ref not in self._cache]
@@ -1839,6 +1888,9 @@ class OfflineFirstEngine:
         if not isinstance(budget, int) or isinstance(budget, bool) \
                 or not 1 <= budget <= 64:
             raise ValueError("budget must be an integer in 1..64")
+        # Cycle 454: non-source fails closed, not silent 0.
+        if not callable(getattr(source, "fetch", None)):
+            raise ValueError("source must provide fetch")
         current = self.fetch(ref)
         fetched = 0
         attempts = 0
@@ -2233,6 +2285,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 47 == 0 for c in coeffs):  # cycle 432
         return True
+    if all(c % 53 == 0 for c in coeffs):  # cycle 452
+        return True
+    if all(coeffs[i] == coeffs[i % 13]  # cycle 462
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 12]  # cycle 442 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2317,7 +2374,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13)):  # cycles 437/447
+            for p in (10, 11, 12, 13, 14, 15)):  # 437/447/457/467
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

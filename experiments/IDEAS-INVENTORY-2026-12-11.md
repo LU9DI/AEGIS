@@ -5769,3 +5769,77 @@ Testes: 428-447 20/20; test_simulator 353/354, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 448-467: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+448 superficie: reservado leetspeak concatenado
+(aur1xloja, lojaaeg1s, embedd3dloja) recusado
+open+grant; outra.aegis abre.
+449 offline: sync_from_peer sem refs/fetch callable
+recusado ValueError sem aplicar; peer legitimo sincroniza.
+450 namespace: curto + validade/validity
+(metavalidade, validitymeta) recusado; lojavalidade ok.
+451 overlay: altura/height rotulado recusado
+paste+confirmacao; texto legitimo passa.
+452 PQ (sem claim PQ): coeficientes t multiplos de 53
+recusados puro/hibrido; legitimo valida.
+453 superficie: reservado letra repetida concatenado
+(auurixloja, lojaaeegis, embeeddedloja) recusado
+open+grant; outra.aegis abre.
+454 offline: prefetch source sem fetch callable
+recusado ValueError; source legitimo prefetch ok.
+455 namespace: curto + devolucao/return
+(metadevolucao, returnmeta) recusado; lojadevolucao ok.
+456 overlay: febre/fever rotulado recusado
+paste+confirmacao; texto legitimo passa.
+457 PQ (sem claim PQ): rho periodo 14 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+458 superficie: reservado invertido concatenado
+(xirualoja, lojasigea, deddebme-loja) recusado
+open+grant; outra.aegis abre.
+459 offline: LocalAurixStub.search query controle/spoof
+ou >512 recusada ValueError; busca legitima ok.
+460 namespace: curto + horario/hours (metahorario,
+hoursmeta) recusado; lojahorario ok.
+461 overlay: glicose/glucose rotulado recusado
+paste+confirmacao; texto legitimo passa.
+462 PQ (sem claim PQ): coeficientes t periodo 13 exato
+recusados puro/hibrido; legitimo valida.
+463 superficie: reservado vogal-trocada concatenado
+(aurexloja, lojaaigis, imbiddedloja) recusado
+open+grant; outra.aegis abre.
+464 offline: codec decode corrompido/truncado recusado
+ValueError; roundtrip legitimo ok.
+465 namespace: curto + endereco/address
+(metaendereco, addressmeta) recusado; lojaendereco ok.
+466 overlay: colesterol/cholesterol rotulado recusado
+paste+confirmacao; texto legitimo passa.
+467 PQ (sem claim PQ): rho periodo 15 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 448-467 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 448 aur1xloja/lojaaeg1s/
+embedd3dloja recusados open+grant. 449 peer sem
+refs/fetch ValueError, legitimo sincroniza. 450
+metavalidade/validitymeta recusados; lojavalidade ok.
+451 altura/height recusados paste+confirmacao. 452 t
+multiplo de 53 recusado puro/hibrido. 453 auurixloja/
+lojaaeegis/embeeddedloja recusados open+grant. 454
+prefetch source sem fetch ValueError, legitimo ok. 455
+metadevolucao/returnmeta recusados; lojadevolucao ok.
+456 febre/fever recusados. 457 rho periodo 14 recusado
+puro/hibrido. 458 xirualoja/lojasigea/deddebme-loja
+recusados open+grant. 459 stub search controle/spoof/
+>512 ValueError, legitima ok. 460 metahorario/hoursmeta
+recusados; lojahorario ok. 461 glicose/glucose
+recusados. 462 t periodo 13 recusado puro/hibrido. 463
+aurexloja/lojaaigis/imbiddedloja recusados open+grant.
+464 codec decode corrompido/truncado ValueError,
+roundtrip ok. 465 metaendereco/addressmeta recusados;
+lojaendereco ok. 466 colesterol/cholesterol recusados.
+467 rho periodo 15 recusado puro/hibrido.
+Testes: 448-467 20/20; test_simulator 373/374, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

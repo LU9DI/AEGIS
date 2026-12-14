@@ -4487,3 +4487,129 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 13] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_448_surface_origin_leet_concatenated(self):
+        self._surface_bad(("aur1xloja", "lojaaeg1s",
+                           "embedd3dloja"))
+
+    def test_449_offline_peer_fail_closed(self) -> None:
+        from anonlab.model import (ContentItem,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine()
+        with self.assertRaises(ValueError):
+            e.sync_from_peer(object())  # type: ignore[arg-type]
+        peer = OfflineFirstEngine(
+            [ContentItem("aurix:guia", "T", "corpo", ())])
+        self.assertEqual(e.sync_from_peer(peer), 1)
+
+    def test_450_namespace_short_validade_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metavalidade", "validitymeta"))
+        self.assertEqual(normalize_alias("lojavalidade"),
+                         "lojavalidade")
+
+    def test_451_overlay_height_labelled(self) -> None:
+        self._overlay_bad(
+            ("altura: exemplo", "height: exemplo"),
+            "a altura do personagem esta no livro")
+
+    def test_452_pq_ml_kem_coeffs_multiple53(self) -> None:
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [53 * ((37 * i) % 60 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_453_surface_origin_repeated_concatenated(self):
+        self._surface_bad(("auurixloja", "lojaaeegis",
+                           "embeeddedloja"))
+
+    def test_454_offline_prefetch_source_fail_closed(self):
+        from anonlab.model import (ContentItem, LocalAurixStub,
+                                   OfflineFirstEngine)
+        item = ContentItem("aurix:guia", "T", "corpo",
+                           ("aurix:sobre",))
+        sobre = ContentItem("aurix:sobre", "T", "corpo", ())
+        e = OfflineFirstEngine([item])
+        with self.assertRaises(ValueError):
+            e.prefetch(object(), "aurix:guia")  # type: ignore
+        self.assertEqual(
+            e.prefetch(LocalAurixStub([item, sobre]),
+                       "aurix:guia"), 1)
+
+    def test_455_namespace_short_devolucao_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metadevolucao", "returnmeta"))
+        self.assertEqual(normalize_alias("lojadevolucao"),
+                         "lojadevolucao")
+
+    def test_456_overlay_fever_labelled(self) -> None:
+        self._overlay_bad(
+            ("febre: exemplo", "fever: exemplo"),
+            "a febre do personagem esta no livro")
+
+    def test_457_pq_ml_kem_rho_period14(self) -> None:
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180]
+        rho = bytes(pat[i % 14] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_458_surface_origin_reversed_concatenated(self):
+        self._surface_bad(("xirualoja", "lojasigea",
+                           "deddebme-loja"))
+
+    def test_459_offline_stub_search_fail_closed(self):
+        from anonlab.model import ContentItem, LocalAurixStub
+        stub = LocalAurixStub(
+            [ContentItem("aurix:guia", "Guia", "corpo", ())])
+        for bad in ("guia\x00", "guia\u200b", "g" * 513):
+            with self.assertRaises(ValueError):
+                stub.search(bad)
+        self.assertTrue(stub.search("guia"))
+
+    def test_460_namespace_short_horario_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metahorario", "hoursmeta"))
+        self.assertEqual(normalize_alias("lojahorario"),
+                         "lojahorario")
+
+    def test_461_overlay_glucose_labelled(self) -> None:
+        self._overlay_bad(
+            ("glicose: exemplo", "glucose: exemplo"),
+            "a glicose do personagem esta no livro")
+
+    def test_462_pq_ml_kem_coeffs_period13(self) -> None:
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 13]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_463_surface_origin_vowelswap_concatenated(self):
+        self._surface_bad(("aurexloja", "lojaaigis",
+                           "imbiddedloja"))
+
+    def test_464_offline_codec_corrupt_fail_closed(self):
+        from anonlab.model import ZlibCacheCodec
+        c = ZlibCacheCodec()
+        for bad in (b"lixo", c.encode(b"guia")[:4]):
+            with self.assertRaises(ValueError):
+                c.decode(bad)
+        self.assertEqual(c.decode(c.encode(b"guia")), b"guia")
+
+    def test_465_namespace_short_endereco_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaendereco", "addressmeta"))
+        self.assertEqual(normalize_alias("lojaendereco"),
+                         "lojaendereco")
+
+    def test_466_overlay_cholesterol_labelled(self) -> None:
+        self._overlay_bad(
+            ("colesterol: exemplo", "cholesterol: exemplo"),
+            "o colesterol do personagem esta no livro")
+
+    def test_467_pq_ml_kem_rho_period15(self) -> None:
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240]
+        rho = bytes(pat[i % 15] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
