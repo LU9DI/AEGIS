@@ -7209,3 +7209,78 @@ Testes: 828-847 20/20; test_simulator 753/754 local
 ausente, fora do diff).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 848-867: limiares pre-fixados (2026-12-14, antes de implementar)
+848 superficie: pin de space desconhecido recusado;
+spaces/tabs/active intactos.
+849 offline: busca sem acerto devolve vazio;
+refs existentes intactos.
+850 namespace: curto + zoologia/zoology
+(metazoologia, zoologymeta) recusado; lojazoology ok.
+851 overlay: rinite/rhinitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+852 PQ (sem claim PQ): coeficientes t multiplos de 151
+recusados puro/hibrido; legitimo valida.
+853 superficie: partition de space desconhecido
+recusado; spaces/tabs/active intactos.
+854 offline: delete_draft ausente devolve False;
+draft existente intacto.
+855 namespace: curto + geologia/geology
+(metageologia, geologymeta) recusado; lojageology ok.
+856 overlay: bronquiolite/bronchiolitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+857 PQ (sem claim PQ): rho todos multiplos de 89
+nao-constante recusado puro/hibrido; legitimo valida.
+858 superficie: unpin de space desconhecido recusado;
+spaces/tabs/active intactos.
+859 offline: put de ref nova acrescenta ao fim;
+fetch devolve item exato.
+860 namespace: curto + astronomia/astronomy
+(metaastronomia, astronomymeta) recusado;
+lojaastronomy ok.
+861 overlay: pericardite/pericarditis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+862 PQ (sem claim PQ): coeficientes t periodo 34
+exato recusados puro/hibrido; legitimo valida.
+863 superficie: pin de space fechado recusado;
+spaces/tabs/active intactos.
+864 offline: busca por token do titulo devolve
+so o item correspondente.
+865 namespace: curto + quimica/chemistry
+(metaquimica, chemistrymeta) recusado;
+lojachemistry ok.
+866 overlay: endocardite/endocarditis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+867 PQ (sem claim PQ): rho todos multiplos de 97
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 848-867 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 848 pin desconhecido
+recusado, estado intacto. 849 busca sem acerto vazia.
+850 metazoologia/zoologymeta recusados;
+lojazoology ok. 851 rinite/rhinitis recusados.
+852 t multiplo de 151 recusado puro/hibrido.
+853 partition desconhecido recusado, estado intacto.
+854 delete_draft ausente False, draft intacto.
+855 metageologia/geologymeta recusados;
+lojageology ok. 856 bronquiolite/bronchiolitis
+recusados. 857 rho multiplo de 89 recusado
+puro/hibrido. 858 unpin desconhecido recusado,
+estado intacto. 859 put acrescenta ao fim, fetch
+exato. 860 metaastronomia/astronomymeta recusados;
+lojaastronomy ok. 861 pericardite/pericarditis
+recusados. 862 t periodo 34 exato recusado
+puro/hibrido. 863 pin fechado recusado, estado
+intacto. 864 busca por titulo so o correspondente.
+865 metaquimica/chemistrymeta recusados;
+lojachemistry ok. 866 endocardite/endocarditis
+recusados. 867 rho multiplo de 97 recusado
+puro/hibrido.
+Testes: 848-867 20/20; test_simulator 773/774 local
+(1 erro pre-existente de ambiente: cryptography
+ausente, fora do diff; 1 flake probabilistico
+cycle112 numa rodada, verde no rerun e na suite).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

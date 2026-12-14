@@ -7719,3 +7719,158 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([83 * ((7 * i) % 3 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_848_surface_pin_unknown_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.pin_tab(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_849_offline_search_no_match_empty(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia", "conteudo", ()),))
+        self.assertEqual(e.search("inexistente"), ())
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_850_namespace_short_zoologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metazoologia", "zoologymeta"))
+        self.assertEqual(normalize_alias("lojazoology"),
+                         "lojazoology")
+
+    def test_851_overlay_rhinitis_labelled(self):
+        self._overlay_bad(
+            ("rinite: exemplo", "rhinitis: exemplo"),
+            "a rinite do personagem esta no livro")
+
+    def test_852_pq_ml_kem_coeffs_multiple151(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [151 * ((37 * i) % 19 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_853_surface_partition_unknown_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.partition(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_854_offline_delete_draft_missing_false(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:guia", "rascunho")
+        self.assertFalse(e.delete_draft("aurix:outro"))
+        self.assertEqual(e.draft("aurix:guia"), "rascunho")
+
+    def test_855_namespace_short_geologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metageologia", "geologymeta"))
+        self.assertEqual(normalize_alias("lojageology"),
+                         "lojageology")
+
+    def test_856_overlay_bronchiolitis_labelled(self):
+        self._overlay_bad(
+            ("bronquiolite: exemplo",
+             "bronchiolitis: exemplo"),
+            "a bronquiolite do personagem esta no livro")
+
+    def test_857_pq_ml_kem_rho_multiple89(self):
+        pat = (0, 1, 2, 1, 0, 2, 0, 0, 1, 2, 2, 0, 1, 0,
+               2, 1, 1, 2, 0, 2, 1, 0, 0, 2, 1, 2, 0, 1,
+               2, 0, 1, 1)
+        rho = bytes([89 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_858_surface_unpin_unknown_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.unpin_tab(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_859_offline_put_new_ref_appended(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia", "conteudo", ()),))
+        item = ContentItem("aurix:novo", "Novo", "texto", ())
+        e.put(item)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:novo"))
+        self.assertEqual(e.fetch("aurix:novo"), item)
+
+    def test_860_namespace_short_astronomia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaastronomia", "astronomymeta"))
+        self.assertEqual(normalize_alias("lojaastronomy"),
+                         "lojaastronomy")
+
+    def test_861_overlay_pericarditis_labelled(self):
+        self._overlay_bad(
+            ("pericardite: exemplo",
+             "pericarditis: exemplo"),
+            "a pericardite do personagem esta no livro")
+
+    def test_862_pq_ml_kem_coeffs_period34(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111,
+               222]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 34]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_863_surface_pin_closed_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a); s.close_space(b)
+        with self.assertRaises(ValueError):
+            s.pin_tab(b)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_864_offline_search_title_token_only_match(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:alfa", "Zoologia", "comum", ()),
+            ContentItem("aurix:beta", "Geologia", "comum", ())))
+        self.assertEqual(
+            [i.ref for i in e.search("zoologia")],
+            ["aurix:alfa"])
+
+    def test_865_namespace_short_quimica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaquimica", "chemistrymeta"))
+        self.assertEqual(normalize_alias("lojachemistry"),
+                         "lojachemistry")
+
+    def test_866_overlay_endocarditis_labelled(self):
+        self._overlay_bad(
+            ("endocardite: exemplo",
+             "endocarditis: exemplo"),
+            "a endocardite do personagem esta no livro")
+
+    def test_867_pq_ml_kem_rho_multiple97(self):
+        pat = (0, 1, 2, 1, 0, 2, 0, 0, 1, 2, 2, 0, 1, 0,
+               2, 1, 1, 2, 0, 2, 1, 0, 0, 2, 1, 2, 0, 1,
+               2, 0, 1, 1)
+        rho = bytes([97 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
