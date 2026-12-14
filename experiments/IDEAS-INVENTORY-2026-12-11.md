@@ -7355,3 +7355,76 @@ Testes: 868-887 20/20; test_simulator 793/794 local
 ausente, fora do diff).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 888-907: limiares pre-fixados (2026-12-14, antes de implementar)
+888 superficie: transfer para space fechado
+recusado; spaces/tabs/active intactos.
+889 offline: delete de draft existente True,
+depois None; outro draft intacto.
+890 namespace: curto + psicologia/psychology
+(metapsicologia, psychologymeta) recusado;
+lojapsychology ok.
+891 overlay: nefrite/nephritis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+892 PQ (sem claim PQ): coeficientes t multiplos de 163
+recusados puro/hibrido; legitimo valida.
+893 superficie: overlay_paste em space fechado
+recusado; spaces/tabs/active intactos.
+894 offline: queue de 2 acoes retorna 1,2;
+pending exato na ordem.
+895 namespace: curto + antropologia/anthropology
+(metaantropologia, anthropologymeta) recusado;
+lojaanthropology ok.
+896 overlay: prostatite/prostatitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+897 PQ (sem claim PQ): rho todos multiplos de 107
+nao-constante recusado puro/hibrido; legitimo valida.
+898 superficie: issue de confirmacao em space
+fechado recusado; spaces/tabs/active intactos.
+899 offline: flush com sucesso entrega 2 na
+ordem e esvazia a fila.
+900 namespace: curto + arqueologia/archaeology
+(metaarqueologia, archaeologymeta) recusado;
+lojaarchaeology ok.
+901 overlay: tireoidite/thyroiditis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+902 PQ (sem claim PQ): coeficientes t periodo 36
+exato recusados puro/hibrido; legitimo valida.
+903 superficie: execute de confirmacao apos
+fechar o space recusado; spaces/tabs/active intactos.
+904 offline: save_draft overwrite devolve o
+texto novo; outro draft intacto.
+905 namespace: curto + meteorologia/meteorology
+(metameteorologia, meteorologymeta) recusado;
+lojameteorology ok.
+906 overlay: encefalite/encephalitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+907 PQ (sem claim PQ): rho todos multiplos de 109
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 888-907 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 888 transfer fechado
+recusado, estado intacto. 889 delete draft True/None.
+890 metapsicologia/psychologymeta recusados;
+lojapsychology ok. 891 nefrite/nephritis recusados.
+892 t multiplo de 163 recusado puro/hibrido.
+893 overlay_paste fechado recusado, estado intacto.
+894 queue 1,2 pending exato. 895 metaantropologia/
+anthropologymeta recusados; lojaanthropology ok.
+896 prostatite/prostatitis recusados. 897 rho
+multiplo de 107 recusado puro/hibrido. 898 issue
+fechado recusado, estado intacto. 899 flush entrega
+2 na ordem, fila vazia. 900 metaarqueologia/
+archaeologymeta recusados; lojaarchaeology ok.
+901 tireoidite/thyroiditis recusados. 902 t periodo
+36 exato recusado puro/hibrido. 903 execute apos
+fechar recusado, estado intacto. 904 draft overwrite
+novo, outro intacto. 905 metameteorologia/
+meteorologymeta recusados; lojameteorology ok.
+906 encefalite/encephalitis recusados. 907 rho
+multiplo de 109 recusado puro/hibrido.
+Testes: 888-907 20/20; test_simulator 814/814 local.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

@@ -8028,3 +8028,175 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([103 * pat[i] for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_888_surface_transfer_closed_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a); s.close_space(b)
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, b, "texto", now=1_000)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_889_offline_delete_draft_existing(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:guia", "rascunho")
+        e.save_draft("aurix:outro", "fica")
+        self.assertTrue(e.delete_draft("aurix:guia"))
+        self.assertIsNone(e.draft("aurix:guia"))
+        self.assertEqual(e.draft("aurix:outro"), "fica")
+
+    def test_890_namespace_short_psicologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapsicologia", "psychologymeta"))
+        self.assertEqual(normalize_alias("lojapsychology"),
+                         "lojapsychology")
+
+    def test_891_overlay_nephritis_labelled(self):
+        self._overlay_bad(
+            ("nefrite: exemplo", "nephritis: exemplo"),
+            "a nefrite do personagem esta no livro")
+
+    def test_892_pq_ml_kem_coeffs_multiple163(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [163 * ((37 * i) % 19 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_893_surface_overlay_paste_closed_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a); s.close_space(b)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(b, "texto", now=1_000)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_894_offline_queue_two_pending_order(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        self.assertEqual(e.queue_action("nota", "primeira"), 1)
+        self.assertEqual(e.queue_action("nota", "segunda"), 2)
+        self.assertEqual(e.pending_actions,
+                         (("nota", "primeira"),
+                          ("nota", "segunda")))
+
+    def test_895_namespace_short_antropologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaantropologia", "anthropologymeta"))
+        self.assertEqual(normalize_alias("lojaanthropology"),
+                         "lojaanthropology")
+
+    def test_896_overlay_prostatitis_labelled(self):
+        self._overlay_bad(
+            ("prostatite: exemplo",
+             "prostatitis: exemplo"),
+            "a prostatite do personagem esta no livro")
+
+    def test_897_pq_ml_kem_rho_multiple107(self):
+        pat = (0, 1, 2, 1, 0, 2, 0, 0, 1, 2, 2, 0, 1, 0,
+               2, 1, 1, 2, 0, 2, 1, 0, 0, 2, 1, 2, 0, 1,
+               2, 0, 1, 1)
+        rho = bytes([107 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_898_surface_issue_closed_keeps_state(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a); s.close_space(b)
+        with self.assertRaises(PermissionError):
+            s.issue_overlay_confirmation(
+                b, Instruction("texto", "user"),
+                now=1_000, ttl=60)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_899_offline_flush_success_empties(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("nota", "primeira")
+        e.queue_action("nota", "segunda")
+        sent = []
+        self.assertEqual(e.flush_actions(
+            lambda action: sent.append(action) or True), 2)
+        self.assertEqual(sent, [("nota", "primeira"),
+                                ("nota", "segunda")])
+        self.assertEqual(e.pending_actions, ())
+
+    def test_900_namespace_short_arqueologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaarqueologia", "archaeologymeta"))
+        self.assertEqual(normalize_alias("lojaarchaeology"),
+                         "lojaarchaeology")
+
+    def test_901_overlay_thyroiditis_labelled(self):
+        self._overlay_bad(
+            ("tireoidite: exemplo",
+             "thyroiditis: exemplo"),
+            "a tireoidite do personagem esta no livro")
+
+    def test_902_pq_ml_kem_coeffs_period36(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111,
+               222, 123, 321]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 36]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_903_surface_execute_after_close_keeps_state(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        s.pin_tab(a); tb = s.pin_tab(b)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        s.close_space(a)
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, conf, "texto", now=1_001)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+
+    def test_904_offline_draft_overwrite_keeps_other(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:guia", "antigo")
+        e.save_draft("aurix:outro", "fica")
+        e.save_draft("aurix:guia", "novo")
+        self.assertEqual(e.draft("aurix:guia"), "novo")
+        self.assertEqual(e.draft("aurix:outro"), "fica")
+
+    def test_905_namespace_short_meteorologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metameteorologia", "meteorologymeta"))
+        self.assertEqual(normalize_alias("lojameteorology"),
+                         "lojameteorology")
+
+    def test_906_overlay_encephalitis_labelled(self):
+        self._overlay_bad(
+            ("encefalite: exemplo",
+             "encephalitis: exemplo"),
+            "a encefalite do personagem esta no livro")
+
+    def test_907_pq_ml_kem_rho_multiple109(self):
+        pat = (0, 1, 2, 1, 0, 2, 0, 0, 1, 2, 2, 0, 1, 0,
+               2, 1, 1, 2, 0, 2, 1, 0, 0, 2, 1, 2, 0, 1,
+               2, 0, 1, 1)
+        rho = bytes([109 * pat[i] for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
