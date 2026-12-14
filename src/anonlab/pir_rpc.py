@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import bisect
 from collections import OrderedDict
 from dataclasses import dataclass, field
 import fcntl
@@ -81,7 +82,14 @@ def _signed_envelope(payload: dict[str, object], key: bytes, domain: bytes) -> b
     # {"mac":"<hex>","payload":<canonical payload>} (sort_keys order),
     # so concatenation yields byte-identical frames without dumping
     # the (multi-KB, base64 query) payload a second time.
-    payload_json = _canonical_json(payload)
+    return _signed_envelope_body(
+        _canonical_json(payload), key, domain)
+
+
+def _signed_envelope_body(payload_json: bytes, key: bytes,
+                          domain: bytes) -> bytes:
+    # Cycle 101: caller already holds canonical payload
+    # bytes (response template); no dump on this path.
     mac = hmac.new(key, domain + payload_json, hashlib.sha256).hexdigest()
     encoded = b'{"mac":"' + mac.encode("ascii") + b'","payload":' \
         + payload_json + b"}"
@@ -206,6 +214,23 @@ def _is_canonical_json(raw: bytes, payload: object) -> bool:
     """
     if not raw.isascii() or b"\x7f" in raw:
         return False
+    # Cycle 100: token-dense payloads (>8192 tokens, the
+    # cycle-94 fallback) paid the Python walk up to token
+    # 8193 and only then the C redump -- 19.43ms vs 1.51ms
+    # for a 20k-int list. Commas counted at C speed estimate
+    # token density: many commas with few bytes per comma
+    # means small tokens, where the walk cannot pay; go
+    # straight to the redump, which decides canonicality
+    # exactly as the fallback did. A giant comma-bearing
+    # string or long-string dict has a high bytes-per-comma
+    # ratio and keeps the cycle-96 walk (0.031ms for a
+    # 262KB comma string, no frame-sized redump).
+    commas = raw.count(b",")
+    # Structural commas need at least ~2 bytes each
+    # ([0,0,...]); a comma-filled string sits near 1.
+    if commas > 2048 and 2 * commas <= len(raw) \
+            <= 16 * commas:
+        return _canonical_redump(raw, payload)
     stack: list[list] = []
     pos = 0
     end_of_raw = len(raw)
@@ -297,6 +322,10 @@ def _is_canonical_json(raw: bytes, payload: object) -> bool:
             pos = end
     else:
         return not stack
+    return _canonical_redump(raw, payload)
+
+
+def _canonical_redump(raw: bytes, payload: object) -> bool:
     try:
         return _canonical_json(payload) == raw
     except RecursionError as exc:
@@ -363,12 +392,85 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
 
 def _pack_transport_envelope(payload: dict[str, object], key: bytes | None, domain: bytes) -> bytes:
     """Frame a message, relying on TLS for integrity when no PSK is configured."""
+    return _pack_transport_envelope_body(
+        _canonical_json(payload), key, domain)
+
+
+def _pack_transport_envelope_body(body: bytes, key: bytes | None,
+                                  domain: bytes) -> bytes:
+    """Frame pre-canonical payload bytes (cycle 101).
+
+    The unsigned form is exactly {"payload":<canonical>},
+    so concatenation is byte-identical to dumping the
+    wrapper dict; the signed form likewise. Internal
+    callers only: ``body`` must already be canonical JSON
+    of a dict (the response template guarantees it).
+    """
     if key is not None:
-        return _signed_envelope(payload, key, domain)
-    encoded = _canonical_json({"payload": payload})
+        return _signed_envelope_body(body, key, domain)
+    encoded = b'{"payload":' + body + b"}"
     if not 0 < len(encoded) <= MAX_FRAME_BYTES:
         raise PirRpcProtocolError("message exceeds frame limit")
     return len(encoded).to_bytes(4, "big") + encoded
+
+
+_RESPONSE_SAFE = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "0123456789+/=_-")
+
+
+def _response_body(answer: bytes, *, server_id: str,
+                   nonce_text: str, item_count: int,
+                   record_bytes: int, snapshot_sha256: str,
+                   session_text: str | None = None,
+                   query_sha256: str | None = None,
+                   merkle_root: str | None = None) -> bytes:
+    """Canonical response JSON by template (cycle 101).
+
+    Every field's alphabet is validated before this runs
+    (answer/session/nonce canonical base64, server_id
+    [A-Za-z0-9-_], snapshot/merkle/query digests hex), so
+    no JSON escaping can occur and assembling sorted keys
+    around the base64 answer bytes is byte-identical to
+    _canonical_json of the equivalent dict, without the
+    frame-sized dump or the answer's decode-to-str.
+    The safe-alphabet re-check on the small fields keeps a
+    future caller from injecting template structure.
+    """
+    for value in (server_id, nonce_text, snapshot_sha256,
+                  session_text, query_sha256, merkle_root):
+        if value is not None and (
+                not isinstance(value, str) or not value
+                or any(ch not in _RESPONSE_SAFE
+                       for ch in value)):
+            raise PirRpcProtocolError(
+                "response field is not template-safe")
+    if type(item_count) is not int \
+            or type(record_bytes) is not int:
+        raise PirRpcProtocolError(
+            "response field is not template-safe")
+    parts = [b'{"answer":"', base64.b64encode(answer),
+             b'","item_count":',
+             str(item_count).encode("ascii")]
+    if merkle_root is not None:
+        parts += [b',"merkle_root":"',
+                  merkle_root.encode("ascii"), b'"']
+    parts += [b',"nonce":"', nonce_text.encode("ascii"),
+              b'","protocol":"', PROTOCOL.encode("ascii"),
+              b'"']
+    if query_sha256 is not None:
+        parts += [b',"query_sha256":"',
+                  query_sha256.encode("ascii"), b'"']
+    parts += [b',"record_bytes":',
+              str(record_bytes).encode("ascii"),
+              b',"server_id":"', server_id.encode("ascii"),
+              b'"']
+    if session_text is not None:
+        parts += [b',"session":"',
+                  session_text.encode("ascii"), b'"']
+    parts += [b',"snapshot_sha256":"',
+              snapshot_sha256.encode("ascii"), b'"}']
+    return b"".join(parts)
 
 
 _TLS_ENVELOPE_PREFIX = b'{"payload":'
@@ -750,6 +852,24 @@ def _hybrid_kem_seal(recipient_public_key: bytes,
     # the exact-pad fit before any exchange, key scan or
     # encapsulation work.
     body = _canonical_hybrid_payload(payload)
+    return _hybrid_kem_seal_body(
+        recipient_public_key, body, domain, pad_bytes,
+        prevalidated)
+
+
+def _hybrid_kem_seal_body(recipient_public_key: bytes,
+                          body: bytes, domain: bytes,
+                          pad_bytes: int = _HYBRID_PAD_BUCKET,
+                          prevalidated: bool = False) -> bytes:
+    """Seal pre-canonical payload bytes (cycle 101).
+
+    Internal callers only: ``body`` must already be the
+    canonical JSON of a dict (response template); the
+    public seal canonicalizes via _canonical_hybrid_payload
+    first. Pad/frame checks still run before any KEM work.
+    """
+    _validate_hybrid_pad_bytes(pad_bytes)
+    _validate_hybrid_domain(domain)
     if pad_bytes > _HYBRID_PAD_BUCKET \
             and len(body) + 4 > pad_bytes:
         raise PirRpcProtocolError(
@@ -1256,11 +1376,31 @@ class _DurableReplayState:
     only until their wall expiry, and rolling the host clock back past
     an expiry reopens that window -- durable state does not fix an
     untrusted host clock, it only survives process restarts.
+
+    Cycle 99: admission used to re-read and re-parse the whole
+    log in Python under the flock on every request (median
+    201.5ms at 20k entries, ~5.4MB at the 65,536 cap) and to
+    rewrite every live entry whenever any entry had expired.
+    Parsed entries are now cached in memory and verified per
+    admission by a C-speed read+SHA-256 of the file: identical
+    bytes reuse the cache with no parse, any external change
+    (overlapping process append/compaction, tampering) is
+    re-parsed and fail-closed exactly as before. Live count
+    is a bisect over sorted expiries. Compaction runs only
+    when the append would exceed the bounded-load size
+    (capacity*96B), so it is amortized instead of per-expiry;
+    expired entries may therefore sit in the file, and the
+    unique-entry load bound is 2*capacity (unreachable under
+    the byte bound: a line is at least 69B).
     """
 
     def __init__(self, path: Path, capacity: int) -> None:
         self._path = path
         self._capacity = capacity
+        self._cache_entries: dict[bytes, float] | None = None
+        self._cache_expiries: list[float] = []
+        self._cache_hasher = None
+        self._cache_size = 0
         try:
             fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         except OSError as exc:
@@ -1276,21 +1416,53 @@ class _DurableReplayState:
     def load(self) -> dict[bytes, float]:
         fcntl.flock(self._fd, fcntl.LOCK_EX)
         try:
-            return self._load_locked()
+            # Copy: callers must not mutate the cache.
+            return dict(self._entries_locked())
         finally:
             fcntl.flock(self._fd, fcntl.LOCK_UN)
 
-    def _load_locked(self) -> dict[bytes, float]:
+    def _read_locked(self, size: int) -> bytes:
+        os.lseek(self._fd, 0, os.SEEK_SET)
+        chunks = []
+        remaining = size
+        while remaining:
+            chunk = os.read(self._fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+
+    def _entries_locked(self) -> dict[bytes, float]:
         size = os.fstat(self._fd).st_size
         if size > self._capacity * 96:
             raise ValueError("replay state file exceeds bounded size")
-        os.lseek(self._fd, 0, os.SEEK_SET)
-        raw = b""
-        while len(raw) < size:
-            chunk = os.read(self._fd, size - len(raw))
-            if not chunk:
-                break
-            raw += chunk
+        if self._cache_entries is not None \
+                and size == self._cache_size:
+            # Verify the cached parse against the exact file
+            # bytes without materializing or re-parsing them.
+            hasher = hashlib.sha256()
+            os.lseek(self._fd, 0, os.SEEK_SET)
+            remaining = size
+            while remaining:
+                chunk = os.read(self._fd, min(65536, remaining))
+                if not chunk:
+                    break
+                hasher.update(chunk)
+                remaining -= len(chunk)
+            if remaining == 0 and hmac.compare_digest(
+                    hasher.digest(),
+                    self._cache_hasher.copy().digest()):
+                return self._cache_entries
+        raw = self._read_locked(size)
+        entries = self._parse_locked(raw)
+        self._cache_entries = entries
+        self._cache_expiries = sorted(entries.values())
+        self._cache_hasher = hashlib.sha256(raw)
+        self._cache_size = len(raw)
+        return entries
+
+    def _parse_locked(self, raw: bytes) -> dict[bytes, float]:
         entries: dict[bytes, float] = {}
         for line in raw.splitlines():
             parts = line.split(b" ")
@@ -1305,7 +1477,7 @@ class _DurableReplayState:
                     or not 0.0 <= expiry <= MAX_WALL_EXPIRY:
                 raise ValueError("replay state file is corrupt")
             entries[nonce] = max(expiry, entries.get(nonce, expiry))
-        if len(entries) > self._capacity:
+        if len(entries) > 2 * self._capacity:
             raise ValueError("replay state exceeds configured capacity")
         return entries
 
@@ -1320,25 +1492,56 @@ class _DurableReplayState:
             raise ValueError("wall_expiry out of persistable range")
         fcntl.flock(self._fd, fcntl.LOCK_EX)
         try:
-            entries = self._load_locked()
-            live = {n: e for n, e in entries.items() if e >= now}
-            if nonce in live:
+            entries = self._entries_locked()
+            if entries.get(nonce, -1.0) >= now:
                 raise PirRpcProtocolError("request replay detected")
-            if len(live) >= self._capacity:
+            live_count = len(self._cache_expiries) - bisect.bisect_left(
+                self._cache_expiries, now)
+            if live_count >= self._capacity:
                 raise PirRpcProtocolError("replay cache is full; failing closed")
             # Exact repr, not .3f: rounding the persisted expiry down
             # reopened the replay window after a restart.
             line = f"{nonce.hex()} {wall_expiry!r}\n".encode("ascii")
-            if len(entries) > 2 * self._capacity or len(live) < len(entries):
-                # Compact expired history under the same lock.
-                os.lseek(self._fd, 0, os.SEEK_SET)
-                os.ftruncate(self._fd, 0)
-                for n, e in live.items():
-                    _write_all(self._fd, f"{n.hex()} {e!r}\n".encode("ascii"))
-            else:
-                os.lseek(self._fd, 0, os.SEEK_END)
-            _write_all(self._fd, line)
-            os.fsync(self._fd)
+            try:
+                if self._cache_size + len(line) \
+                        > self._capacity * 96:
+                    # Compact expired history under the same lock,
+                    # only when the append would exceed the
+                    # bounded-load size (amortized, cycle 99).
+                    live = {n: e for n, e in entries.items()
+                            if e >= now}
+                    hasher = hashlib.sha256()
+                    size = 0
+                    os.lseek(self._fd, 0, os.SEEK_SET)
+                    os.ftruncate(self._fd, 0)
+                    for n, e in live.items():
+                        chunk = f"{n.hex()} {e!r}\n".encode("ascii")
+                        _write_all(self._fd, chunk)
+                        hasher.update(chunk)
+                        size += len(chunk)
+                    _write_all(self._fd, line)
+                    hasher.update(line)
+                    size += len(line)
+                    os.fsync(self._fd)
+                    live[nonce] = wall_expiry
+                    self._cache_entries = live
+                    self._cache_expiries = sorted(live.values())
+                    self._cache_hasher = hasher
+                    self._cache_size = size
+                else:
+                    os.lseek(self._fd, 0, os.SEEK_END)
+                    _write_all(self._fd, line)
+                    os.fsync(self._fd)
+                    entries[nonce] = wall_expiry
+                    bisect.insort(self._cache_expiries, wall_expiry)
+                    self._cache_hasher.update(line)
+                    self._cache_size += len(line)
+            except BaseException:
+                # A partial write may have diverged file and
+                # cache; force a re-parse on the next admission.
+                self._cache_entries = None
+                self._cache_hasher = None
+                raise
         finally:
             fcntl.flock(self._fd, fcntl.LOCK_UN)
 
@@ -1836,36 +2039,36 @@ class AuthenticatedPirRpcServer:
                 answer = self._reference.answer_gf256_2d(query)
             else:
                 answer = self._reference.answer_gf256(query)
-            response = {
-                "protocol": PROTOCOL,
-                "server_id": self.server_id,
-                "nonce": nonce_text,
-                "answer": base64.b64encode(answer).decode("ascii"),
-                "item_count": self._reference.item_count,
-                "record_bytes": self._reference.record_bytes,
-                "snapshot_sha256": self.snapshot_sha256,
-            }
-            if session_text is not None:
-                # Authenticated-transport binding: echo the fresh session
-                # and digest of the exact query answered, inside the MAC.
-                response["session"] = session_text
-                response["query_sha256"] = _query_digest(
-                    _threshold_digest_input(query, threshold_x, threshold_mode),
-                    self._reference.item_count,
-                    self._reference.record_bytes)
-            if self.snapshot_merkle_root is not None:
-                response["merkle_root"] = self.snapshot_merkle_root
+            # Cycle 101: canonical response bytes by template
+            # (all field alphabets already validated above);
+            # session/query digest binding stays inside the
+            # authenticated frame exactly as before.
+            body = _response_body(
+                answer, server_id=self.server_id,
+                nonce_text=nonce_text,
+                item_count=self._reference.item_count,
+                record_bytes=self._reference.record_bytes,
+                snapshot_sha256=self.snapshot_sha256,
+                session_text=session_text,
+                query_sha256=(
+                    _query_digest(
+                        _threshold_digest_input(
+                            query, threshold_x, threshold_mode),
+                        self._reference.item_count,
+                        self._reference.record_bytes)
+                    if session_text is not None else None),
+                merkle_root=self.snapshot_merkle_root)
             # Build the frame before counting/writing: an
             # exact-pad overflow (cycle 62) or frame-limit
             # failure emits no response frame at all.
             if self._hybrid_prepared is not None:
-                frame = _hybrid_kem_seal(
-                    reply_pk, response, _RESPONSE_DOMAIN,
+                frame = _hybrid_kem_seal_body(
+                    reply_pk, body, _RESPONSE_DOMAIN,
                     pad_bytes=self._hybrid_pad_bytes,
                     prevalidated=True)
             else:
-                frame = _pack_transport_envelope(
-                    response, self._key, _RESPONSE_DOMAIN)
+                frame = _pack_transport_envelope_body(
+                    body, self._key, _RESPONSE_DOMAIN)
             self._requests_accepted += 1
             _write_frame(writer, frame)
             await asyncio.wait_for(writer.drain(), timeout=self._request_timeout_seconds)

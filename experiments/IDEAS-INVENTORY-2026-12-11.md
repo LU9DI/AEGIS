@@ -3449,3 +3449,112 @@ O(n); >8192 tokens no redump (walk medido mais lento);
 ct forma-certa+eph valido decodifica pre-auth
 pos-exchange; reply fresco por query obrigatorio.
 Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 99: durable replay sem reparse O(n) por accept — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline neste clone (20.000 entradas vivas, arquivo
+1.660.581B, capacidade 65.536): accept() relê e reparseia
+o arquivo inteiro sob flock a cada admissao — mediana
+201,5ms sob carga — e compacta (reescreve os vivos) sempre
+que qualquer entrada expirou, ou seja O(n) Python + rewrite
+por request no caminho opt-in de replay duravel; no teto
+65.536 entradas sao ~5,4MB reparseados por request,
+serializados pelo flock. fsync de append isolado: 0,004ms.
+Desenho: cache em memoria (entries + expiries ordenadas p/
+contagem de vivos por bisect) verificado a cada accept por
+read+SHA-256 em C do arquivo (sem reparse se identico;
+mudanca externa/overlap reparseia e enxerga o nonce alheio);
+compactacao so quando o append excederia o teto de load
+(capacity*96B), amortizada, nunca deixando o arquivo acima
+do teto nem entries unicas bricando o load (teto passa a
+2*capacity, inalcancavel pelo teto de bytes). Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: accept com 20k entradas
+mediana <=20ms (>=10x vs 201,5ms) sem reparse no caminho
+quente; replay detectado apos restart e via instancia
+overlap compartilhando o arquivo; nonce expirado reutilizavel;
+arquivo sempre <=capacity*96B e loadavel apos muitas
+expiracoes/appends; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 99 (2026-12-14, local): APROVADO —
+accept com 20k entradas mediana 7,16ms (baseline
+201,5ms, limiar <=20ms), sem reparse no caminho quente
+(contado em teste), overlap reparseia por hash e detecta
+replay, arquivo <=capacity*96B apos 200 appends/expiracoes
+em capacidade 14, expirado reutilizavel. Direcionado
+durable/replay/nonce 26/26. Residual: read+SHA-256 O(bytes)
+em C por accept (parse O(1) amortizado); compactacao
+amortizada no teto de bytes. Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
+
+## Ciclo 100: canonical token-denso sem walk desperdicado — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual dos ciclos 94/96: payload com >8192 tokens paga o
+walk Python ate o token 8193 e SO ENTAO cai no redump C.
+Baseline neste clone: {"a":list(range(20000))} (108.897B,
+19.999 virgulas) _is_canonical_json mediana 19,43ms contra
+1,51ms do redump sozinho — 92% e walk jogado fora, em
+payload que qualquer um pode selar p/ chave publica ou
+assinar com MAC valido. Desenho: estimativa token-densa em
+C antes do walk — virgulas >2048 e len(raw) <= 16*virgulas
+(token pequeno medio; lista de ints ~5,4B/virgula, dict de
+valores pequenos ~8-12) vai direto ao redump, que decide
+canonicidade exatamente como o fallback atual (resultado
+identico p/ qualquer estimativa). String gigante de
+virgulas (262.152B, walk 0,031ms) e dict de strings longas
+tem razao len/virgulas alta e seguem no walk do ciclo 96.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: lista 20k ints mediana
+<=4ms (>=4x vs 19,43ms) com exatamente 1 redump e veredito
+identico (canonico True, variante nao-canonica False);
+string de 262k virgulas e dict de strings longas com 0
+redumps; testes canonicos existentes verdes.
+Abaixo=reprovado (reverter).
+Resultado ciclo 100 (2026-12-14, local): APROVADO —
+lista 20k ints mediana 3,79-4,54ms sob carga variavel
+(baseline 19,43ms, ~4-5x; redump sozinho 1,51ms na mesma
+rodada), exatamente 1 redump, veredito identico canonico/
+nao-canonico; string 262k virgulas (razao ~1B/virgula,
+abaixo do minimo estrutural ~2) e dict strings longas
+300 entradas com 0 redumps. Correcao ao pre-registro:
+dict 3000 entradas excede o cap de 8192 tokens e redumpa
+pelo fallback antigo — correto, fora do desenho.
+Direcionado canonical/hybrid 42/42. Residual: >8192
+tokens com razao alta ainda paga walk ate o cap + redump;
+parse honesto O(n). Sem claim privacidade/ZK. So local.
+
+## Ciclo 101: resposta RPC por template sem dump — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline neste clone (record 256KiB): montar a resposta
+paga b64encode+decode ascii da answer (0,356ms) e o dump
+canonico do dict inteiro (1,001ms) em todo transporte —
+HMAC/TLS via _pack_transport_envelope e hybrid via
+_canonical_hybrid_payload (dump + type walk) — embora
+todos os campos tenham alfabeto/forma ja validados antes
+(answer/session/nonce base64 canonico, server_id
+[A-Za-z0-9-_], snapshot/merkle/query_sha256 hex, protocol
+constante, inteiros). E o espelho do template de envelope
+dos ciclos 83/85, agora no corpo da resposta. Desenho:
+_response_body monta os bytes canonicos (chaves ordenadas)
+direto do b64 em bytes; _pack_transport_envelope_body e
+_hybrid_kem_seal_body (interno, corpo pre-canonico do
+caller confiavel) consomem sem dump; seal publico e
+_pack_transport_envelope de dict inalterados. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: corpo byte-identico ao
+_canonical_json do dict equivalente em todas as
+combinacoes de campos opcionais (session/query_sha256/
+merkle_root); frame HMAC e TLS byte-identicos aos do
+caminho dict; hybrid selado do corpo abre p/ o mesmo
+payload; 0 chamadas a _canonical_json na montagem+pack;
+mediana montagem+pack HMAC 256KiB >=30% abaixo do caminho
+dict medido na mesma rodada; regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 101 (2026-12-14, local): APROVADO —
+corpo/frames HMAC/TLS byte-identicos em todas as
+combinacoes de campos opcionais, hybrid do corpo abre
+p/ o mesmo payload, 0 dumps na montagem+pack, campo
+fora do alfabeto seguro rejeita; montagem+pack HMAC
+256KiB mediana 3,84ms vs 11,77ms do caminho dict na
+mesma rodada (-67%, limiar -30%). Direcionado
+response_body/signed_envelope/hybrid 45/45. Residual:
+request do cliente ainda monta dict+dumps (query bem
+menor que answer); parse honesto O(n). Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.

@@ -5027,3 +5027,165 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             server.snapshot_sha256,
             pir_rpc._snapshot_sha256(small, 32, 4))
+
+    def test_durable_replay_cache_without_reparse(self):
+        # Cycle 99: cached parse verified by file hash; overlap
+        # instance still seen, compaction amortized/bounded.
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            now = 1_800_000_000.0
+            with open(state, "wb") as handle:
+                for i in range(2000):
+                    handle.write(
+                        f"{i:064x} {now + 3600!r}\n".encode())
+            durable = _DurableReplayState(state, 65536)
+            parses = []
+            original = _DurableReplayState._parse_locked
+            def counting(self, raw):
+                parses.append(len(raw))
+                return original(self, raw)
+            _DurableReplayState._parse_locked = counting
+            try:
+                nonce = secrets.token_bytes(32)
+                durable.accept(nonce, now + 3600, now)
+                with self.assertRaisesRegex(
+                        PirRpcProtocolError, "replay detected"):
+                    durable.accept(nonce, now + 3600, now)
+                self.assertEqual(parses, [])
+                # Overlapping instance admits; this instance must
+                # re-parse and see it (hash mismatch), not trust
+                # the stale cache.
+                other = _DurableReplayState(state, 65536)
+                shared = secrets.token_bytes(32)
+                other.accept(shared, now + 3600, now)
+                parses.clear()
+                with self.assertRaisesRegex(
+                        PirRpcProtocolError, "replay detected"):
+                    durable.accept(shared, now + 3600, now)
+                self.assertEqual(len(parses), 1)
+            finally:
+                _DurableReplayState._parse_locked = original
+            # Many expiries + appends at small capacity: file
+            # stays within the bounded-load size and loadable,
+            # expired nonce reusable, live replay detected.
+            small_path = Path(tmp) / "small.state"
+            small = _DurableReplayState(small_path, 14)
+            first = secrets.token_bytes(32)
+            small.accept(first, now + 60, now)
+            for step in range(200):
+                small.accept(secrets.token_bytes(32),
+                             now + 60 + step * 61,
+                             now + step * 61)
+                self.assertLessEqual(
+                    small_path.stat().st_size, 14 * 96)
+            self.assertLessEqual(len(small.load()), 28)
+            small.accept(first, now + 60 + 201 * 61,
+                         now + 201 * 61)
+            with self.assertRaisesRegex(
+                    PirRpcProtocolError, "replay detected"):
+                small.accept(first, now + 60 + 201 * 61,
+                             now + 201 * 61)
+
+    def test_canonical_token_dense_skips_wasted_walk(self):
+        # Cycle 100: token-dense -> 1 redump, verdict exact;
+        # comma-string / long-string dict -> walk, 0 redumps.
+        import json as _json
+        calls = []
+        original = pir_rpc._canonical_json
+        def counting(value):
+            calls.append(1)
+            return original(value)
+        pir_rpc._canonical_json = counting
+        try:
+            dense = {"a": list(range(20000))}
+            raw = original(dense)
+            self.assertTrue(pir_rpc._is_canonical_json(
+                raw, _json.loads(raw)))
+            self.assertEqual(len(calls), 1)
+            spaced = raw.replace(b",", b", ", 100)
+            calls.clear()
+            self.assertFalse(pir_rpc._is_canonical_json(
+                spaced, _json.loads(spaced)))
+            self.assertEqual(len(calls), 1)
+            for honest in ({"a": "," * 262144},
+                           {f"k{i}": "x" * 200
+                            for i in range(300)}):
+                raw = original(honest)
+                calls.clear()
+                self.assertTrue(pir_rpc._is_canonical_json(
+                    raw, _json.loads(raw)))
+                self.assertEqual(calls, [])
+        finally:
+            pir_rpc._canonical_json = original
+
+    def test_response_body_template_without_dump(self):
+        # Cycle 101: byte-identical body/frames, 0 dumps,
+        # hybrid seal of the body opens to the same payload.
+        import base64 as _b64
+        import itertools
+        answer = secrets.token_bytes(4096)
+        key = secrets.token_bytes(32)
+        for session, merkle in itertools.product(
+                (None, "A" * 43 + "="), (None, "b" * 64)):
+            query_digest = "c" * 64 if session else None
+            body = pir_rpc._response_body(
+                answer, server_id="replica-a",
+                nonce_text="A" * 43 + "=", item_count=8,
+                record_bytes=4096, snapshot_sha256="a" * 64,
+                session_text=session,
+                query_sha256=query_digest,
+                merkle_root=merkle)
+            payload = {
+                "protocol": pir_rpc.PROTOCOL,
+                "server_id": "replica-a",
+                "nonce": "A" * 43 + "=",
+                "answer": _b64.b64encode(answer).decode(),
+                "item_count": 8, "record_bytes": 4096,
+                "snapshot_sha256": "a" * 64}
+            if session:
+                payload["session"] = session
+                payload["query_sha256"] = query_digest
+            if merkle:
+                payload["merkle_root"] = merkle
+            self.assertEqual(
+                body, pir_rpc._canonical_json(payload))
+            self.assertEqual(
+                pir_rpc._pack_transport_envelope_body(
+                    body, key, _RESPONSE_DOMAIN),
+                pir_rpc._pack_transport_envelope(
+                    payload, key, _RESPONSE_DOMAIN))
+            self.assertEqual(
+                pir_rpc._pack_transport_envelope_body(
+                    body, None, _RESPONSE_DOMAIN),
+                pir_rpc._pack_transport_envelope(
+                    payload, None, _RESPONSE_DOMAIN))
+        calls = []
+        original = pir_rpc._canonical_json
+        pir_rpc._canonical_json = lambda v: (
+            calls.append(1), original(v))[1]
+        try:
+            body = pir_rpc._response_body(
+                answer, server_id="replica-a",
+                nonce_text="A" * 43 + "=", item_count=8,
+                record_bytes=4096, snapshot_sha256="a" * 64)
+            pir_rpc._pack_transport_envelope_body(
+                body, key, _RESPONSE_DOMAIN)
+            self.assertEqual(calls, [])
+        finally:
+            pir_rpc._canonical_json = original
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._response_body(
+                answer, server_id='x","evil":"1',
+                nonce_text="A" * 43 + "=", item_count=8,
+                record_bytes=4096, snapshot_sha256="a" * 64)
+        pk, sk = pir_rpc.generate_hybrid_kem_keypair()
+        frame = pir_rpc._hybrid_kem_seal_body(
+            pk, body, _RESPONSE_DOMAIN)
+        opened = pir_rpc.hybrid_kem_open(
+            sk, frame[4:], _RESPONSE_DOMAIN)
+        self.assertEqual(opened["answer"],
+                         _b64.b64encode(answer).decode())
+        self.assertEqual(opened["server_id"], "replica-a")
