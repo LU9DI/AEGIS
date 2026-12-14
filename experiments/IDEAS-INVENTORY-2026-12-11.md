@@ -7499,3 +7499,77 @@ multiplo de 127 recusado puro/hibrido.
 Testes: 908-927 20/20; test_simulator 834/834 local.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 928-947: limiares pre-fixados (2026-12-14, antes de implementar)
+928 superficie: pin repetido mesmo space = mesmo
+tab id, tabs unitario, active intacto.
+929 offline: draft salvar/ler exato, deletar True,
+depois draft None.
+930 namespace: curto + etimologia/etymology
+(metaetimologia, etymologymeta) recusado;
+lojaetymology ok.
+931 overlay: diverticulite/diverticulitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+932 PQ (sem claim PQ): coeficientes t multiplos de 173
+recusados puro/hibrido; legitimo valida.
+933 superficie: focus a->b->a active exato em cada
+passo, ordem spaces intacta.
+934 offline: busca por token do titulo encontra so
+o item dono, ref exata.
+935 namespace: curto + genealogia/genealogy
+(metagenealogia, genealogymeta) recusado;
+lojagenealogy ok.
+936 overlay: pielonefrite/pyelonephritis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+937 PQ (sem claim PQ): rho todos multiplos de 131
+nao-constante recusado puro/hibrido; legitimo valida.
+938 superficie: fechar space pinado remove sua tab,
+tab restante e spaces exatos.
+939 offline: queue 2 acoes pending exato na ordem,
+retornos 1 e 2.
+940 namespace: curto + mitologia/mythology
+(metamitologia, mythologymeta) recusado;
+lojamythology ok.
+941 overlay: salpingite/salpingitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+942 PQ (sem claim PQ): coeficientes t periodo 38
+exato recusados puro/hibrido; legitimo valida.
+943 superficie: partition de id desconhecido
+ValueError, spaces/active intactos.
+944 offline: fetch ref ausente ValueError, refs
+intactos.
+945 namespace: curto + fonologia/phonology
+(metafonologia, phonologymeta) recusado;
+lojaphonology ok.
+946 overlay: epididimite/epididymitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+947 PQ (sem claim PQ): rho todos multiplos de 137
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 928-947 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 928 pin repetido mesmo tab.
+929 draft roundtrip/delete exato. 930
+metaetimologia/etymologymeta recusados;
+lojaetymology ok. 931 diverticulite/diverticulitis
+recusados. 932 t multiplo de 173 recusado
+puro/hibrido. 933 focus a->b->a exato, ordem intacta.
+934 busca token do titulo ref exata. 935
+metagenealogia/genealogymeta recusados;
+lojagenealogy ok. 936 pielonefrite/pyelonephritis
+recusados. 937 rho multiplo de 131 recusado
+puro/hibrido. 938 fechar pinado remove tab. 939
+queue 2 pending exato na ordem. 940
+metamitologia/mythologymeta recusados;
+lojamythology ok. 941 salpingite/salpingitis
+recusados. 942 t periodo 38 exato recusado
+puro/hibrido. 943 partition desconhecido ValueError.
+944 fetch ausente ValueError, refs intactos. 945
+metafonologia/phonologymeta recusados;
+lojaphonology ok. 946 epididimite/epididymitis
+recusados. 947 rho multiplo de 137 recusado
+puro/hibrido.
+Testes: 928-947 20/20; test_simulator 854/854 local.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
