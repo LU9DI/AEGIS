@@ -771,3 +771,141 @@ fail_closed 27/27. Negativos registrados na sonda:
 hmac.digest C mais lento e pads HMAC manuais descartados
 (reimplementação de primitiva). Sem claim privacidade/ZK.
 Push/PR manhã.
+
+## PIR transporte: envelope assinado com serialização única — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo por mensagem autenticada: _signed_envelope serializa o
+payload canônico 2x (uma p/ MAC em _mac, outra dentro do envelope
+{"payload":...,"mac":...}); payload típico query b64 n=4096
+(~5,5KB): sonda 0,050->0,030ms montando envelope por concatenação
+b'{"mac":"'+mac+b'","payload":'+payload_json+b'}' (ordem sort_keys
+mac<payload, bytes idênticos). _pack_transport_envelope sem PSK idem
+1 serialização (já única, intocado). Sem claim privacidade/ZK;
+MAC/domínio/frame inalterados.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios, baseline = _signed_envelope atual copiado no bench),
+aprovação exige TODOS: bytes de frame idênticos ao atual p/
+payloads variados (query b64 512/4096, unicode escapado, nested,
+int/float/bool/None, chaves fora de ordem); erro frame-limit
+idêntico; _verify_envelope aceita e rejeita MAC adulterado igual;
+razão >=1,30x (query 4096); regressão pir_rpc autenticado verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 22 (2026-12-14, local): APROVADO — _signed_envelope
+serializa payload 1x e concatena envelope canônico. Frames
+idênticos (b64 512/4096, unicode, nested, vazio, chaves fora de
+ordem), frame-limit idêntico, verify aceita/rejeita adulterado.
+Razão pareada query 4096: 1,646x (>=1,30). Regressão pir_rpc
+auth/threshold/shared/envelope/transport 55/55 +35 subtests.
+Protocolo/MAC inalterados; sem claim privacidade/ZK. Só local.
+
+## PIR limiar: tag de verificação via HMAC pré-alimentado — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo residual da verificação incremental: cada subconjunto
+C(m,k) chama _experimental_tag = hmac.new + concatenação
+domínio+época+índice+len+dado, re-chaveando e re-hasheando o
+prefixo fixo (só o dado muda entre subconjuntos; até 84 tags
+N=8/k=5 faltosas-primeiro). Hipótese: um hmac.HMAC stdlib
+pré-alimentado c/ domínio+época+índice+len(data_bytes),
+.copy() por subconjunto + update(dado) — mesma primitiva/bytes
+de tag do ciclo 21 (augment), sem reimplementar HMAC. Sonda
+data=1024B: 4,40->3,14us/tag. Sem claim privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios de 84 tags data=1024B, baseline = _experimental_tag
+atual), aprovação exige TODOS: tags idênticas ao ingênuo
+(data_bytes=1/48/1024, épocas 0/2^64-1, índices extremos);
+razão >=1,20x; regressão threshold 1D+2D verde (ambiguidade/
+abort inalterados). Abaixo=reprovado (reverter).
+Resultado ciclo 23 (2026-12-14, local): APROVADO — verificação de
+tag no threshold via HMAC pré-alimentado copiado por subconjunto.
+Tags idênticas ao ingênuo (data_bytes=1/48/1024, épocas 0/2^64-1,
+índices 0/4095). Razão pareada 84 tags data=1024B: 1,484x
+(>=1,20). Regressão threshold 16/16. Semântica ambiguidade/abort
+inalterada; sem claim privacidade/ZK. Só local.
+
+## PIR autoridade RSA: verificação pública sem segredo no cliente — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo de integridade: a tag HMAC exige authority_key em TODO
+cliente; qualquer cliente comprometido forja registro tag-válido
+(controle positivo a medir: 100/100). Hipótese: trailer =
+assinatura RSA-2048 PKCS#1 v1.5/SHA-256 (EM estrito construído e
+comparado inteiro, pow da stdlib, sem primitiva nova) sobre
+domínio+época+índice+len+dado; autoridade assina offline (com
+blinding), cliente só tem chave pública (n,e). Core threshold
+generalizado p/ verificador (data,trailer)->bool; HMAC intacto.
+Custo: trailer 256B vs 16B. Sem claim privacidade/ZK/prova de
+computação; assinatura autentica conteúdo/índice/época como a tag.
+Limiar, aprovação exige TODOS: augment+verify 64/64 (épocas
+0/2^64-1); retrieval threshold honesto e c/ 1-2 mentirosos
+recupera, 3 mentirosos aborta sem registro; falsificação
+pública 0 aceitas em >=600 tentativas (dado/índice/época/byte da
+assinatura adulterados, chave errada, sig>=n, truncada) contra
+controle positivo HMAC 100/100 forjadas pelo detentor da chave;
+keygen 2048 (Miller-Rabin, e=65537) <60s e verify mediana
+<=2ms; regressão threshold 1D+2D verde. Abaixo=reprovado.
+Resultado ciclo 24 (2026-12-14, local): APROVADO — novo
+pir_authority_rsa (keygen Miller-Rabin e=65537, assinatura c/
+blinding+CRT Garner+auto-verificação anti-fault, verify por
+comparação integral do EM PKCS#1 v1.5/SHA-256) + entrada
+threshold RSA c/ core generalizado p/ verificador de trailer.
+Augment+verify 64/64, épocas extremas ok; retrieval honesto,
+1 mentiroso 5/5, 2 mentirosos 10/10, 3 mentirosos aborta 10/10.
+Falsificação pública 0/512 aceitas vs controle positivo HMAC
+100/100 forjadas pelo detentor da chave. Keygen 2048 ~0,9s
+(<60), verify mediana 0,347ms (<=2), sign CRT ~13ms/registro
+(augment 4096 ~55s offline), trailer 256B vs 16B. Regressão
+RSA+threshold 1D+2D 18/18. Cliente sem segredo de autoridade;
+sem claim privacidade/ZK/prova de computação. Só local.
+
+## PIR limiar: batch padded c/ cover slots — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Vazamento de metadado: recuperar r registros = r rodadas
+observáveis; réplica/observador conta r exato (controle positivo
+a medir: 1 vs 4 alvos distinguíveis c/ vantagem 1,0 por contagem
+de requests). Hipótese: batch de tamanho fixo B (1..16) c/
+B-r slots dummy (índice uniforme secreto, shares frescas
+independentes, ordem dos slots embaralhada, slots em paralelo,
+dummy verificado pela tag e descartado), tudo-ou-nada: qualquer
+slot aborta => nenhum registro retorna. Custo B/r x tráfego.
+Residual: respostas ainda variam c/ early-exit (ciclo seguinte);
+timing fora de escopo. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: contagem de requests/réplica
+idêntica p/ r=1..4 c/ B=4 (vs controle sem padding 1 vs 4
+distinguível), queries mesmo tamanho, sessões distintas por
+slot; registros corretos e na ordem p/ r=1/2/4 (alvos extremos/
+repetidos); 1-2 mentirosos tolerados em todos slots, 3
+mentirosos aborta sem registro parcial; validação inválida
+(B<r, B=0/17, alvo fora) rejeita antes de qualquer query
+(contagem 0); regressão threshold verde. Abaixo=reprovado.
+Resultado ciclo 25 (2026-12-14, local): APROVADO — batch padded
+B=4: 20 requests (4/réplica), mesmo tamanho, 4 sessões distintas
+p/ r=1/2/3/4, contra controle sem padding 5 vs 20 requests
+(1 vs 4 alvos, vantagem 1,0 por contagem). Registros corretos
+na ordem c/ repetidos/extremos; 2 mentirosos 10/10 combos
+tolerados, 3 mentirosos aborta 10/10 sem parcial; inválidos
+rejeitados c/ 0 queries. Residual: nº de respostas varia c/
+early-exit. Sem claim privacidade/ZK. Só local.
+
+## PIR limiar: wait-all forma constante + suspeitos — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Vazamento residual: quorum early-exit cancela réplicas pendentes
+e o nº de respostas varia (controle a medir: 3 respondidas +
+2 canceladas c/ réplicas lentas), revelando padrão de
+falha/latência a observador e às canceladas; e não identifica
+mentirosos. Hipótese opt-in wait_for_all: coletar todas as
+respostas (down/timeout conta como ausência), verificar todos
+subconjuntos (ambiguidade mais estrita), retornar suspeitos =
+respondidas em nenhum subconjunto tag-válido. Sólido só se >=k
+honestas responderam (toda honesta entra em algum subconjunto
+válido); cancelamento forjado pode rotular errado => "suspeito",
+não prova. Tradeoff: latência = réplica mais lenta/timeout,
+perde anti-blackhole. Default inalterado. Sem claim priv/ZK.
+Limiar, aprovação exige TODOS: wait_all respondidas=N e 0
+cancelamentos vs controle early-exit 3+2 canceladas (fake c/
+atrasos determinísticos); suspeitos exatos 1 mentiroso 5/5 e
+2 mentirosos 10/10, honesto vazio, registro correto; 1 down
+respondidas=4 registro ok suspeito vazio; 3 mentirosos aborta;
+regressão threshold/batch/RSA verde. Abaixo=reprovado.
+Resultado ciclo 26 (2026-12-14, local): APROVADO — wait_for_all
+opt-in (1D/2D/RSA) c/ suspected_faulty_server_ids. Controle
+early-exit: 3 respondidas + 2 canceladas (lentas 0,3s);
+wait_all: 5 respondidas, 0 cancelamentos, suspeitos vazio.
+Suspeitos exatos 1 mentiroso 5/5 e 2 mentirosos 10/10; 1 down
+4 respondidas registro ok; 3 mentirosos aborta 10/10.
+Regressão wait-all+batch+RSA 10/10, threshold TLS 1D+2D 14/14.
+Suspeita não é prova; default early-exit inalterado; sem claim
+privacidade/ZK. Só local.

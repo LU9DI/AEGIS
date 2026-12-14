@@ -76,8 +76,14 @@ def _mac(payload: dict[str, object], key: bytes, domain: bytes) -> str:
 
 
 def _signed_envelope(payload: dict[str, object], key: bytes, domain: bytes) -> bytes:
-    envelope = {"payload": payload, "mac": _mac(payload, key, domain)}
-    encoded = _canonical_json(envelope)
+    # Serialize the payload once: the canonical envelope is exactly
+    # {"mac":"<hex>","payload":<canonical payload>} (sort_keys order),
+    # so concatenation yields byte-identical frames without dumping
+    # the (multi-KB, base64 query) payload a second time.
+    payload_json = _canonical_json(payload)
+    mac = hmac.new(key, domain + payload_json, hashlib.sha256).hexdigest()
+    encoded = b'{"mac":"' + mac.encode("ascii") + b'","payload":' \
+        + payload_json + b"}"
     if not 0 < len(encoded) <= MAX_FRAME_BYTES:
         raise PirRpcProtocolError("message exceeds frame limit")
     return len(encoded).to_bytes(4, "big") + encoded
@@ -1195,9 +1201,9 @@ def _validate_experimental_epoch(epoch: int) -> None:
 
 def _validate_experimental_retrieval(
     endpoints: Sequence[PirRpcEndpoint], item_count: int, target_index: int,
-    *, epoch: int, authority_key: bytes, data_bytes: int,
+    *, epoch: int, authority_key: bytes | None, data_bytes: int,
     expected_snapshot_sha256: str, timeout_seconds: float,
-    endpoint_counts: range,
+    endpoint_counts: range, trailer_bytes: int = EXPERIMENTAL_TAG_BYTES,
 ) -> None:
     """Single local validation for multi-replica experimental retrievals.
 
@@ -1206,9 +1212,10 @@ def _validate_experimental_retrieval(
     so their checks cannot diverge.
     """
     _validate_experimental_epoch(epoch)
-    _validate_experimental_authority_key(authority_key)
+    if authority_key is not None:
+        _validate_experimental_authority_key(authority_key)
     if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
-            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - trailer_bytes:
         raise ValueError("data_bytes is outside the supported range")
     if not isinstance(expected_snapshot_sha256, str) \
             or len(expected_snapshot_sha256) != 64 \
@@ -1243,8 +1250,8 @@ def _validate_experimental_retrieval(
     if len(keys) != len(set(keys)):
         raise ValueError("all PIR endpoints must use distinct pre-shared keys")
     for endpoint in endpoints:
-        if endpoint.shared_key is not None and hmac.compare_digest(
-                endpoint.shared_key, authority_key):
+        if authority_key is not None and endpoint.shared_key is not None \
+                and hmac.compare_digest(endpoint.shared_key, authority_key):
             raise ValueError(
                 "authority_key must differ from endpoint transport keys: "
                 "replicas must never hold it")
@@ -1324,9 +1331,10 @@ async def retrieve_experimental_pir(
     integrity failure. All local validation runs before any query is sent,
     so a misconfigured call leaks no mask to either replica."""
     _validate_experimental_epoch(epoch)
-    _validate_experimental_authority_key(authority_key)
+    if authority_key is not None:
+        _validate_experimental_authority_key(authority_key)
     if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
-            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - trailer_bytes:
         raise ValueError("data_bytes is outside the supported range")
     if not isinstance(expected_snapshot_sha256, str) \
             or len(expected_snapshot_sha256) != 64 \
@@ -1338,8 +1346,8 @@ async def retrieve_experimental_pir(
             or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
         raise ValueError("exactly two PirRpcEndpoint entries are required")
     for endpoint in endpoints:
-        if endpoint.shared_key is not None and hmac.compare_digest(
-                endpoint.shared_key, authority_key):
+        if authority_key is not None and endpoint.shared_key is not None \
+                and hmac.compare_digest(endpoint.shared_key, authority_key):
             raise ValueError(
                 "authority_key must differ from endpoint transport keys: "
                 "replicas must never hold it")
@@ -1822,6 +1830,8 @@ class ExperimentalThresholdPirTransfer:
     collusion_threshold: int = 2  # set by the entry point
     privacy_threshold: int = 2  # shares that reveal nothing in the model
     authenticated_messages: int = 0
+    authority: str = "hmac-sha256 tag (client holds authority secret)"
+    suspected_faulty_server_ids: tuple[str, ...] = ()
     transport: str = ("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                       "per-replica HMAC-SHA256 PSK, fresh session + "
                       "query-digest-bound responses, nonce replay cache; "
@@ -1830,8 +1840,10 @@ class ExperimentalThresholdPirTransfer:
     is_production_secure: bool = False
 
 
-def _validate_threshold_transport(endpoints, item_count, data_bytes) -> None:
-    if item_count * (data_bytes + EXPERIMENTAL_TAG_BYTES) \
+def _validate_threshold_transport(
+        endpoints, item_count, data_bytes,
+        trailer_bytes=EXPERIMENTAL_TAG_BYTES) -> None:
+    if item_count * (data_bytes + trailer_bytes) \
             > MAX_THRESHOLD_WORK_BYTES:
         raise ValueError("database exceeds threshold-answer work cap")
     if any(e.shared_key is None or e.ssl_context is None for e in endpoints):
@@ -1857,12 +1869,16 @@ def _lagrange_at_zero(x: int, xs: tuple[int, ...]) -> int:
 async def _retrieve_threshold_core(
         endpoints, item_count, target_index, *, epoch, authority_key,
         data_bytes, expected_snapshot_sha256, queries, mode, reconstruction,
-        timeout_seconds) -> tuple[bytes, int]:
+        timeout_seconds, trailer_bytes=EXPERIMENTAL_TAG_BYTES,
+        verify_trailer=None, wait_for_all=False,
+        ) -> tuple[bytes, int, tuple[int, ...]]:
     """Collect answers as they arrive; accept the first unique record
     whose epoch+index tag verifies over a reconstruction-sized subset,
     cancelling pending replicas (quorum early-exit). Abort, no record,
     when no such subset exists or quorum becomes impossible."""
-    record_bytes = data_bytes + EXPERIMENTAL_TAG_BYTES
+    if not isinstance(wait_for_all, bool):
+        raise ValueError("wait_for_all must be a bool")
+    record_bytes = data_bytes + trailer_bytes
     session = secrets.token_bytes(NONCE_BYTES)
 
     # Incremental verification: each batch only checks subsets
@@ -1873,8 +1889,27 @@ async def _retrieve_threshold_core(
     # ints. Faulty-first arrivals no longer re-verify C(m,k)
     # subsets from scratch on every arrival.
     found: set[bytes] = set()
+    valid_members: set[int] = set()
     _lagrange_cache: dict[tuple[int, ...], tuple[int, ...]] = {}
     _scaled_cache: dict[tuple[int, int], int] = {}
+    # One stdlib HMAC pre-fed with the fixed tag prefix
+    # (domain+epoch+index+length), copied per subset: only the
+    # reconstructed data varies, so re-keying/re-hashing the prefix
+    # for every C(m,k) subset is wasted work. Same tag bytes as
+    # _experimental_tag.
+    if verify_trailer is None:
+        _tag_base = hmac.new(
+            authority_key,
+            _EXPERIMENTAL_TAG_DOMAIN + epoch.to_bytes(8, "big")
+            + target_index.to_bytes(8, "big")
+            + data_bytes.to_bytes(8, "big"),
+            hashlib.sha256)
+
+        def verify_trailer(data, trailer):
+            tagger = _tag_base.copy()
+            tagger.update(data)
+            return hmac.compare_digest(
+                trailer, tagger.digest()[:EXPERIMENTAL_TAG_BYTES])
 
     def verified_records(answered, new_count):
         if len(answered) < reconstruction or not new_count:
@@ -1902,10 +1937,10 @@ async def _retrieve_threshold_core(
                             gf256_table(lagrange)), "little")
                 combined ^= scaled
             blob = combined.to_bytes(record_bytes, "little")
-            data, tag = blob[:data_bytes], blob[data_bytes:]
-            if hmac.compare_digest(tag, _experimental_tag(
-                    authority_key, epoch, target_index, data)):
+            data, trailer = blob[:data_bytes], blob[data_bytes:]
+            if verify_trailer(data, trailer):
                 found.add(data)
+                valid_members.update(x for x, _ in subset)
         return found
 
     pending = {asyncio.ensure_future(_query_endpoint(
@@ -1931,22 +1966,32 @@ async def _retrieve_threshold_core(
                     new_count += 1
             if len(answered) >= reconstruction:
                 found = verified_records(answered, new_count)
-                if len(found) == 1:
+                if len(found) == 1 and not wait_for_all:
                     record = next(iter(found))
-                elif len(found) > 1:
+                elif len(found) > 1 and not wait_for_all:
                     break  # ambiguous tag-valid records: abort below
-            if len(answered) + len(pending) < reconstruction:
+            if len(answered) + len(pending) < reconstruction \
+                    and not wait_for_all:
                 break  # quorum now impossible: fail fast, no record
     finally:
         for task in pending:
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+    if record is None and wait_for_all and len(found) == 1:
+        record = next(iter(found))
     if record is None:
         raise ExperimentalPirAbort(
             "no unique tag-verified threshold reconstruction; retrieval "
             "aborted, no record returned")
-    return record, len(answered)
+    # Suspected faulty (wait_for_all only): answered replicas in no
+    # tag-valid subset. Sound only if >=reconstruction honest
+    # replicas answered; a cancellation forgery could mislabel, so
+    # this is suspicion for operator follow-up, not proof.
+    suspected = tuple(sorted(
+        x for x, _ in answered if x not in valid_members)) \
+        if wait_for_all else ()
+    return record, len(answered), suspected
 
 
 async def retrieve_experimental_pir_threshold_authenticated_encrypted(
@@ -1960,6 +2005,7 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
     expected_snapshot_sha256: str,
     threshold: int = 3,
     timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """k-of-N threshold retrieval over authenticated+encrypted transport.
 
@@ -1970,7 +2016,11 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
     per replica verified TLS, a distinct HMAC PSK and a distinct
     explicit server_hostname, plus replicas started with
     allow_threshold_queries=True. Collusion of >=k replicas, metadata
-    and >N-k faults are out of scope. No privacy/ZK claim."""
+    and >N-k faults are out of scope. No privacy/ZK claim.
+    wait_for_all=True instead collects every answer (constant shape,
+    no early-exit cancellation; latency = slowest replica/timeout)
+    and reports suspected_faulty_server_ids (answered replicas in
+    no tag-valid subset; suspicion, not proof)."""
     _validate_experimental_retrieval(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
@@ -1983,12 +2033,12 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
     queries = make_experimental_threshold_queries(
         item_count, target_index, server_count=len(endpoints),
         threshold=threshold)
-    record, answered = await _retrieve_threshold_core(
+    record, answered, suspected = await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
         mode="gf256-shamir-v1", reconstruction=threshold,
-        timeout_seconds=timeout_seconds)
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -1998,7 +2048,9 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
         threshold=threshold, replicas_answered=answered,
         collusion_threshold=threshold - 1,
         privacy_threshold=threshold - 1,
-        authenticated_messages=2 * answered)
+        authenticated_messages=2 * answered,
+        suspected_faulty_server_ids=tuple(
+            endpoints[x - 1].server_id for x in suspected))
 
 
 async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
@@ -2012,6 +2064,7 @@ async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
     expected_snapshot_sha256: str,
     privacy_threshold: int = 2,
     timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
 ) -> ExperimentalThresholdPirTransfer:
     """2D k-of-N threshold retrieval: O(sqrt(item_count))-byte queries.
 
@@ -2037,12 +2090,12 @@ async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
         item_count, target_index, server_count=len(endpoints),
         privacy_threshold=privacy_threshold)
     reconstruction = 2 * privacy_threshold + 1
-    record, answered = await _retrieve_threshold_core(
+    record, answered, suspected = await _retrieve_threshold_core(
         endpoints, item_count, target_index, epoch=epoch,
         authority_key=authority_key, data_bytes=data_bytes,
         expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
         mode="gf256-shamir-2d-v1", reconstruction=reconstruction,
-        timeout_seconds=timeout_seconds)
+        timeout_seconds=timeout_seconds, wait_for_all=wait_for_all)
     return ExperimentalThresholdPirTransfer(
         record=record, epoch=epoch,
         server_ids=tuple(e.server_id for e in endpoints),
@@ -2053,8 +2106,195 @@ async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
         collusion_threshold=privacy_threshold,
         privacy_threshold=privacy_threshold,
         authenticated_messages=2 * answered,
+        suspected_faulty_server_ids=tuple(
+            endpoints[x - 1].server_id for x in suspected),
         transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                    "per-replica HMAC-SHA256 PSK, fresh session + "
                    "query-digest-bound responses, nonce replay cache; "
                    "authenticated and encrypted, 2D k-of-N Shamir "
                    "GF(256), O(sqrt(n)) query"))
+
+
+async def retrieve_experimental_pir_threshold_rsa_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_public_key,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    threshold: int = 3,
+    timeout_seconds: float = 5.0,
+    wait_for_all: bool = False,
+) -> ExperimentalThresholdPirTransfer:
+    """Threshold retrieval with a publicly verifiable RSA authority.
+
+    Same transport/fault model as the HMAC-tag entry point, but the
+    record trailer is an RSA PKCS#1 v1.5/SHA-256 signature (see
+    pir_authority_rsa.augment_records_rsa_experimental) and the
+    client holds only the authority public key -- a compromised
+    client cannot forge a signature-valid record, unlike the HMAC
+    tag whose secret every client holds. Trailer is the modulus size
+    (256 bytes at RSA-2048) instead of 16. Collusion of >=k
+    replicas, metadata and >N-k faults are out of scope. No
+    privacy/ZK/proof-of-computation claim."""
+    from .pir_authority_rsa import (
+        ExperimentalRsaAuthorityPublicKey,
+        verify_experimental_record_signature)
+    if not isinstance(authority_public_key,
+                      ExperimentalRsaAuthorityPublicKey):
+        raise ValueError(
+            "authority_public_key must be an RSA authority public key")
+    trailer_bytes = authority_public_key.signature_bytes
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=None, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(4, 9),
+        trailer_bytes=trailer_bytes)
+    if not isinstance(threshold, int) or isinstance(threshold, bool) \
+            or not 3 <= threshold < len(endpoints):
+        raise ValueError("threshold must satisfy 3 <= threshold < N")
+    _validate_threshold_transport(
+        endpoints, item_count, data_bytes, trailer_bytes)
+    queries = make_experimental_threshold_queries(
+        item_count, target_index, server_count=len(endpoints),
+        threshold=threshold)
+
+    def verify_trailer(data, trailer):
+        return verify_experimental_record_signature(
+            authority_public_key, epoch=epoch, index=target_index,
+            data=data, signature=trailer)
+
+    record, answered, suspected = await _retrieve_threshold_core(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=None, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
+        mode="gf256-shamir-v1", reconstruction=threshold,
+        timeout_seconds=timeout_seconds, trailer_bytes=trailer_bytes,
+        verify_trailer=verify_trailer, wait_for_all=wait_for_all)
+    return ExperimentalThresholdPirTransfer(
+        record=record, epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),
+        snapshot_sha256=expected_snapshot_sha256,
+        query_bytes_per_server=item_count,
+        response_bytes_per_server=data_bytes + trailer_bytes,
+        threshold=threshold, replicas_answered=answered,
+        collusion_threshold=threshold - 1,
+        privacy_threshold=threshold - 1,
+        authenticated_messages=2 * answered,
+        authority="rsa-pkcs1v15-sha256 signature (public key only)",
+        suspected_faulty_server_ids=tuple(
+            endpoints[x - 1].server_id for x in suspected))
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentalThresholdBatchPirTransfer:
+    records: tuple[bytes, ...]  # real records only, caller order
+    epoch: int
+    server_ids: tuple[str, ...]
+    snapshot_sha256: str
+    query_bytes_per_server: int  # per slot; multiply by padded_batch_size
+    response_bytes_per_server: int
+    threshold: int
+    padded_batch_size: int  # slots actually sent (real + cover)
+    real_count: int  # local metadata only; never sent on the wire
+    collusion_threshold: int = 2
+    privacy_threshold: int = 2
+    authenticated_messages: int = 0
+    experimental: bool = True
+    is_production_secure: bool = False
+
+
+async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_indices: Sequence[int],
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    batch_size: int,
+    threshold: int = 3,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalThresholdBatchPirTransfer:
+    """Padded batch threshold retrieval: hide how many records are real.
+
+    Exactly ``batch_size`` slots (1..16) are always sent: the real
+    targets plus cover slots for uniform secret dummy indices, each
+    with fresh independent shares and its own session, in shuffled
+    order, in parallel. Cover records are tag-verified like real
+    ones and discarded, so a replica/observer counting requests
+    learns only ``batch_size``, not the real count (<= batch_size).
+    All-or-nothing: any slot aborting returns no records at all.
+    Cost is batch_size/real_count times the traffic. Residual:
+    response counts still vary with quorum early-exit, and timing
+    is out of scope. No privacy/ZK claim."""
+    if not isinstance(batch_size, int) or isinstance(batch_size, bool) \
+            or not 1 <= batch_size <= 16:
+        raise ValueError("batch_size must be within 1..16")
+    if not isinstance(target_indices, (tuple, list)) \
+            or not 1 <= len(target_indices) <= batch_size:
+        raise ValueError(
+            "target_indices must contain 1..batch_size indices")
+    # Full local validation for every target before any query is
+    # sent, so a misconfigured batch leaks no share to any replica.
+    for target in target_indices:
+        _validate_experimental_retrieval(
+            endpoints, item_count, target, epoch=epoch,
+            authority_key=authority_key, data_bytes=data_bytes,
+            expected_snapshot_sha256=expected_snapshot_sha256,
+            timeout_seconds=timeout_seconds, endpoint_counts=range(4, 9))
+    if not isinstance(threshold, int) or isinstance(threshold, bool) \
+            or not 3 <= threshold < len(endpoints):
+        raise ValueError("threshold must satisfy 3 <= threshold < N")
+    _validate_threshold_transport(endpoints, item_count, data_bytes)
+    slots: list[tuple[int | None, int]] = [
+        (position, target)
+        for position, target in enumerate(target_indices)]
+    slots += [(None, secrets.randbelow(item_count))
+              for _ in range(batch_size - len(target_indices))]
+    secrets.SystemRandom().shuffle(slots)
+
+    async def run_slot(target: int) -> tuple[bytes, int, tuple]:
+        queries = make_experimental_threshold_queries(
+            item_count, target, server_count=len(endpoints),
+            threshold=threshold)
+        record, answered, _suspected = await _retrieve_threshold_core(
+            endpoints, item_count, target, epoch=epoch,
+            authority_key=authority_key, data_bytes=data_bytes,
+            expected_snapshot_sha256=expected_snapshot_sha256,
+            queries=queries, mode="gf256-shamir-v1",
+            reconstruction=threshold,
+            timeout_seconds=timeout_seconds)
+        return record, answered, _suspected
+
+    tasks = [asyncio.ensure_future(run_slot(target))
+             for _, target in slots]
+    try:
+        results = await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    records: list[bytes] = [b""] * len(target_indices)
+    answered = 0
+    for (position, _), (record, slot_answered, _suspected) in zip(
+            slots, results, strict=True):
+        answered += slot_answered
+        if position is not None:
+            records[position] = record
+    return ExperimentalThresholdBatchPirTransfer(
+        records=tuple(records), epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),
+        snapshot_sha256=expected_snapshot_sha256,
+        query_bytes_per_server=item_count,
+        response_bytes_per_server=data_bytes + EXPERIMENTAL_TAG_BYTES,
+        threshold=threshold, padded_batch_size=batch_size,
+        real_count=len(target_indices),
+        collusion_threshold=threshold - 1,
+        privacy_threshold=threshold - 1,
+        authenticated_messages=2 * answered)
