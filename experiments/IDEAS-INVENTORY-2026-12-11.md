@@ -6212,3 +6212,147 @@ Testes: 548-567 20/20; test_simulator 473/474, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 568-587: limiares pre-fixados (2026-12-14, antes de implementar)
+568 superficie: revogar grant antigo substituido nao
+revoga o novo; revogar o novo encerra o acesso.
+569 offline: busca multi-token AND como stub (509);
+token ausente zera, ambos presentes casa.
+570 namespace: curto + hemisferio/hemisphere
+(metahemisferio, hemispheremeta) recusado; lojahemisferio ok.
+571 overlay: enjoo/nausea rotulado recusado
+paste+confirmacao; texto legitimo passa.
+572 PQ (sem claim PQ): coeficientes t multiplos de 79
+recusados puro/hibrido; legitimo valida.
+573 superficie: execute now acima do teto nao consome
+confirmacao; retry valido executa 1x.
+574 offline: put sobrescrevendo no cap nao despeja
+outros itens; busca reflete so o conteudo novo.
+575 namespace: curto + planeta/planet (metaplaneta,
+planetmeta) recusado; lojaplaneta ok.
+576 overlay: vomito/vomiting rotulado recusado
+paste+confirmacao; texto legitimo passa.
+577 PQ (sem claim PQ): rho periodo 26 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+578 superficie: issue com texto vazio/nao-str nao emite
+nem consome cap; issue valido depois executa 1x.
+579 offline: sync items gerador aplica 0, pending_sync
+True, cache intacto; sync legitimo depois aplica.
+580 namespace: curto + galaxia/galaxy (metagalaxia,
+galaxymeta) recusado; lojagalaxia ok.
+581 overlay: diarreia/diarrhea rotulado recusado
+paste+confirmacao; texto legitimo passa.
+582 PQ (sem claim PQ): coeficientes t periodo 19 exato
+recusados puro/hibrido; legitimo valida.
+583 superficie: grant scope bytes/maiuscula recusado
+sem criar grant; retry valido concede.
+584 offline: prefetch ref invalida nao chama fetch da
+fonte; prefetch legitimo busca link nao cacheado.
+585 namespace: curto + universo/universe
+(metauniverso, universemeta) recusado; lojauniverso ok.
+586 overlay: constipacao/constipation rotulado recusado
+paste+confirmacao; texto legitimo passa.
+587 PQ (sem claim PQ): rho periodo 27 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 568-587 (2026-12-14): 19/20 aprovados nos
+limiares pre-registrados; 569 reprovado e revertido.
+568 revogar grant substituido nao revoga o novo.
+569 REPROVADO: busca offline AND quebrava contratos
+189/239 (token de enchimento); OR mantido, stub AND.
+570 metahemisferio/hemispheremeta recusados;
+lojahemisferio ok. 571 enjoo/nausea recusados
+paste+confirmacao. 572 t multiplo de 79 recusado
+puro/hibrido. 573 now acima do teto nao consome
+confirmacao, retry executa 1x. 574 put no cap nao
+despeja, busca so conteudo novo. 575 metaplaneta/
+planetmeta recusados; lojaplaneta ok. 576 vomito/
+vomiting recusados. 577 rho periodo 26 recusado
+puro/hibrido. 578 issue texto vazio/nao-str nao emite,
+valido depois executa. 579 sync gerador aplica 0
+pending, legitimo aplica. 580 metagalaxia/galaxymeta
+recusados; lojagalaxia ok. 581 diarreia/diarrhea
+recusados. 582 t periodo 19 recusado puro/hibrido.
+583 scope bytes/maiuscula recusado sem criar, retry
+concede. 584 prefetch ref invalida sem fetch, legitimo
+busca. 585 metauniverso/universemeta recusados;
+lojauniverso ok. 586 constipacao/constipation
+recusados. 587 rho periodo 27 recusado puro/hibrido.
+Testes: 568-587 19/20 (+1 reprovado registrado);
+test_simulator 493/494, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ.
+
+## Ciclos 588-607: limiares pre-fixados (2026-12-14, antes de implementar)
+588 superficie: grant expires_at nao-int (float/str/bool)
+recusado sem criar grant; retry valido concede.
+589 offline: fetch ref invalida (bytes/None/url) ValueError
+sem remover cache; fetch valido depois.
+590 namespace: curto + constelacao/constellation
+(metaconstelacao, constellationmeta) recusado;
+lojaconstelacao ok.
+591 overlay: azia/heartburn rotulado recusado
+paste+confirmacao; texto legitimo passa.
+592 PQ (sem claim PQ): coeficientes t multiplos de 83
+recusados puro/hibrido; legitimo valida.
+593 superficie: open_space origem bytes/None nao cria
+space; abertura valida depois funciona.
+594 offline: search query nao-str (bytes/None/int)
+ValueError; busca valida depois casa.
+595 namespace: curto + orbita/orbit (metaorbita,
+orbitmeta) recusado; lojaorbita ok.
+596 overlay: caibra/cramp rotulado recusado
+paste+confirmacao; texto legitimo passa.
+597 PQ (sem claim PQ): rho periodo 28 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+598 superficie: pin_tab id invalido (bool/float/str) nao
+cria pin; pin valido idempotente, mesmo id.
+599 offline: save_draft texto vazio/nao-str nao cria nem
+sobrescreve draft; save valido depois grava.
+600 namespace: curto + eclipse (metaeclipse,
+eclipsemeta) recusado; lojaeclipse ok.
+601 overlay: soluco/hiccup rotulado recusado
+paste+confirmacao; texto legitimo passa.
+602 PQ (sem claim PQ): coeficientes t periodo 20 exato
+recusados puro/hibrido; legitimo valida.
+603 superficie: close_space desconhecido nao fecha ativo
+nem revoga grant; fechar valido revoga.
+604 offline: queue_action texto vazio/nao-str nao
+enfileira; valido depois pending=1.
+605 namespace: curto + meteoro/meteor (metameteoro,
+meteormeta) recusado; lojameteoro ok.
+606 overlay: espirro/sneeze rotulado recusado
+paste+confirmacao; texto legitimo passa.
+607 PQ (sem claim PQ): rho periodo 29 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 588-607 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 588 expires_at nao-int
+recusado sem criar, retry concede. 589 fetch ref
+invalida mantem cache. 590 metaconstelacao/
+constellationmeta recusados; lojaconstelacao ok.
+591 azia/heartburn recusados paste+confirmacao.
+592 t multiplo de 83 recusado puro/hibrido.
+593 open_space origem nao-str nao cria, valido abre.
+594 search query nao-str recusada, valida casa.
+595 metaorbita/orbitmeta recusados; lojaorbita ok.
+596 caibra/cramp recusados. 597 rho periodo 28
+recusado puro/hibrido. 598 pin_tab id invalido sem
+pin, valido idempotente. 599 save_draft texto ruim
+nao cria/sobrescreve. 600 metaeclipse/eclipsemeta
+recusados; lojaeclipse ok. 601 soluco/hiccup
+recusados. 602 t periodo 20 exato (divisores
+excluidos) recusado puro/hibrido. 603 close_space
+desconhecido mantem ativo/grant, valido revoga.
+604 queue texto ruim nao enfileira, valido pending=1.
+605 metameteoro/meteormeta recusados; lojameteoro ok.
+606 espirro/sneeze recusados. 607 rho periodo 29
+recusado puro/hibrido.
+Testes: 588-607 20/20; test_simulator 513/514, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
