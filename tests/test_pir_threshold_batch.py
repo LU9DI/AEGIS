@@ -237,19 +237,157 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.suspected_faulty_server_ids, ())
         result = await self._batch([9], wait_for_all=True)
         self.assertEqual(result.unanswered_server_ids, ())
-        # Control: early-exit leaves it empty (cancelled != down).
+        # Control: early-exit with only cancelled slow replicas
+        # leaves it empty (cancelled != down).
         result = await self._batch(
             [9], delays=[0, 0, 0, 0.3, 0.3])
         self.assertEqual(result.unanswered_server_ids, ())
+        # Early-exit: settled failure named via slot union,
+        # cancelled slow replica not listed.
+        result = await self._batch(
+            [9], down=(2,), delays=[0.05, 0.05, 0, 0.05, 0.3])
+        self.assertEqual(result.records, (DATA[9],))
+        self.assertEqual(result.unanswered_server_ids, ("bat-2",))
 
-    async def test_wait_all_batch_abort_slot_diagnostics(self):
+    async def test_wait_all_batch_abort_aggregate_diagnostics(self):
+        # All 4 slots abort: diagnostics aggregate over settled
+        # slots, not just the first abort (5/10 per slot).
         with self.assertRaises(ExperimentalPirAbort) as caught:
             await self._batch([9], wait_for_all=True,
                               liars=(0, 1, 2))
         abort = caught.exception
-        self.assertEqual(abort.replicas_answered, 5)
+        self.assertEqual(abort.replicas_answered, 20)
         self.assertEqual(abort.unanswered_server_ids, ())
-        self.assertEqual(abort.trailer_verifications, 10)  # C(5,3)
+        self.assertEqual(abort.trailer_verifications, 40)
+        self.assertEqual(abort.aborted_slots, 4)
+        self.assertEqual(abort.slots_settled, 4)
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._batch([9], wait_for_all=True,
+                              down=(0, 1, 2))
+        abort = caught.exception
+        self.assertEqual(abort.replicas_answered, 8)
+        self.assertEqual(abort.unanswered_server_ids,
+                         ("bat-0", "bat-1", "bat-2"))
+        self.assertEqual(abort.trailer_verifications, 40)
+        self.assertEqual(abort.aborted_slots, 4)
+        self.assertEqual(abort.slots_settled, 4)
+        # Early-exit: aggregates whichever slots settled before
+        # cancellation (count is timing-dependent here; exact
+        # settled counts are pinned by the per-session fake in
+        # test_early_exit_batch_aggregates_settled_slots).
+        with self.assertRaises(ExperimentalPirAbort) as caught:
+            await self._batch([9], liars=(0, 1, 2))
+        abort = caught.exception
+        self.assertGreaterEqual(abort.slots_settled, 1)
+        self.assertEqual(abort.aborted_slots, abort.slots_settled)
+        self.assertEqual(abort.replicas_answered,
+                         5 * abort.slots_settled)
+        self.assertEqual(abort.trailer_verifications,
+                         10 * abort.slots_settled)
+
+    async def test_wait_all_batch_one_abort_aggregates_successes(self):
+        # First session: 3 liars -> aborts. Other sessions honest
+        # slow -> succeed. Aggregate must count success slots too.
+        sessions = []
+
+        async def fake_query(endpoint, query, item_count,
+                             record_bytes, timeout_seconds,
+                             session=None, threshold_share_x=None,
+                             threshold_mode=None):
+            if session not in sessions:
+                sessions.append(session)
+            pos = int(endpoint.server_id.split("-")[1])
+            first = session == sessions[0]
+            if not first:
+                await asyncio.sleep(0.2)
+            answer = self.reference.answer_gf256(query)
+            if first and pos in (0, 1, 2):
+                digest = hashlib.sha256(
+                    f"liar-{pos}".encode()).digest()
+                mask = digest * (len(answer) // len(digest) + 1)
+                answer = bytes(a ^ b for a, b in zip(answer, mask))
+            return answer, SNAPSHOT
+
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               fake_query):
+            with self.assertRaises(ExperimentalPirAbort) as caught:
+                await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                    self._endpoints(), N, [9], epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT,
+                    batch_size=4, threshold=3, wait_for_all=True)
+        abort = caught.exception
+        self.assertEqual(abort.replicas_answered, 20)
+        self.assertEqual(abort.trailer_verifications, 40)
+        self.assertEqual(abort.aborted_slots, 1)
+        self.assertEqual(abort.slots_settled, 4)
+        self.assertEqual(abort.unanswered_server_ids, ())
+
+    async def test_early_exit_batch_aggregates_settled_slots(self):
+        # Session 0: honest fast (succeeds). Session 1: 3 liars
+        # after 0.1s (aborts). Sessions 2-3: honest slow 0.4s.
+        async def run(wait_for_all):
+            sessions = []
+
+            async def fake_query(endpoint, query, item_count,
+                                 record_bytes, timeout_seconds,
+                                 session=None,
+                                 threshold_share_x=None,
+                                 threshold_mode=None):
+                if session not in sessions:
+                    sessions.append(session)
+                slot = sessions.index(session)
+                pos = int(endpoint.server_id.split("-")[1])
+                if slot == 1:
+                    await asyncio.sleep(0.1)
+                elif slot > 1:
+                    await asyncio.sleep(0.4)
+                answer = self.reference.answer_gf256(query)
+                if slot == 1 and pos in (0, 1, 2):
+                    digest = hashlib.sha256(
+                        f"liar-{pos}".encode()).digest()
+                    mask = digest * (len(answer) // len(digest) + 1)
+                    answer = bytes(a ^ b for a, b in
+                                   zip(answer, mask))
+                return answer, SNAPSHOT
+
+            start = time.monotonic()
+            with mock.patch.object(pir_rpc, "_query_endpoint",
+                                   fake_query):
+                with self.assertRaises(
+                        ExperimentalPirAbort) as caught:
+                    await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                        self._endpoints(), N, [9], epoch=EPOCH,
+                        authority_key=self.authority_key,
+                        data_bytes=DATA_BYTES,
+                        expected_snapshot_sha256=SNAPSHOT,
+                        batch_size=4, threshold=3,
+                        wait_for_all=wait_for_all)
+            return time.monotonic() - start, caught.exception
+
+        elapsed, abort = await run(False)
+        self.assertLess(elapsed, 0.4)
+        self.assertEqual(abort.aborted_slots, 1)
+        self.assertEqual(abort.slots_settled, 2)
+        self.assertGreaterEqual(abort.replicas_answered, 8)
+        self.assertGreaterEqual(abort.trailer_verifications, 11)
+        # Wait-all settles all 4 (unchanged from cycle 42).
+        elapsed, abort = await run(True)
+        self.assertGreaterEqual(elapsed, 0.4)
+        self.assertEqual(abort.aborted_slots, 1)
+        self.assertEqual(abort.slots_settled, 4)
+        self.assertEqual(abort.replicas_answered, 20)
+        self.assertEqual(abort.trailer_verifications, 40)
+        # Caller cancellation early-exit: immediate, not an abort.
+        task = asyncio.ensure_future(self._batch(
+            [9], delays=[0, 0, 0, 2.0, 2.0]))
+        await asyncio.sleep(0.05)
+        start = time.monotonic()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertLess(time.monotonic() - start, 1.0)
 
     async def test_batch_release_bucket_invalid_and_timing(self):
         for bad in (-1, float("nan"), float("inf"), "1", True, 61):
@@ -302,7 +440,8 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             start = time.monotonic()
             with mock.patch.object(pir_rpc, "_query_endpoint",
                                    fake_query):
-                with self.assertRaises(ExperimentalPirAbort):
+                with self.assertRaises(
+                        ExperimentalPirAbort) as caught:
                     await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
                         endpoints, N, [9], epoch=EPOCH,
                         authority_key=self.authority_key,
@@ -310,15 +449,23 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                         expected_snapshot_sha256=SNAPSHOT,
                         batch_size=4, threshold=3,
                         wait_for_all=wait_for_all)
-            return time.monotonic() - start, cancelled, calls
+            return (time.monotonic() - start, cancelled, calls,
+                    caught.exception)
 
-        elapsed, cancelled, calls = await run(True)
+        elapsed, cancelled, calls, abort = await run(True)
         self.assertGreaterEqual(elapsed, 0.4)
         self.assertEqual(cancelled, [])
         self.assertEqual(len(calls), 20)
-        # Control: early-exit abort cancels/distinguishes.
-        elapsed, cancelled, calls = await run(False)
+        self.assertEqual(abort.slots_settled, 4)
+        self.assertEqual(abort.aborted_slots, 1)
+        # Control: early-exit abort cancels/distinguishes, and
+        # only the settled abort slot is aggregated.
+        elapsed, cancelled, calls, abort = await run(False)
         self.assertTrue(cancelled or elapsed < 0.4)
+        self.assertEqual(abort.slots_settled, 1)
+        self.assertEqual(abort.aborted_slots, 1)
+        self.assertEqual(abort.replicas_answered, 5)
+        self.assertEqual(abort.trailer_verifications, 10)
         # Caller cancellation still immediate under wait-all.
         task = asyncio.ensure_future(self._batch(
             [9], wait_for_all=True, delays=[0, 0, 0, 2.0, 2.0]))

@@ -259,7 +259,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             False, delays=[0, 0, 0, 0.3, 0.3])
         self.assertLess(result.trailer_verifications, 10)
 
-    async def test_unanswered_named_wait_all_only(self):
+    async def test_unanswered_named_known_failed(self):
         result = await self._retrieve(True)
         self.assertEqual(result.unanswered_server_ids, ())
         result = await self._retrieve(True, down=(2,))
@@ -280,6 +280,15 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             False, delays=[0, 0, 0, 0.3, 0.3])
         self.assertEqual(sorted(self.cancelled), [3, 4])
         self.assertEqual(result.unanswered_server_ids, ())
+        # Early-exit: a replica that already failed before
+        # release is known-unanswered; the cancelled slow one
+        # is not listed.
+        result = await self._retrieve(
+            False, down=(0,),
+            delays=[0, 0.05, 0.05, 0.05, 0.3])
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.unanswered_server_ids, ("wait-0",))
+        self.assertEqual(self.cancelled, [4])
 
     async def test_abort_carries_local_diagnostics(self):
         with self.assertRaises(ExperimentalPirAbort) as caught:
@@ -288,6 +297,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(abort.replicas_answered, 5)
         self.assertEqual(abort.unanswered_server_ids, ())
         self.assertEqual(abort.trailer_verifications, 10)  # C(5,3)
+        self.assertEqual(abort.aborted_slots, 1)
+        self.assertEqual(abort.slots_settled, 1)
         self.assertGreaterEqual(abort.unique_trailer_verifications, 1)
         with self.assertRaises(ExperimentalPirAbort) as caught:
             await self._retrieve(True, down=(0, 1, 2))
@@ -297,14 +308,16 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                          ("wait-0", "wait-1", "wait-2"))
         self.assertEqual(abort.trailer_verifications, 10)  # padded
         # Control: early-exit fail-fast abort (quorum impossible)
-        # is unpadded and unanswered stays unknown.
+        # is unpadded; the 3 settled failures are named, the
+        # cancelled slow replicas are not.
         with self.assertRaises(ExperimentalPirAbort) as caught:
             await self._retrieve(False, down=(0, 1, 2),
                                  delays=[0, 0, 0, 0.3, 0.3])
         abort = caught.exception
         self.assertLess(abort.trailer_verifications, 10)
         self.assertLess(abort.replicas_answered, 5)
-        self.assertEqual(abort.unanswered_server_ids, ())
+        self.assertEqual(abort.unanswered_server_ids,
+                         ("wait-0", "wait-1", "wait-2"))
 
     async def test_quantized_release_bucket_vs_control(self):
         async def timed(**kwargs):

@@ -1368,3 +1368,86 @@ early-exit fail-fast verificações<10 unanswered vazio; batch
 wait_all diagnósticos do slot answered=5 verificações=10.
 Regressão completa wait-all+batch 24/24. Sem claim priv/ZK.
 Só local.
+
+## PIR limiar: abort batch wait-all agrega diagnósticos de todos slots — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap ciclo 41: batch wait_all assenta todos slots mas levanta só o
+1º abort — diagnósticos dos demais slots (sucesso/abort) somem,
+operador não distingue 1 de B slots abortados nem trabalho total.
+Hipótese: abort ganha aborted_slots/slots_settled; core single
+1/1; batch wait_all agrega answered/verificações/únicas (soma,
+como sucesso batch), unanswered união ordenada por endpoint,
+aborted_slots=#aborts, slots_settled=B. Early-exit batch mantém
+diagnósticos do slot (1/1, irmãos cancelados desconhecidos).
+Sem claim privacidade/ZK; suspected segue omitido no abort.
+Limiar, aprovação exige TODOS: batch wait_all B=4 liars 3:
+answered=20 verificações=40 aborted=4 settled=4 unanswered
+vazio; down 3: answered=8 verificações=40 unanswered ids exatos
+aborted=4 settled=4; fake por sessão 1 slot aborta+3 sucesso
+lentos: answered=20 verificações=40 aborted=1 settled=4;
+controle early-exit liars 3: settled=1 answered=5
+verificações=10; single wait_all abort settled=1 aborted=1;
+regressão batch/wait-all direcionada verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 42 (2026-12-14, local): APROVADO — batch wait_all
+agrega diagnósticos de todos slots assentados (soma
+answered/verificações/únicas, unanswered união, aborted_slots/
+slots_settled; single 1/1, early-exit batch 1/1). B=4 liars 3:
+answered=20 verificações=40 aborted=4 settled=4; down 3:
+answered=8 unanswered exatos; 1 abort+3 sucessos lentos:
+answered=20 verificações=40 aborted=1 settled=4; controle
+early-exit settled=1 answered=5 verificações=10. Direcionados
+3/3; regressão wait-all+batch 25/25 na rerun (1 falha de timing
+não capturada na 1ª execução sob carga). Sem claim priv/ZK.
+Só local.
+
+## PIR limiar: unanswered inclui falhas conhecidas no early-exit — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: unanswered só wait_all; no early-exit, réplica que já falhou
+(down/snapshot errado/resposta curta) antes da liberação some do
+diagnóstico, embora seja fato conhecido — só cancelada/pendente é
+desconhecida. Hipótese: core rastreia falhas assentadas e
+unanswered = falhas conhecidas em ambos modos (wait_all inalterado:
+tudo assenta); sucesso, abort single e união batch herdam.
+Ausência segue não-prova de falha. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: single early-exit down rápido (0,)
++ honestos 0,05s + lenta cancelada: registro correto,
+unanswered=(wait-0,) exato, cancelada fora; controle sem down
+lentas canceladas: unanswered vazio; abort early-exit down 3
+rápidos: unanswered ids exatos, verificações<10; batch early-exit
+down (2,) atrasos [0,05,0,05,0,0,05,0,3]: registros corretos,
+unanswered=(bat-2,); wait_all down inalterado; regressão
+wait-all/batch direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 43 (2026-12-14, local): APROVADO — unanswered =
+falhas assentadas conhecidas em ambos modos; cancelada/pendente
+nunca listada, wait_all inalterado. Early-exit down rápido:
+registro correto unanswered=(wait-0,) cancelada fora; controle
+só canceladas vazio; abort fail-fast down 3 ids exatos
+verificações<10; batch early-exit down (2,) unanswered=(bat-2,).
+Direcionados 4/4, regressão PaddedBatch+wait-all parcial 15/15.
+Ausência não é prova de falha. Sem claim priv/ZK. Só local.
+
+## PIR limiar: abort batch early-exit agrega slots já assentados — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap ciclo 42: batch early-exit levanta o 1º abort e cancela
+irmãos, descartando slots que já assentaram (sucesso/abort) antes
+do cancelamento — settled=1 mesmo com trabalho conhecido maior.
+Hipótese: após cancelar pendentes, agrega só slots assentados
+(mesma soma/união do wait_all), slots_settled=#assentados,
+aborted_slots=#aborts assentados; cancelados excluídos
+(desconhecidos). Cancelamento do chamador e exceções não-abort
+inalterados. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: fake por sessão (slot0 sucesso
+rápido, slot1 aborta 0,1s c/ 3 mentirosos, slots2-3 honestos
+0,4s) early-exit B=4: abort aborted=1 settled=2 answered>=8
+verificações>=11 elapsed<0,4; controle 1 abort rápido+irmãos
+lentos: settled=1 answered=5 verificações=10; wait_all mesmo
+fake misto: settled=4 aborted=1 (inalterado); cancelamento
+chamador early-exit <1s CancelledError; regressão batch
+direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 44 (2026-12-14, local): APROVADO — batch
+early-exit agrega slots já assentados antes do cancelamento
+(helper _aggregate_slot_abort compartilhado c/ wait_all),
+cancelados excluídos. Fake misto early-exit: aborted=1
+settled=2 answered>=8 verificações>=11 elapsed<0,4; controle
+1 abort+irmãos lentos settled=1 answered=5 verificações=10;
+wait_all settled=4 answered=20 verificações=40; cancelamento
+chamador <1s. PaddedBatch 13/13; regressão final
+wait-all+batch 26/26. Sem claim priv/ZK. Só local.

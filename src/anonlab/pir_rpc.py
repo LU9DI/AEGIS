@@ -1186,21 +1186,26 @@ class ExperimentalPirAbort(PirRpcError):
     """Integrity check failed; the retrieval aborted with no record returned.
 
     Threshold retrievals attach local operator diagnostics
-    (answered count, wait-all unanswered ids, verification
-    counts); other abort paths leave the defaults. Suspected
-    faulty ids are not attached: without a unique tag-valid
-    record the suspicion set is undefined."""
+    (answered count, known-failed unanswered ids, verification
+    counts); other abort paths leave the defaults. Batch
+    wait-all aggregates these over every settled slot and sets
+    aborted_slots/slots_settled; a single threshold retrieval
+    is 1/1. Suspected faulty ids are not attached: without a
+    unique tag-valid record the suspicion set is undefined."""
 
     def __init__(self, *args, replicas_answered: int = 0,
                  unanswered_server_ids: tuple[str, ...] = (),
                  trailer_verifications: int = 0,
-                 unique_trailer_verifications: int = 0):
+                 unique_trailer_verifications: int = 0,
+                 aborted_slots: int = 0, slots_settled: int = 0):
         super().__init__(*args)
         self.replicas_answered = replicas_answered
         self.unanswered_server_ids = unanswered_server_ids
         self.trailer_verifications = trailer_verifications
         self.unique_trailer_verifications = \
             unique_trailer_verifications
+        self.aborted_slots = aborted_slots
+        self.slots_settled = slots_settled
 
 
 def _validate_experimental_authority_key(key: bytes) -> None:
@@ -1851,7 +1856,7 @@ class ExperimentalThresholdPirTransfer:
     unique_trailer_verifications: int = 0  # distinct (data,trailer)
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     suspected_faulty_server_ids: tuple[str, ...] = ()
-    unanswered_server_ids: tuple[str, ...] = ()  # wait-all only
+    unanswered_server_ids: tuple[str, ...] = ()  # known-failed only
     transport: str = ("loopback TLS (verified CA+hostname, TLS 1.2+) + "
                       "per-replica HMAC-SHA256 PSK, fresh session + "
                       "query-digest-bound responses, nonce replay cache; "
@@ -2020,6 +2025,7 @@ async def _retrieve_threshold_core(
         threshold_share_x=x, threshold_mode=mode)): x
         for endpoint, (x, share) in zip(endpoints, queries, strict=True)}
     answered: list[tuple[int, bytes]] = []
+    failed: set[int] = set()  # settled without a usable answer
     record = None
     try:
         while pending and record is None:
@@ -2028,13 +2034,18 @@ async def _retrieve_threshold_core(
             new_count = 0
             for task in done:
                 x = pending.pop(task)
-                if task.cancelled() or task.exception() is not None:
+                if task.cancelled():
+                    continue  # cancelled != known unanswered
+                if task.exception() is not None:
+                    failed.add(x)
                     continue
                 answer, snapshot = task.result()
                 if hmac.compare_digest(snapshot, expected_snapshot_sha256) \
                         and len(answer) == record_bytes:
                     answered.append((x, answer))
                     new_count += 1
+                else:
+                    failed.add(x)  # wrong snapshot / short answer
             if len(answered) >= reconstruction:
                 found = verified_records(answered, new_count)
                 if len(found) == 1 and not wait_for_all:
@@ -2092,15 +2103,14 @@ async def _retrieve_threshold_core(
     suspected = tuple(sorted(
         x for x, _ in answered if x not in valid_members)) \
         if wait_for_all else ()
-    # Unanswered (wait-all only): replicas that produced no
-    # usable answer (down/wrong snapshot/short/timeout). Local
-    # operator metadata, never sent on the wire; absence is not
-    # proof of fault. Early-exit leaves it empty: cancelled
-    # replicas are not known to be unanswered.
-    answered_xs = {x for x, _ in answered}
-    unanswered = tuple(
-        x for x, _ in queries if x not in answered_xs) \
-        if wait_for_all else ()
+    # Unanswered: replicas known to have produced no usable
+    # answer before release (down/wrong snapshot/short/timeout).
+    # Wait-all settles every replica, so this is the full
+    # complement there; early-exit reports only failures that
+    # settled before release -- cancelled/pending replicas are
+    # unknown, never listed. Local operator metadata, never
+    # sent on the wire; absence is not proof of fault.
+    unanswered = tuple(x for x, _ in queries if x in failed)
     if record is None:
         raise ExperimentalPirAbort(
             "no unique tag-verified threshold reconstruction; retrieval "
@@ -2109,7 +2119,8 @@ async def _retrieve_threshold_core(
             unanswered_server_ids=tuple(
                 endpoints[x - 1].server_id for x in unanswered),
             trailer_verifications=verifications,
-            unique_trailer_verifications=len(unique_blobs))
+            unique_trailer_verifications=len(unique_blobs),
+            aborted_slots=1, slots_settled=1)
     return (record, len(answered), suspected, verifications,
             len(unique_blobs), unanswered)
 
@@ -2480,11 +2491,45 @@ class ExperimentalThresholdBatchPirTransfer:
     trailer_verifications: int = 0  # summed over slots
     unique_trailer_verifications: int = 0  # summed over slots
     suspected_faulty_server_ids: tuple[str, ...] = ()
-    unanswered_server_ids: tuple[str, ...] = ()  # wait-all only
+    unanswered_server_ids: tuple[str, ...] = ()  # known-failed only
     authority: str = "hmac-sha256 tag (client holds authority secret)"
     experimental: bool = True
     is_production_secure: bool = False
 
+
+
+def _aggregate_slot_abort(settled, endpoints):
+    """Aggregate abort diagnostics over settled batch slots.
+
+    ``settled`` mixes success tuples and ExperimentalPirAbort
+    instances (at least one abort). Sums match the batch success
+    accounting; unanswered is the union in endpoint order.
+    Cancelled slots are excluded by the caller: their outcome
+    is unknown, not zero."""
+    aborts = [r for r in settled
+              if isinstance(r, ExperimentalPirAbort)]
+    unanswered_ids = set()
+    for r in settled:
+        if isinstance(r, ExperimentalPirAbort):
+            unanswered_ids.update(r.unanswered_server_ids)
+        else:
+            unanswered_ids.update(
+                endpoints[x - 1].server_id for x in r[5])
+    return ExperimentalPirAbort(
+        str(aborts[0]),
+        replicas_answered=sum(
+            r.replicas_answered if isinstance(
+                r, ExperimentalPirAbort) else r[1] for r in settled),
+        unanswered_server_ids=tuple(
+            e.server_id for e in endpoints
+            if e.server_id in unanswered_ids),
+        trailer_verifications=sum(
+            r.trailer_verifications if isinstance(
+                r, ExperimentalPirAbort) else r[3] for r in settled),
+        unique_trailer_verifications=sum(
+            r.unique_trailer_verifications if isinstance(
+                r, ExperimentalPirAbort) else r[4] for r in settled),
+        aborted_slots=len(aborts), slots_settled=len(settled))
 
 async def _retrieve_threshold_batch_core(
     *args, min_duration_seconds=0.0, release_bucket_seconds=0.0,
@@ -2605,12 +2650,41 @@ async def _retrieve_threshold_batch_core_inner(
         # the slots.
         results = await asyncio.gather(*tasks,
                                        return_exceptions=True)
+        aborts = [r for r in results
+                  if isinstance(r, ExperimentalPirAbort)]
+        if aborts and len(aborts) == sum(
+                isinstance(r, BaseException) for r in results):
+            # Aggregate over every settled slot (success slots
+            # included): raising only the first abort would hide
+            # how many slots aborted and the total work.
+            raise _aggregate_slot_abort(
+                results, endpoints) from aborts[0]
         for result in results:
             if isinstance(result, BaseException):
                 raise result
     else:
         try:
             results = await asyncio.gather(*tasks)
+        except ExperimentalPirAbort as abort:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            # Aggregate only slots that had already settled
+            # before cancellation; cancelled siblings are
+            # unknown and excluded from slots_settled.
+            settled = []
+            for task in tasks:
+                if task.cancelled():
+                    continue
+                exc = task.exception()
+                if exc is None:
+                    settled.append(task.result())
+                elif isinstance(exc, ExperimentalPirAbort):
+                    settled.append(exc)
+            if settled:
+                raise _aggregate_slot_abort(
+                    settled, endpoints) from abort
+            raise
         except BaseException:
             for task in tasks:
                 task.cancel()
