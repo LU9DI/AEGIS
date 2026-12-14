@@ -6668,3 +6668,162 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([23 * ((7 * i) % 11 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_708_surface_read_scope_no_paste(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "read-selection", 9_999)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "texto", now=1_000)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(s.overlay_paste(a, "texto", now=1_000), "texto")
+
+    def test_709_offline_put_overwrite_keeps_ref_order(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:um", "Um", "primeiro", ()),
+            ContentItem("aurix:dois", "Dois", "segundo", ())))
+        e.put(ContentItem("aurix:um", "Um", "renovado", ()))
+        self.assertEqual(e.refs(), ("aurix:um", "aurix:dois"))
+        self.assertEqual(e.fetch("aurix:um").body, "renovado")
+
+    def test_710_namespace_short_buraconegro_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaburaconegro", "blackholemeta"))
+        self.assertEqual(normalize_alias("lojablackhole"),
+                         "lojablackhole")
+
+    def test_711_overlay_fracture_labelled(self):
+        self._overlay_bad(
+            ("fratura: exemplo", "fracture: exemplo"),
+            "a fratura do personagem esta no livro")
+
+    def test_712_pq_ml_kem_coeffs_multiple109(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [109 * ((37 * i) % 30 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_713_surface_pin_order_repin_to_end(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        pin_b = s.pin_tab(b); pin_a = s.pin_tab(a)
+        self.assertEqual(s.tabs(), (pin_b, pin_a))
+        s.unpin_tab(b); pin_b2 = s.pin_tab(b)
+        self.assertNotEqual(pin_b2, pin_b)
+        self.assertEqual(s.tabs(), (pin_a, pin_b2))
+
+    def test_714_offline_export_import_roundtrip(self):
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine(
+            (ContentItem("aurix:guia", "Guia", "conteudo guia", ()),))
+        e.sync(LocalSyncStub(
+            (ContentItem("aurix:sobre", "Sobre", "extra", ()),),
+            version=3))
+        restored = OfflineFirstEngine.import_cache(e.export_cache())
+        self.assertEqual(restored.refs(), e.refs())
+        self.assertEqual(restored.version, 3)
+        self.assertEqual(
+            [i.ref for i in restored.search("guia")], ["aurix:guia"])
+        self.assertEqual(restored.fetch("aurix:sobre").body, "extra")
+
+    def test_715_namespace_short_materiaescura_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metamateriaescura", "darkmattermeta"))
+        self.assertEqual(normalize_alias("lojadarkmatter"),
+                         "lojadarkmatter")
+
+    def test_716_overlay_dislocation_labelled(self):
+        self._overlay_bad(
+            ("luxacao: exemplo", "dislocation: exemplo"),
+            "a luxacao do personagem esta no livro")
+
+    def test_717_pq_ml_kem_rho_multiple29(self):
+        rho = bytes([29 * ((7 * i) % 8 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_718_surface_focus_active_idempotent(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        pin = s.pin_tab(a)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        s.focus(a); s.focus(a)
+        self.assertEqual(s.active_space, a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (pin,))
+        self.assertEqual(s.overlay_paste(a, "texto", now=1_000), "texto")
+
+    def test_719_offline_flush_empty_then_delivers(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine(); sent = []
+        self.assertEqual(
+            e.flush_actions(lambda a: sent.append(a) or True), 0)
+        self.assertEqual(sent, [])
+        e.queue_action("enviar", "um")
+        self.assertEqual(
+            e.flush_actions(lambda a: sent.append(a) or True), 1)
+        self.assertEqual(sent, [("enviar", "um")])
+        self.assertEqual(e.pending_actions, ())
+
+    def test_720_namespace_short_energiaescura_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaenergiaescura", "darkenergymeta"))
+        self.assertEqual(normalize_alias("lojadarkenergy"),
+                         "lojadarkenergy")
+
+    def test_721_overlay_sprain_labelled(self):
+        self._overlay_bad(
+            ("torcao: exemplo", "sprain: exemplo"),
+            "a torcao do personagem esta no livro")
+
+    def test_722_pq_ml_kem_coeffs_period26(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 26]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_723_surface_close_nonactive_keeps_active(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        s.close_space(b)
+        self.assertEqual(s.active_space, a)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.overlay_paste(a, "texto", now=1_000), "texto")
+
+    def test_724_offline_sync_same_version_clears_pending(self):
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine(
+            (ContentItem("aurix:guia", "Guia", "original", ()),))
+        self.assertEqual(e.sync(LocalSyncStub((), version=2)), 0)
+        self.assertEqual(e.version, 2)
+        self.assertEqual(e.sync(), 0)
+        self.assertTrue(e.pending_sync)
+        self.assertEqual(e.sync(LocalSyncStub((), version=2)), 0)
+        self.assertFalse(e.pending_sync)
+        self.assertEqual(e.version, 2)
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_725_namespace_short_antimateria_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaantimateria", "antimattermeta"))
+        self.assertEqual(normalize_alias("lojaantimatter"),
+                         "lojaantimatter")
+
+    def test_726_overlay_contusion_labelled(self):
+        self._overlay_bad(
+            ("contusao: exemplo", "contusion: exemplo"),
+            "a contusao do personagem esta no livro")
+
+    def test_727_pq_ml_kem_rho_multiple31(self):
+        rho = bytes([31 * ((7 * i) % 8 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

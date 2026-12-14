@@ -6705,3 +6705,72 @@ puro/hibrido.
 Testes: 688-707 20/20; test_simulator 614/614.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 708-727: limiares pre-fixados (2026-12-14, antes de implementar)
+708 superficie: grant read-selection nao autoriza paste
+(PermissionError); grant paste-text autoriza.
+709 offline: put sobrescreve mantendo ordem das refs;
+fetch traz corpo novo.
+710 namespace: curto + buraconegro/blackhole
+(metaburaconegro, blackholemeta) recusado; lojablackhole ok.
+711 overlay: fratura/fracture rotulado recusado
+paste+confirmacao; texto legitimo passa.
+712 PQ (sem claim PQ): coeficientes t multiplos de 109
+recusados puro/hibrido; legitimo valida.
+713 superficie: tabs seguem ordem de pin; unpin+repin
+move a tab para o fim com id novo.
+714 offline: export/import preserva refs, versao e
+busca; item importado fetchavel.
+715 namespace: curto + materiaescura/darkmatter
+(metamateriaescura, darkmattermeta) recusado; lojadarkmatter ok.
+716 overlay: luxacao/dislocation rotulado recusado
+paste+confirmacao; texto legitimo passa.
+717 PQ (sem claim PQ): rho todos multiplos de 29
+nao-constante recusado puro/hibrido; legitimo valida.
+718 superficie: focus no space ja ativo e idempotente;
+pins e grant intactos, paste passa.
+719 offline: flush vazio retorna 0 sem chamar sender;
+apos queue, flush entrega 1 e esvazia.
+720 namespace: curto + energiaescura/darkenergy
+(metaenergiaescura, darkenergymeta) recusado; lojadarkenergy ok.
+721 overlay: torcao/sprain rotulado recusado
+paste+confirmacao; texto legitimo passa.
+722 PQ (sem claim PQ): coeficientes t periodo 26
+exato recusados puro/hibrido; legitimo valida.
+723 superficie: fechar space nao-ativo mantem ativo,
+spaces restantes e paste com grant.
+724 offline: sync mesma versao sem itens retorna 0,
+limpa pending e mantem versao/cache.
+725 namespace: curto + antimateria/antimatter
+(metaantimateria, antimattermeta) recusado; lojaantimatter ok.
+726 overlay: contusao/contusion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+727 PQ (sem claim PQ): rho todos multiplos de 31
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 708-727 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 708 read-selection nao
+autoriza paste, paste-text sim. 709 overwrite mantem
+ordem das refs (put sem pop; eviccao oldest-first
+intacta). 710 metaburaconegro/blackholemeta
+recusados; lojablackhole ok. 711 fratura/fracture
+recusados paste+confirmacao. 712 t multiplo de 109
+recusado puro/hibrido. 713 pin ordem, repin ao fim.
+714 export/import preserva refs/versao/busca. 715
+metamateriaescura/darkmattermeta recusados;
+lojadarkmatter ok. 716 luxacao/dislocation recusados.
+717 rho multiplo de 29 recusado puro/hibrido. 718
+focus ativo idempotente. 719 flush vazio 0 sem sender,
+depois entrega. 720 metaenergiaescura/darkenergymeta
+recusados; lojadarkenergy ok. 721 torcao/sprain
+recusados. 722 t periodo 26 exato recusado
+puro/hibrido. 723 fechar nao-ativo mantem ativo/paste.
+724 sync mesma versao limpa pending. 725
+metaantimateria/antimattermeta recusados;
+lojaantimatter ok. 726 contusao/contusion recusados.
+727 rho multiplo de 31 recusado puro/hibrido.
+Testes: 708-727 20/20; test_simulator 634/634.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

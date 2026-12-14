@@ -518,7 +518,11 @@ def normalize_alias(alias: object) -> str:
                  "meteorito", "meteorite",  # 690
                  "gravidade", "gravity",  # 695
                  "atmosfera", "atmosphere",  # 700
-                 "horizonte", "horizon")  # 705
+                 "horizonte", "horizon",  # 705
+                 "buraconegro", "blackhole",  # 710
+                 "materiaescura", "darkmatter",  # 715
+                 "energiaescura", "darkenergy",  # 720
+                 "antimateria", "antimatter")  # 725
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -902,7 +906,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:cicatriz|scar)\s*[:=]\s*\S+"  # 691
     r"|\b(?:ferida|wound)\s*[:=]\s*\S+"  # 696
     r"|\b(?:inflama[cç][aã]o|inflammation)\s*[:=]\s*\S+"  # 701
-    r"|\b(?:infec[cç][aã]o|infection)\s*[:=]\s*\S+)")  # 706
+    r"|\b(?:infec[cç][aã]o|infection)\s*[:=]\s*\S+"  # 706
+    r"|\b(?:fratura|fracture)\s*[:=]\s*\S+"  # 711
+    r"|\b(?:luxa[cç][aã]o|dislocation)\s*[:=]\s*\S+"  # 716
+    r"|\b(?:tor[cç][aã]o|sprain)\s*[:=]\s*\S+"  # 721
+    r"|\b(?:contus[aã]o|contusion)\s*[:=]\s*\S+)")  # 726
 
 
 @dataclass(frozen=True, slots=True)
@@ -1971,9 +1979,11 @@ class OfflineFirstEngine:
 
     def put(self, item: ContentItem) -> None:
         _validate_content_item(item)
-        old = self._cache.pop(item.ref, None)
+        old = self._cache.get(item.ref)
         if old is not None:
             self._unindex(old)  # no stale tokens after overwrite
+        # Cycle 709: overwrite keeps refs order (stable
+        # insertion order; eviction stays oldest-first).
         self._cache[item.ref] = item
         for token in self._tokens(item):
             self._index.setdefault(token, set()).add(item.ref)
@@ -2572,6 +2582,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 107 == 0 for c in coeffs):  # cycle 692
         return True
+    if all(c % 109 == 0 for c in coeffs):  # cycle 712
+        return True
+    if all(coeffs[i] == coeffs[i % 26]  # cycle 722 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 13)):
+        return True
     if all(coeffs[i] == coeffs[i % 25]  # cycle 702 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2693,6 +2711,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 707
             b % 23 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 717
+            b % 29 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 727
+            b % 31 == 0 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
