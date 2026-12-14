@@ -4296,3 +4296,43 @@ implementada. Testes: ciclos 120-132 13/13;
 test_simulator 38/39, 1 erro ambiente pre-existente
 (cryptography ausente). 43/29. Sem claim privacidade/
 ZK/PQ. So local, sem push.
+
+## Ciclos 133-137: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+133 superficie: origem com label comecando/terminando
+em hifen, label >63 ou total >253 recusada em open/
+grant; hifen interno legitimo transfere; scope nao-str
+recusado com ValueError controlado (nao TypeError).
+134 offline: lote sync maior que max_items recusado
+atomico (aplica 0, cache/versao intactos, pending=True,
+sem eviccao silenciosa); import_cache com itens >
+max_items ou refs duplicadas recusado; lote/import
+legitimos no limite aplicam.
+135 namespace: chave toda-zero recusada em domain/
+verify/mine/register e claim com ela nao verifica;
+chave legitima inalterada.
+136 overlay: credencial pt-BR/variantes recusada
+(senha:/chave:/api key:/AKIA.../JWT) em paste e
+confirmacao; texto legitimo sobre senha sem valor
+passa.
+137 PQ (sem claim PQ): hybrid com qualquer componente
+toda-zero (ml-kem ou x25519) recusado; minimum nao-str
+fail-closed False (nao TypeError); hybrid legitimo ok.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Resultado ciclos 133-137 (2026-12-14, local): TODOS
+APROVADOS — 133 label hifen-borda/>63/>253 recusada
+5/5 open+grant, hifen interno transfere, scope lista
+ValueError; 134 sync 3>max2 aplica 0 (cache/versao
+intactos, pending), lote no limite aplica 2, import
+>max e dup recusados, roundtrip ok; 135 chave zero
+recusada domain/mine/register, claim nao verifica,
+legitima ok; 136 senha:/chave:/api key:/AKIA/JWT
+recusados 5/5 paste+confirmacao, texto legitimo
+passa; 137 hybrid componente zero 2/2 recusado,
+minimum/algorithm nao-str False sem TypeError,
+hybrid legitimo ok. Testes: ciclos 120-137 18/18;
+test_simulator 43/44, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local,
+sem push/merge/deploy.

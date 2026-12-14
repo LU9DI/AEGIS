@@ -220,9 +220,9 @@ _AEGIS_LABEL_RE = _re.compile(r"^[a-z2-7]{32}$")
 
 def aegis_domain_for_public_key(public_key: bytes) -> str:
     """Canonical self-certifying domain for a public key."""
-    if not isinstance(public_key, bytes) or not (
+    if not isinstance(public_key, bytes) or not any(public_key) or not (
             MIN_PUBLIC_KEY_BYTES <= len(public_key)
-            <= MAX_PUBLIC_KEY_BYTES):
+            <= MAX_PUBLIC_KEY_BYTES):  # cycle 135: zero key
         raise ValueError(
             f"public_key must be {MIN_PUBLIC_KEY_BYTES}.."
             f"{MAX_PUBLIC_KEY_BYTES} bytes")
@@ -430,7 +430,11 @@ TAB_GRANT_SCOPES = frozenset(
 _CREDENTIAL_PATTERNS = _re.compile(
     r"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\bbearer\s+[A-Za-z0-9._~+/-]{8,}"
-    r"|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+)")
+    r"|\b(?:password|passwd|senha|secret|segredo|token|chave|"
+    r"api[ _-]?key)\s*[:=]\s*\S+"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\."
+    r"[A-Za-z0-9_-]{8,})")  # cycle 136
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,8 +473,13 @@ class TabWorkspace:
         if not isinstance(origin, str):
             raise ValueError("origin must be a string")
         canonical = origin.strip().lower()
-        if not _re.match(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$",
-                         canonical) or ".." in canonical:
+        # Cycle 133: DNS label rules -- no hyphen-edge labels,
+        # label <= 63, total <= 253 (lookalike principals).
+        labels = canonical.split(".")
+        if len(canonical) > 253 or any(
+                not 1 <= len(label) <= 63 or not _re.match(
+                    r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$", label)
+                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         return canonical
 
@@ -514,7 +523,7 @@ class TabWorkspace:
 
     def grant(self, source_origin: str, target_origin: str,
               scope: str, expires_at: int) -> TabGrant:
-        if scope not in TAB_GRANT_SCOPES:
+        if not isinstance(scope, str) or scope not in TAB_GRANT_SCOPES:
             raise ValueError(f"unknown grant scope: {scope!r}")
         if not isinstance(expires_at, int) or isinstance(
                 expires_at, bool):
@@ -1039,6 +1048,10 @@ class OfflineFirstEngine:
             if version < self.version or (
                     version == self.version and items):
                 raise ValueError("stale sync version")
+            # Cycle 134: oversize batch would silently evict
+            # the cache and truncate; refuse atomically.
+            if len(items) > self._max_items:
+                raise ValueError("sync batch exceeds cache bound")
             refs = [_validate_content_item(item).ref
                     for item in items]
             if len(set(refs)) != len(refs):
@@ -1147,8 +1160,14 @@ class OfflineFirstEngine:
             if _hashlib.sha256(payload).hexdigest().encode() != digest:
                 raise ValueError("cache snapshot checksum mismatch")
             rows = _json.loads(payload.decode("utf-8"))
+            # Cycle 134: no silent truncation/dup overwrite.
+            if not isinstance(rows, list) \
+                    or len(rows) > max_items:
+                raise ValueError("cache snapshot exceeds bound")
             items = [ContentItem(r[0], r[1], r[2], tuple(r[3]))
                      for r in rows]
+            if len({i.ref for i in items}) != len(items):
+                raise ValueError("duplicate refs in snapshot")
         except Exception as exc:
             raise ValueError(f"invalid cache snapshot: {exc}") from None
         for item in items:
@@ -1261,12 +1280,16 @@ class KeyRecord:
 
 def validate_key_record(record: object) -> KeyRecord:
     if not isinstance(record, KeyRecord) \
+            or not isinstance(record.algorithm, str) \
             or record.algorithm not in KEY_ALGORITHM_SIZES \
             or not isinstance(record.public_key, bytes) \
             or len(record.public_key) != \
             KEY_ALGORITHM_SIZES[record.algorithm] \
-            or not any(record.public_key):
-        # Cycle 132: all-zero key is never a real key.
+            or not any(record.public_key) \
+            or (record.algorithm == "ml-kem-768+x25519" and (
+                not any(record.public_key[:1184])
+                or not any(record.public_key[1184:]))):
+        # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record
 
@@ -1292,7 +1315,8 @@ def verify_key_record_domain(domain: object, record: object,
     try:
         validate_key_record(record)  # type: ignore[arg-type]
         if minimum is not None and (
-                minimum not in KEY_ALGORITHM_STRENGTH
+                not isinstance(minimum, str)
+                or minimum not in KEY_ALGORITHM_STRENGTH
                 or KEY_ALGORITHM_STRENGTH[record.algorithm]  # type: ignore[attr-defined]
                 < KEY_ALGORITHM_STRENGTH[minimum]):
             return False

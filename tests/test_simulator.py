@@ -1050,3 +1050,113 @@ class Cycles120To124Tests(unittest.TestCase):
             minimum="ml-kem-768+x25519"))
         self.assertFalse(verify_key_record_domain(
             key_record_domain(hybrid), hybrid, minimum="rsa"))
+
+    def test_133_surface_origin_labels(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("minha-loja.aegis")
+        b = s.open_space("ia.aegis")
+        s.grant("minha-loja.aegis", "ia.aegis", "paste-text", 2_000)
+        self.assertEqual(s.transfer_selection(a, b, "oi", now=1_000), "oi")
+        for bad in ("loja-.aegis", "loja.-aegis", "-loja.aegis",
+                    "a" * 64 + ".aegis", ".".join(["a" * 63] * 5)):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "ia.aegis", "paste-text", 2_000)
+        with self.assertRaises(ValueError):  # not TypeError
+            s.grant("ia.aegis", "ia.aegis", ["paste-text"], 2_000)
+
+    def test_134_offline_oversize_no_silent_eviction(self) -> None:
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "alfa", ())], max_items=2)
+        big = LocalSyncStub(
+            [ContentItem(f"aurix:{c}", c, c, ()) for c in "bcd"],
+            version=5)
+        self.assertEqual(e.sync(big), 0)
+        self.assertEqual(e.refs(), ("aurix:a",))
+        self.assertEqual(e.version, 0)
+        self.assertTrue(e.pending_sync)
+        fit = LocalSyncStub(
+            [ContentItem(f"aurix:{c}", c, c, ()) for c in "bc"],
+            version=5)
+        self.assertEqual(e.sync(fit), 2)
+        src = OfflineFirstEngine(
+            [ContentItem(f"aurix:{c}", c, c, ()) for c in "abc"])
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine.import_cache(
+                src.export_cache(), max_items=2)
+        dup = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "um", ())])
+        blob = dup.export_cache()
+        # Forge a checksummed snapshot with duplicate refs.
+        import hashlib, json, zlib
+        payload = json.dumps(
+            [["aurix:a", "A", "um", []], ["aurix:a", "A", "dois", []]]
+        ).encode()
+        forged = (hashlib.sha256(payload).hexdigest().encode()
+                  + b"\n" + zlib.compress(payload))
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine.import_cache(forged)
+        self.assertEqual(
+            OfflineFirstEngine.import_cache(blob).refs(), ("aurix:a",))
+
+    def test_135_namespace_zero_key(self) -> None:
+        from anonlab.model import (AliasClaim, aegis_domain_for_public_key,
+                                   mine_alias_claim, register_alias,
+                                   verify_aegis_domain,
+                                   verify_alias_claim)
+        zero = bytes(32)
+        with self.assertRaises(ValueError):
+            aegis_domain_for_public_key(zero)
+        with self.assertRaises(ValueError):
+            mine_alias_claim("lojaexemplo", zero)
+        with self.assertRaises((ValueError, PermissionError)):
+            register_alias("lojaexemplo", zero, [], lambda a: False)
+        self.assertFalse(verify_alias_claim(
+            AliasClaim("lojaexemplo", zero, 0)))
+        key = bytes([1]) * 32
+        self.assertTrue(verify_aegis_domain(
+            aegis_domain_for_public_key(key), key))
+        self.assertFalse(verify_aegis_domain(
+            aegis_domain_for_public_key(key), zero))
+
+    def test_136_overlay_credential_variants(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("senha: hunter2", "chave: abc123",
+                    "api key: abc123", "AKIAIOSFODNN7EXAMPLE",
+                    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0."
+                    "signaturepart"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        self.assertEqual(s.overlay_paste(
+            a, "minha senha foi alterada ontem", now=1_000),
+            "minha senha foi alterada ontem")
+
+    def test_137_pq_hybrid_zero_component(self) -> None:
+        from anonlab.model import (KeyRecord, key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        for key in (bytes(1184) + bytes([7]) * 32,
+                    bytes([7]) * 1184 + bytes(32)):
+            rec = KeyRecord("ml-kem-768+x25519", key)
+            with self.assertRaises(ValueError):
+                validate_key_record(rec)
+            self.assertFalse(verify_key_record_domain("x.aegis", rec))
+        hybrid = KeyRecord("ml-kem-768+x25519", bytes([7]) * 1216)
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-768+x25519"))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid, minimum=["x"]))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(hybrid),
+            KeyRecord(["x25519"], bytes([7]) * 32)))
