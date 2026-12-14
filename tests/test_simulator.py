@@ -1756,3 +1756,146 @@ class Cycles120To124Tests(unittest.TestCase):
         validate_key_record(KeyRecord("x25519", bytes([7]) * 32))
         validate_key_record(KeyRecord(
             "ml-kem-768+x25519", bytes([7]) * 1216))
+
+    def test_168_surface_search_result_cap(self) -> None:
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   SingleSurface)
+        class Engine:
+            def __init__(self, n): self.n = n
+            def search(self, q):
+                return tuple(ContentItem(f"aurix:i{i}", "T", "b", ())
+                             for i in range(self.n))
+            def fetch(self, ref):
+                return ContentItem(ref, "T", "b", ())
+        ok = EmbeddedAurix(SingleSurface(), Engine(256))
+        self.assertEqual(len(ok.search("b")), 256)
+        big = EmbeddedAurix(SingleSurface(), Engine(257))
+        with self.assertRaises(ValueError):
+            big.search("b")
+
+    def test_169_offline_queue_kind_bound(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        self.assertEqual(e.queue_action("enviar", "texto"), 1)
+        for bad in ("x" * 65, "a\nb", "a\x00b", "", 123):
+            with self.assertRaises(ValueError):
+                e.queue_action(bad, "texto")
+        self.assertEqual(len(e.pending_actions), 1)
+
+    def test_170_namespace_deleted_letter_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("gogle", "facbook", "amazn", "supprt",
+                    "meu-gogle"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("loja"), "loja")
+        self.assertEqual(normalize_alias("metodo"), "metodo")
+
+    def test_171_overlay_query_string_secret(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("https://x.aegis/?api_key=abc123def456",
+                    "https://x.aegis/p?a=1&access_token=abc123",
+                    "https://x.aegis/?token=abc123def456"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "https://x.aegis/pagina?tema=claro"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_172_pq_x448_small_order(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for key in (bytes(56), b"\x01" + bytes(55)):
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord("x448", key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    "ml-kem-768+x448", bytes([7]) * 1184 + key))
+        validate_key_record(KeyRecord("x448", bytes([7]) * 56))
+        validate_key_record(KeyRecord(
+            "ml-kem-768+x448", bytes([7]) * 1240))
+
+    def test_173_surface_consecutive_open_no_inflate(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        for _ in range(300):
+            e.open("aurix:inicio")
+        self.assertEqual(e.current.ref, "aurix:inicio")
+        with self.assertRaises(ValueError):
+            e.back()  # single history entry
+        e.open("aurix:guia")
+        self.assertEqual(e.back().ref, "aurix:inicio")
+
+    def test_174_offline_sync_version_jump(self) -> None:
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo", ())])
+        item = ContentItem("aurix:b", "B", "corpo", ())
+        self.assertEqual(
+            e.sync(LocalSyncStub([item], version=2_000_000)), 0)
+        self.assertEqual(e.refs(), ("aurix:a",))
+        self.assertEqual(e.version, 0)
+        self.assertTrue(e.pending_sync)
+        self.assertEqual(
+            e.sync(LocalSyncStub([item], version=1_000_000)), 1)
+        self.assertEqual(e.version, 1_000_000)
+
+    def test_175_namespace_short_brand_digits(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("meta123", "api2024", "mail01", "root99",
+                    "meta-123"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("loja123"), "loja123")
+        self.assertEqual(normalize_alias("metodo1"), "metodo1")
+
+    def test_176_overlay_any_scheme_userinfo(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("postgres://user:segredo123@db.aegis/app",
+                    "redis://default:segredo123@cache.aegis:6379",
+                    "mongodb+srv://user:segredo123@db.aegis/app"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "postgres://db.aegis/app sem senha aqui"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_177_pq_x25519_noncanonical(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        p = (1 << 255) - 19
+        for u in (p, p + 18, (1 << 255) - 1):
+            key = u.to_bytes(32, "little")
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord("x25519", key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    "ml-kem-768+x25519", bytes([7]) * 1184 + key))
+        validate_key_record(KeyRecord(
+            "x25519", (p - 2).to_bytes(32, "little")))
+        validate_key_record(KeyRecord("x25519", bytes([7]) * 32))

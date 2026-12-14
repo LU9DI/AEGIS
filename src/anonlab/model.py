@@ -309,12 +309,29 @@ def normalize_alias(alias: object) -> str:
             t[:i] + t[i + 1] + t[i] + t[i + 2:] in
             _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
             for i in range(len(t) - 1))
+    # Cycle 170: one-letter-deleted brand/reserved >=5
+    # (gogle, facbook, supprt) is the same impersonation.
+    def _deleted(t: str) -> bool:
+        return len(t) >= 4 and any(
+            len(n) >= 5 and t == n[:i] + n[i + 1:]
+            for n in _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
+            for i in range(len(n)))
+    # Cycle 175: short brand/reserved + digit suffix
+    # (meta123, api2024, root99) is the same impersonation;
+    # long names already caught by substring check below.
+    def _digit_suffix(t: str) -> bool:
+        stripped = t.rstrip("0123456789")
+        return stripped != t and stripped in (
+            _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES)
     if not _ALIAS_RE.match(folded) or any(
             variant in _RESERVED_ALIASES
             or variant in _OBVIOUS_BRAND_ALIASES
             or _collapse(variant) in collapsed
-            or _transposed(variant)
+            or _transposed(variant) or _deleted(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
+            or any(_digit_suffix(seg)
+                   for seg in folded.split("-")) \
+            or _digit_suffix(compact) \
             or compact in _RESERVED_ALIASES \
             or compact in _OBVIOUS_BRAND_ALIASES \
             or any(name in variant for variant in _leet(compact)
@@ -509,7 +526,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     # headers carrying a session, labelled AWS secret.
     r"|\bauthorization\s*:\s*(?:token|apikey)\s+\S+"
     r"|\b(?:set-)?cookie\s*:\s*[^\s=;]+=\S+"
-    r"|\baws_secret_access_key\s*[:=]\s*\S+)")
+    r"|\baws_secret_access_key\s*[:=]\s*\S+"
+    # Cycle 171: secret carried in a URL query string.
+    r"|[?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token"
+    r"|token|secret|password|senha)=[^\s&#]+"
+    # Cycle 176: password userinfo in any URL scheme
+    # (postgres://, redis://, mongodb+srv://), not just http.
+    r"|[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -992,6 +1015,9 @@ class EmbeddedAurix:
         results = self._engine.search(query)
         if not isinstance(results, (tuple, list)):
             raise ValueError("engine search must return items")
+        # Cycle 168: bounded result set (hostile engine DoS).
+        if len(results) > 256:
+            raise ValueError("engine returned too many results")
         seen = set()
         for item in results:
             _validate_content_item(item)
@@ -1007,6 +1033,11 @@ class EmbeddedAurix:
         _validate_content_item(item)
         if item.ref != ref:
             raise ValueError("engine returned mismatched content")
+        # Cycle 173: re-opening current ref refreshes it in
+        # place instead of inflating history/back stack.
+        if self._history and self._history[-1].ref == ref:
+            self._history[-1] = item
+            return item
         self._history.append(item)
         # Cycle 158: bounded history (unbounded = memory DoS
         # by navigation); oldest entries drop, back still works.
@@ -1175,6 +1206,10 @@ class OfflineFirstEngine:
             if version < self.version or (
                     version == self.version and items):
                 raise ValueError("stale sync version")
+            # Cycle 174: huge version jump would lock out all
+            # future legit syncs via rollback protection.
+            if version > self.version + 1_000_000:
+                raise ValueError("sync version jump too large")
             # Cycle 134: oversize batch would silently evict
             # the cache and truncate; refuse atomically.
             if len(items) > self._max_items:
@@ -1251,8 +1286,11 @@ class OfflineFirstEngine:
         return self._drafts.get(ref)
 
     def queue_action(self, kind: str, text: str) -> int:
-        if not isinstance(kind, str) or not kind.strip():
-            raise ValueError("action kind must be non-empty text")
+        if not isinstance(kind, str) or not kind.strip() \
+                or len(kind) > 64 or any(
+                    ord(c) < 32 or ord(c) == 127 for c in kind):
+            # Cycle 169: bounded, control-free action kind.
+            raise ValueError("action kind must be bounded text")
         if len(self._queue) >= MAX_OFFLINE_QUEUE:
             raise ValueError("offline queue is full")
         self._queue.append(
@@ -1459,6 +1497,17 @@ _X25519_SMALL_ORDER = frozenset(
     {bytes(32), b"\x01" + bytes(31)})  # cycle 167: u=0/u=1
 
 
+def _bad_curve_u(key: bytes, bits: int) -> bool:
+    """Cycles 172/177: u=0/u=1 small order (either curve);
+    x25519 also non-canonical u >= p after top-bit mask."""
+    u = int.from_bytes(key, "little") & ((1 << 255) - 1) \
+        if bits == 255 else int.from_bytes(key, "little") & \
+        ((1 << 447) - 1)
+    if u in (0, 1):
+        return True
+    return bits == 255 and u >= (1 << 255) - 19
+
+
 def validate_key_record(record: object) -> KeyRecord:
     if not isinstance(record, KeyRecord) \
             or not isinstance(record.algorithm, str) \
@@ -1475,10 +1524,13 @@ def validate_key_record(record: object) -> KeyRecord:
                         -KEY_ALGORITHM_SIZES[
                             record.algorithm.rsplit("+", 1)[1]]:]))
             or (record.algorithm == "x25519"
-                and record.public_key in _X25519_SMALL_ORDER)
+                and _bad_curve_u(record.public_key, 255))
             or (record.algorithm.endswith("+x25519")
-                and record.public_key[-32:]
-                in _X25519_SMALL_ORDER)):
+                and _bad_curve_u(record.public_key[-32:], 255))
+            or (record.algorithm == "x448"
+                and _bad_curve_u(record.public_key, 448))
+            or (record.algorithm.endswith("+x448")
+                and _bad_curve_u(record.public_key[-56:], 448))):
         # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record

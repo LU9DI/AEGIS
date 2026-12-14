@@ -4576,3 +4576,59 @@ Testes: ciclos 158-167 10/10; test_simulator
 ausente). 43/29. AGPL provavel nao aplicada. Sem
 claim privacidade/ZK/PQ. So local, sem
 push/merge/deploy.
+
+## Ciclos 168-172: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+168 superficie: busca do EmbeddedAurix com >256
+resultados recusada (DoS de engine hostil); 256
+resultados legitimos retornam.
+169 offline: queue_action com kind >64 chars ou com
+controle recusado sem enfileirar; kind legitimo ok.
+170 namespace: marca/reservado >=5 com uma letra
+apagada (gogle, facbook, amazn, supprt, meu-gogle)
+recusado normalize/status/register, claim nao
+verifica; loja/metodo legitimos ok.
+171 overlay: segredo em query string (?api_key=,
+&access_token=, ?token=) recusado paste+confirmacao;
+URL legitima sem segredo passa.
+172 PQ (sem claim PQ): x448 u=0/u=1 recusado puro e
+em hibrido +x448; x448 e hibrido legitimos validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 173-177: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+173 superficie: abrir o mesmo ref consecutivamente
+nao infla historico (300 aberturas = 1 entrada,
+current ok); ref distinto empilha e back funciona.
+174 offline: sync com salto de versao >1_000_000
+recusado atomico (0 aplicados, versao/cache intactos,
+pending); salto legitimo dentro do teto aplica.
+175 namespace: marca/reservado curto + digitos
+(meta123, api2024, mail01, root99, meta-123)
+recusado normalize/status/register, claim nao
+verifica; loja123/metodo1 legitimos ok.
+176 overlay: userinfo com senha em qualquer esquema
+(postgres://, redis://, mongodb+srv://) recusado
+paste+confirmacao; URL sem senha passa.
+177 PQ (sem claim PQ): x25519 nao-canonico u>=p
+(2^255-19, apos mascara do bit alto) recusado puro
+e em hibrido; u=p-2 e legitimo validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 168-177 (2026-12-14): 10/10 aprovados nos
+limiares. 168 busca >256 recusada, 256 ok. 169 kind
+>64/controle recusado sem enfileirar. 170 gogle/
+facbook/amazn/supprt/meu-gogle recusados normalize/
+status/register/claim; loja/metodo ok. 171 segredo
+em query recusado paste+confirmacao; URL limpa passa.
+172 x448 u=0/u=1 recusado puro e em hibrido.
+173 mesmo ref 300x = 1 entrada, distinto+back ok.
+174 salto versao >1_000_000 atomico 0/pending,
+no teto aplica. 175 meta123/api2024/mail01/root99/
+meta-123 recusados; loja123/metodo1 ok. 176 userinfo
+com senha qualquer esquema recusado; sem senha passa.
+177 x25519 u>=p recusado puro e em hibrido; p-2 ok.
+Testes: ciclos 168-177 10/10; test_simulator 83/84,
+1 erro ambiente pre-existente (cryptography ausente).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.
