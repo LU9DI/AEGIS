@@ -5843,3 +5843,79 @@ Testes: 448-467 20/20; test_simulator 373/374, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 468-487: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+468 superficie: reservado transposto concatenado
+(aruixloja, lojaaeigs, emebddedloja) recusado
+open+grant; outra.aegis abre.
+469 offline: sync source sem updates callable recusado
+ValueError sem aplicar; source legitimo sincroniza.
+470 namespace: curto + telefone/phone (metatelefone,
+phonemeta) recusado; lojatelefone ok.
+471 overlay: triglicerides/triglycerides rotulado
+recusado paste+confirmacao; texto legitimo passa.
+472 PQ (sem claim PQ): coeficientes t multiplos de 59
+recusados puro/hibrido; legitimo valida.
+473 superficie: reservado digito-interno concatenado
+(aur2ixloja, lojaae2gis, embe2ddedloja) recusado
+open+grant; outra.aegis abre.
+474 offline: codec decode com lixo apos o stream
+recusado ValueError; roundtrip legitimo ok.
+475 namespace: curto + contato/contact (metacontato,
+contactmeta) recusado; lojacontato ok.
+476 overlay: insulina/insulin rotulado recusado
+paste+confirmacao; texto legitimo passa.
+477 PQ (sem claim PQ): rho periodo 16 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+478 superficie: reservado hifen-interno concatenado
+(aur-ixloja, lojaae-gis, em-beddedloja) recusado
+open+grant; outra.aegis abre.
+479 offline: codec custom encode nao-bytes recusado
+ValueError no export; export/import legitimo ok.
+480 namespace: curto + bairro/neighborhood
+(metabairro, neighborhoodmeta) recusado; lojabairro ok.
+481 overlay: batimento/heartbeat rotulado recusado
+paste+confirmacao; texto legitimo passa.
+482 PQ (sem claim PQ): coeficientes t periodo 14 exato
+recusados puro/hibrido; legitimo valida.
+483 superficie: reservado invertido em leetspeak
+concatenado (x1rualoja, lojas1gea, d3dd3bm3loja)
+recusado open+grant; outra.aegis abre.
+484 offline: items gerador que levanta excecao recusado
+ValueError na construcao; itens legitimos ok.
+485 namespace: curto + cidade/city (metacidade,
+citymeta) recusado; lojacidade ok.
+486 overlay: sono/sleep rotulado recusado
+paste+confirmacao; texto legitimo passa.
+487 PQ (sem claim PQ): rho periodo 17 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 468-487 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 468 aruixloja/lojaaeigs/
+emebddedloja recusados open+grant. 469 sync source sem
+updates ValueError, legitimo sincroniza. 470
+metatelefone/phonemeta recusados; lojatelefone ok. 471
+triglicerideos/triglycerides recusados
+paste+confirmacao. 472 t multiplo de 59 recusado
+puro/hibrido. 473 aur2ixloja/lojaae2gis/embe2ddedloja
+recusados open+grant. 474 codec trailing garbage
+ValueError, roundtrip ok. 475 metacontato/contactmeta
+recusados; lojacontato ok. 476 insulina/insulin
+recusados. 477 rho periodo 16 recusado puro/hibrido.
+478 aur-ixloja/lojaae-gis/em-beddedloja recusados
+open+grant. 479 codec encode nao-bytes ValueError no
+export, legitimo roundtrip ok. 480 metabairro/
+neighborhoodmeta recusados; lojabairro ok. 481
+batimento/heartbeat recusados. 482 t periodo 14 exato
+recusado puro/hibrido (guarda exact: periodo 2 legitimo
+nao capturado). 483 x1rualoja/lojas1gea/d3dd3bm3loja
+recusados open+grant. 484 items gerador explosivo
+ValueError na construcao. 485 metacidade/citymeta
+recusados; lojacidade ok. 486 sono/sleep recusados.
+487 rho periodo 17 recusado puro/hibrido.
+Testes: 468-487 20/20; test_simulator 393/394, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

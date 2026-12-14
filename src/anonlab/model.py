@@ -470,7 +470,11 @@ def normalize_alias(alias: object) -> str:
                  "validade", "validity",  # cycle 450
                  "devolucao", "return",  # cycle 455
                  "horario", "hours",  # cycle 460
-                 "endereco", "address")  # cycle 465
+                 "endereco", "address",  # cycle 465
+                 "telefone", "phone",  # cycle 470
+                 "contato", "contact",  # cycle 475
+                 "bairro", "neighborhood",  # cycle 480
+                 "cidade", "city")  # cycle 485
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -800,7 +804,12 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:altura|height)\s*[:=]\s*\S+"  # 451
     r"|\b(?:febre|fever)\s*[:=]\s*\S+"  # 456
     r"|\b(?:glicose|glucose)\s*[:=]\s*\S+"  # 461
-    r"|\b(?:colesterol|cholesterol)\s*[:=]\s*\S+)")  # 466
+    r"|\b(?:colesterol|cholesterol)\s*[:=]\s*\S+"  # 466
+    r"|\b(?:triglicer[i\u00ed]deos|triglycerides)"
+    r"\s*[:=]\s*\S+"  # 471
+    r"|\b(?:insulina|insulin)\s*[:=]\s*\S+"  # 476
+    r"|\b(?:batimento|heartbeat)\s*[:=]\s*\S+"  # 481
+    r"|\b(?:sono|sleep)\s*[:=]\s*\S+)")  # 486
 
 
 @dataclass(frozen=True, slots=True)
@@ -976,6 +985,16 @@ class TabWorkspace:
         def _collapse(t: str) -> str:
             return "".join(c for i, c in enumerate(t)
                            if i == 0 or c != t[i - 1])
+        def _transposed_sub(t: str) -> bool:
+            # Cycle 468: transposed reserved concatenated
+            # (aruixloja) impersonates it like cycle 388.
+            return any(
+                t[i:i + len(r)] != r and any(
+                    (w := t[i:i + len(r)])[:j] + w[j + 1]
+                    + w[j] + w[j + 2:] == r
+                    for j in range(len(r) - 1))
+                for r in ("aurix", "embedded", "aegis")
+                for i in range(len(t) - len(r) + 1))
         def _vowel_sub(t: str) -> bool:
             return any(
                 len(t) >= len(r) and any(
@@ -989,9 +1008,17 @@ class TabWorkspace:
                 and (any(r in label.translate(_leet)
                          or r in _collapse(label)
                          or "embeded" in _collapse(label)
-                         or r[::-1] in label
+                         # Cycles 473/478: digit/hyphen inside
+                         # a concatenated reserved label
+                         # (aur2ixloja, aur-ixloja).
+                         or r in "".join(
+                             c for c in label if c.isalpha())
+                         # Cycle 483: reversed reserved in
+                         # leetspeak concatenated (x1rualoja).
+                         or r[::-1] in label.translate(_leet)
                          for r in ("aurix", "embedded", "aegis"))
-                     or _vowel_sub(label))
+                     or _vowel_sub(label)
+                     or _transposed_sub(label))
                 for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
@@ -1482,7 +1509,7 @@ class LocalAurixStub:
         self._items: dict[str, ContentItem] = {}
         try:
             items = tuple(items)  # cycle 384: fail closed
-        except TypeError:
+        except Exception:  # cycle 484: exploding iterable
             raise ValueError("items must be iterable") from None
         for item in items:
             _validate_content_item(item)  # cycle 339
@@ -1639,7 +1666,7 @@ class LocalSyncStub:
             raise ValueError("version must be a non-negative int")
         try:
             self._items = tuple(items)
-        except TypeError:
+        except Exception:  # cycle 484: exploding iterable
             raise ValueError("items must be iterable") from None
         # Cycle 429: invalid/duplicate items fail closed at
         # construction, not at sync time.
@@ -1688,7 +1715,8 @@ class ZlibCacheCodec:
             out = _d.decompress(
                 data, MAX_SNAPSHOT_PAYLOAD_BYTES + 1)
             if len(out) <= MAX_SNAPSHOT_PAYLOAD_BYTES \
-                    and not _d.eof:  # truncated stream
+                    and (not _d.eof or _d.unused_data):
+                # truncated stream / trailing garbage (474)
                 raise ValueError("corrupt codec payload")
         except zlib.error:
             raise ValueError("corrupt codec payload") from None
@@ -1729,7 +1757,7 @@ class OfflineFirstEngine:
         self.pending_sync = False
         try:
             items = tuple(items)  # cycle 384: fail closed
-        except TypeError:
+        except Exception:  # cycle 484: exploding iterable
             raise ValueError("items must be iterable") from None
         if all(isinstance(i, ContentItem) for i in items) \
                 and len({i.ref for i in items}) != len(items):
@@ -1815,6 +1843,9 @@ class OfflineFirstEngine:
         if source is None:
             self.pending_sync = True
             return 0
+        # Cycle 469: non-source fails closed, not silent 0.
+        if not callable(getattr(source, "updates", None)):
+            raise ValueError("source must provide updates")
         try:
             version, items = source.updates(self.version)
             # Atomic sync (cycle 126): validate the whole batch
@@ -1980,12 +2011,20 @@ class OfflineFirstEngine:
             "\x01".join((i.ref, i.title, i.body, ",".join(i.links)))
             for i in self._cache.values()).encode("utf-8")
 
+    def _encoded(self, data: bytes) -> bytes:
+        # Cycle 479: a custom codec returning non-bytes
+        # fails closed instead of corrupting the snapshot.
+        out = self._codec.encode(data)
+        if not isinstance(out, bytes):
+            raise ValueError("codec encode must return bytes")
+        return out
+
     def compressed_cache(self) -> bytes:
-        return self._codec.encode(self.cache_bytes())
+        return self._encoded(self.cache_bytes())
 
     def cache_compression_ratio(self) -> float:
         raw = self.cache_bytes()
-        return len(self._codec.encode(raw)) / len(raw) if raw else 1.0
+        return len(self._encoded(raw)) / len(raw) if raw else 1.0
 
     def export_cache(self) -> bytes:
         """Checksummed snapshot for device persistence/transfer."""
@@ -1995,7 +2034,7 @@ class OfflineFirstEngine:
              for i in self._cache.values()],
             ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         digest = _hashlib.sha256(payload).hexdigest()
-        return digest.encode("ascii") + b"\n" + self._codec.encode(payload)
+        return digest.encode("ascii") + b"\n" + self._encoded(payload)
 
     @classmethod
     def import_cache(cls, data: bytes, codec=None,
@@ -2287,6 +2326,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 53 == 0 for c in coeffs):  # cycle 452
         return True
+    if all(c % 59 == 0 for c in coeffs):  # cycle 472
+        return True
+    if all(coeffs[i] == coeffs[i % 14]  # cycle 482 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 7)):
+        return True
     if all(coeffs[i] == coeffs[i % 13]  # cycle 462
            for i in range(len(coeffs))):
         return True
@@ -2374,7 +2421,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15)):  # 437/447/457/467
+            for p in (10, 11, 12, 13, 14, 15, 16, 17)):  # +477/487
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
