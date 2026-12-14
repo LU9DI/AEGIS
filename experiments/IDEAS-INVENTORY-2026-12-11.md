@@ -4632,3 +4632,58 @@ Testes: ciclos 168-177 10/10; test_simulator 83/84,
 1 erro ambiente pre-existente (cryptography ausente).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 178-182: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+178 superficie: busca EmbeddedAurix com query nao-texto/
+vazia/>512 recusada antes de chamar engine; 512 ok.
+179 offline: busca com >256 resultados recusada (DoS de
+materializacao); 256 resultados legitimos retornam.
+180 namespace: marca/reservado >=5 com uma letra inserida
+(gxoogle, facexbook, supxport, meu-gxoogle) recusado
+normalize/status/register, claim nao verifica; loja/
+metodo legitimos ok.
+181 overlay: segredo em fragmento/matriz de URL
+(#access_token=, ;api_key=) recusado paste+confirmacao;
+URL limpa com fragmento legitimo passa.
+182 PQ (sem claim PQ): x448 nao-canonico u>=p448 recusado
+puro e em hibrido +x448; u=p448-2 e legitimo validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 183-187: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+183 superficie: origem sob/sobre aurix.embedded
+(x.aurix.embedded, aurix.embedded.evil) recusada como
+space publico; loja.aegis e Aurix embutido legitimos ok.
+184 offline: prefetch nao gasta budget em links ja em
+cache; budget=1 com 1 cached + 2 novos busca 1 novo.
+185 namespace: marca/reservado >=5 com uma letra
+substituida (gooqle, facebooq, amazom, supporx) recusado
+normalize/status/register, claim nao verifica; loja/
+metodo/suporte legitimos ok.
+186 overlay: Authorization: Digest e Proxy-Authorization
+recusados paste+confirmacao; texto legitimo sobre
+digest sem credencial passa.
+187 PQ (sem claim PQ): ml-kem com parte t ou rho zerada
+recusado puro e em hibrido; ml-kem/hibrido legitimos
+validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 178-187 (2026-12-14): 10/10 aprovados nos
+limiares. 178 query >512/nao-texto recusada antes da
+engine, 512 ok. 179 busca offline >256 recusada, 256 ok.
+180 gxoogle/facexbook/supxport/meu-gxoogle recusados
+normalize/status/register/claim; loja/metodo ok. 181
+segredo em fragmento/matriz recusado paste+confirmacao;
+fragmento limpo passa. 182 x448 u>=p448 recusado puro e
+em hibrido; p448-2 ok. 183 x.aurix.embedded/
+aurix.embedded.evil recusados; loja/embutido ok. 184
+prefetch budget nao gasto em cached. 185 gooqle/
+facebooq/amazom/supporx recusados; loja/metodo/suporte
+ok. 186 Digest/Proxy-Authorization recusados paste+
+confirmacao; legitimo passa. 187 ml-kem t/rho zerados
+recusados puro e em hibrido; legitimos validam.
+Testes: ciclos 178-187 10/10; test_simulator 93/94,
+1 erro ambiente pre-existente (cryptography ausente).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

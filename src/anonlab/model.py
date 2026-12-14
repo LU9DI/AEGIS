@@ -319,6 +319,20 @@ def normalize_alias(alias: object) -> str:
     # Cycle 175: short brand/reserved + digit suffix
     # (meta123, api2024, root99) is the same impersonation;
     # long names already caught by substring check below.
+    # Cycles 180/185: one inserted/substituted letter in a
+    # >=5 brand/reserved segment (gxoogle, gooqle).
+    def _edit1(t: str) -> bool:
+        for n in _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES:
+            if len(n) < 5:
+                continue
+            if len(t) == len(n) + 1 and any(
+                    t[:i] + t[i + 1:] == n
+                    for i in range(len(t))):
+                return True
+            if len(t) == len(n) and sum(
+                    a != b for a, b in zip(t, n)) == 1:
+                return True
+        return False
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
@@ -328,6 +342,7 @@ def normalize_alias(alias: object) -> str:
             or variant in _OBVIOUS_BRAND_ALIASES
             or _collapse(variant) in collapsed
             or _transposed(variant) or _deleted(variant)
+            or _edit1(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg)
                    for seg in folded.split("-")) \
@@ -532,7 +547,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|token|secret|password|senha)=[^\s&#]+"
     # Cycle 176: password userinfo in any URL scheme
     # (postgres://, redis://, mongodb+srv://), not just http.
-    r"|[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@)")
+    r"|[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@"
+    # Cycle 181: secret in URL fragment/matrix parameter.
+    r"|[#;](?:api[_-]?key|access[_-]?token|refresh[_-]?token"
+    r"|token|secret|password|senha)=[^\s&#;]+"
+    # Cycle 186: Digest / proxy authorization headers.
+    r"|\bproxy-authorization\s*:\s*\S+"
+    r"|\bauthorization\s*:\s*digest\s+\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -586,7 +607,11 @@ class TabWorkspace:
         # Cycles 138/143: aurix.embedded is the embedded
         # engine's principal; no public flag may impersonate
         # it and inherit its grants.
-        if origin == "aurix.embedded":
+        # Cycle 183: sub/super-domain of the reserved origin
+        # is the same impersonation.
+        if origin == "aurix.embedded" or origin.endswith(
+                ".aurix.embedded") or origin.startswith(
+                "aurix.embedded."):
             raise ValueError("origin is reserved")
         return self._create_tab(origin)
 
@@ -1012,6 +1037,10 @@ class EmbeddedAurix:
 
     def search(self, query: str) -> tuple[ContentItem, ...]:
         self._require_open()
+        # Cycle 178: bounded query, refused before the engine.
+        if not isinstance(query, str) or not query.strip() \
+                or len(query) > 512:
+            raise ValueError("query must be bounded text")
         results = self._engine.search(query)
         if not isinstance(results, (tuple, list)):
             raise ValueError("engine search must return items")
@@ -1182,6 +1211,9 @@ class OfflineFirstEngine:
         hits: set[str] = set()
         for token in re.findall(r"[a-z0-9]+", query.lower()):
             hits |= self._index.get(token, set())
+        # Cycle 179: bounded materialization, like cycle 168.
+        if len(hits) > 256:
+            raise ValueError("too many offline search results")
         return tuple(self._cache[r] for r in sorted(hits))
 
     def sync(self, source: SyncSource | None = None) -> int:
@@ -1260,9 +1292,14 @@ class OfflineFirstEngine:
             raise ValueError("budget must be an integer in 1..64")
         current = self.fetch(ref)
         fetched = 0
-        for link in current.links[:budget]:
+        attempts = 0
+        for link in current.links:
+            # Cycle 184: cached links do not consume budget.
             if link in self._cache:
                 continue
+            if attempts >= budget:
+                break
+            attempts += 1
             try:
                 item = _validate_content_item(source.fetch(link))
             except Exception:
@@ -1501,11 +1538,25 @@ def _bad_curve_u(key: bytes, bits: int) -> bool:
     """Cycles 172/177: u=0/u=1 small order (either curve);
     x25519 also non-canonical u >= p after top-bit mask."""
     u = int.from_bytes(key, "little") & ((1 << 255) - 1) \
-        if bits == 255 else int.from_bytes(key, "little") & \
-        ((1 << 447) - 1)
+        if bits == 255 else int.from_bytes(key, "little")
     if u in (0, 1):
         return True
-    return bits == 255 and u >= (1 << 255) - 19
+    # Cycle 182: x448 non-canonical u >= p448 too.
+    return u >= ((1 << 255) - 19 if bits == 255
+                 else (1 << 448) - (1 << 224) - 1)
+
+
+def _bad_ml_kem(record: "KeyRecord") -> bool:
+    """Cycle 187: encapsulation key = t || rho (32 bytes);
+    either part all-zero is never a real key."""
+    if not record.algorithm.startswith("ml-kem-"):
+        return False
+    kem = KEY_ALGORITHM_SIZES[record.algorithm]
+    if "+" in record.algorithm:
+        kem -= KEY_ALGORITHM_SIZES[
+            record.algorithm.rsplit("+", 1)[1]]
+    key = record.public_key[:kem]
+    return not any(key[:-32]) or not any(key[-32:])
 
 
 def validate_key_record(record: object) -> KeyRecord:
@@ -1530,7 +1581,8 @@ def validate_key_record(record: object) -> KeyRecord:
             or (record.algorithm == "x448"
                 and _bad_curve_u(record.public_key, 448))
             or (record.algorithm.endswith("+x448")
-                and _bad_curve_u(record.public_key[-56:], 448))):
+                and _bad_curve_u(record.public_key[-56:], 448))
+            or _bad_ml_kem(record)):
         # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record

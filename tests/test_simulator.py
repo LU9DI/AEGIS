@@ -1899,3 +1899,139 @@ class Cycles120To124Tests(unittest.TestCase):
         validate_key_record(KeyRecord(
             "x25519", (p - 2).to_bytes(32, "little")))
         validate_key_record(KeyRecord("x25519", bytes([7]) * 32))
+
+    def test_178_surface_search_query_bound(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        calls = []
+        class Spy:
+            def search(self, q):
+                calls.append(q); return ()
+            def fetch(self, ref): raise ValueError(ref)
+        e = EmbeddedAurix(SingleSurface(), Spy())
+        for bad in ("", "  ", "x" * 513, None, 7):
+            with self.assertRaises(ValueError):
+                e.search(bad)  # type: ignore[arg-type]
+        self.assertEqual(calls, [])
+        self.assertEqual(e.search("x" * 512), ())
+
+    def test_179_offline_search_result_cap(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        def eng(n):
+            return OfflineFirstEngine([ContentItem(
+                f"aurix:i{i}", "T", "corpo comum", ())
+                for i in range(n)])
+        self.assertEqual(len(eng(256).search("comum")), 256)
+        with self.assertRaises(ValueError):
+            eng(257).search("comum")
+
+    def _bad_aliases(self, bads) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in bads:
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+
+    def test_180_namespace_inserted_letter_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("gxoogle", "facexbook", "supxport",
+                           "meu-gxoogle"))
+        self.assertEqual(normalize_alias("loja"), "loja")
+        self.assertEqual(normalize_alias("metodo"), "metodo")
+
+    def test_181_overlay_fragment_secret(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("https://loja.aegis/cb#access_token=abc123xyz",
+                    "https://loja.aegis/x;api_key=abc123xyz"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "https://loja.aegis/guia#secao-2"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_182_pq_x448_noncanonical(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        p = (1 << 448) - (1 << 224) - 1
+        for u in (p, (1 << 448) - 1):
+            key = u.to_bytes(56, "little")
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord("x448", key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    "ml-kem-768+x448", bytes([7]) * 1184 + key))
+        validate_key_record(KeyRecord(
+            "x448", (p - 2).to_bytes(56, "little")))
+        validate_key_record(KeyRecord("x448", bytes([7]) * 56))
+
+    def test_183_surface_reserved_subdomain(self) -> None:
+        from anonlab.model import (EmbeddedAurix, SingleSurface,
+                                   TabWorkspace)
+        for bad in ("x.aurix.embedded", "aurix.embedded.evil"):
+            with self.assertRaises(ValueError):
+                SingleSurface().open_space(bad)
+            with self.assertRaises(ValueError):
+                TabWorkspace().open_tab(bad)
+        s = SingleSurface(); s.open_space("loja.aegis")
+        self.assertTrue(EmbeddedAurix(s).space_id)
+
+    def test_184_offline_prefetch_cached_budget(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        items = {r: ContentItem(f"aurix:{r}", r, "corpo", ())
+                 for r in "abc"}
+        root = ContentItem("aurix:root", "R", "corpo",
+                           ("aurix:a", "aurix:b", "aurix:c"))
+        e = OfflineFirstEngine([root, items["a"]])
+        class Src:
+            def fetch(self, ref): return items[ref[-1]]
+            def search(self, q): return ()
+        self.assertEqual(e.prefetch(Src(), "aurix:root", budget=1), 1)
+        self.assertIn("aurix:b", e.refs())
+        self.assertNotIn("aurix:c", e.refs())
+
+    def test_185_namespace_substituted_letter_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("gooqle", "facebooq", "amazom",
+                           "supporx"))
+        for ok in ("loja", "metodo", "suporte"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_186_overlay_digest_proxy_auth(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ('Authorization: Digest username="u", '
+                    'response="abc123"',
+                    "Proxy-Authorization: Basic dXNlcjpwYXNz"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "resumo digest da semana sem credencial"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_187_pq_ml_kem_zero_parts(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            for key in (bytes(size - 32) + bytes([7]) * 32,
+                        bytes([7]) * (size - 32) + bytes(32)):
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(kem, key))
+                with self.assertRaises(ValueError):
+                    validate_key_record(KeyRecord(
+                        kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+            validate_key_record(KeyRecord(
+                kem + "+x25519", bytes([7]) * (size + 32)))
