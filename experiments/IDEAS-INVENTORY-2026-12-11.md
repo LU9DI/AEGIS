@@ -5465,3 +5465,86 @@ controle legitimo previo). Testes: 348-367 20/20
 273/274, 1 erro ambiente pre-existente (cryptography
 ausente). 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+Pre-registro 368-387 (2026-12-14, antes de implementar;
+abaixo do limiar = reprovado/revertido no ciclo):
+368 superficie: ref local com | < > & recusado antes da
+engine; ref legitimo abre.
+369 offline: item com quebra/tab/CR no titulo recusado;
+corpo multilinha legitimo entra.
+370 namespace: curto marca/reservado + reembolso/refund
+concatenado (metareembolso, refundmeta) recusado
+normalize/status/register, claim nao verifica;
+lojareembolso ok.
+371 overlay: prontuario/medical record rotulado
+recusado paste+confirmacao; texto legitimo passa.
+372 PQ (sem claim PQ): ml-kem com coeficientes t todos
+multiplos de 37 recusado puro/hibrido; legitimo valida.
+373 superficie: ref local com aspas/backtick recusado
+antes da engine; ref legitimo abre.
+374 offline: corpo com CR isolado (sobrescrita de linha)
+recusado; CRLF e LF legitimos entram.
+375 namespace: curto + assinatura/subscription
+concatenado (metaassinatura, subscriptionmeta) recusado
+normalize/status/register, claim nao verifica;
+lojaassinatura ok.
+376 overlay: diagnostico/diagnosis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+377 PQ (sem claim PQ): ml-kem com rho de periodo 8
+exato (nao 1/2/4) recusado puro/hibrido; legitimo valida.
+378 superficie: origem rotulo reservado invertido
+(xirua, deddebme, sigea) recusada open+grant;
+outra.aegis abre.
+379 offline: rascunho/fila com controle ESC/NUL/DEL
+recusado sem gravar/enfileirar; texto multilinha ok.
+380 namespace: curto + cancelamento/cancellation
+concatenado (metacancelamento, cancellationmeta)
+recusado normalize/status/register, claim nao verifica;
+lojacancelamento ok.
+381 overlay: medicamento/medication rotulado recusado
+paste+confirmacao; texto legitimo passa.
+382 PQ (sem claim PQ): ml-kem com coeficientes t de
+periodo 9 exato recusado puro/hibrido; legitimo valida.
+383 superficie: origem reservado partido por hifen
+(aur-ix, em-bedded, ae-gis) recusada open+grant;
+outra.aegis e loja-virtual abrem.
+384 offline: construtor engine/stub com items nao
+iteravel recusado ValueError; lista legitima constroi.
+385 namespace: curto + fatura/invoice concatenado
+(metafatura, invoicemeta) recusado
+normalize/status/register, claim nao verifica;
+lojafatura ok.
+386 overlay: alergia/allergy rotulado recusado
+paste+confirmacao; texto legitimo passa.
+387 PQ (sem claim PQ): ml-kem com todos os bytes de rho
+>=128 nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Sem push/merge/deploy.
+
+Veredito 368-387 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 368 ref com |<>& recusado.
+369 titulo com quebra/tab/CR recusado, corpo multilinha
+ok. 370 metareembolso/refundmeta recusados;
+lojareembolso ok. 371 prontuario/medical record
+recusados paste+confirmacao. 372 t multiplo de 37
+recusado puro/hibrido. 373 ref com aspas/backtick
+recusado. 374 corpo CR isolado recusado, CRLF/LF ok.
+375 metaassinatura/subscriptionmeta recusados;
+lojaassinatura ok. 376 diagnostico/diagnosis recusados
+paste+confirmacao. 377 rho periodo 8 exato recusado
+puro/hibrido. 378 xirua/deddebme/sigea recusados
+open+grant, outra.aegis abre. 379 rascunho/fila
+ESC/NUL/DEL recusados sem gravar, multilinha ok.
+380 metacancelamento/cancellationmeta recusados;
+lojacancelamento ok. 381 medicamento/medication
+recusados paste+confirmacao. 382 t periodo 9 recusado
+puro/hibrido. 383 aur-ix/em-bedded/ae-gis recusados
+open+grant, outra.aegis/loja-virtual abrem. 384
+items nao iteravel ValueError engine/stub, lista ok.
+385 metafatura/invoicemeta recusados; lojafatura ok.
+386 alergia/allergy recusados paste+confirmacao.
+387 rho >=128 nao-constante recusado puro/hibrido.
+Testes: 368-387 20/20; test_simulator 293/294, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

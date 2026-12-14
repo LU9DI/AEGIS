@@ -3849,3 +3849,194 @@ class Cycles120To124Tests(unittest.TestCase):
                 validate_key_record(KeyRecord(
                     kem + "+x25519", key + bytes([7]) * 32))
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_368_surface_ref_pipe_angle_amp(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        for bad in ("aurix:guia|x", "aurix:guia<x>",
+                    "aurix:guia&x"):
+            with self.assertRaisesRegex(ValueError, "not a local"):
+                e.open(bad)
+        self.assertEqual(e.open("aurix:guia").ref, "aurix:guia")
+
+    def test_369_offline_title_control(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for title in ("A\nB", "A\tB", "A\rB"):
+            with self.assertRaises(ValueError):
+                e.put(ContentItem("aurix:a", title, "corpo", ()))
+        self.assertEqual(e.refs(), ())
+        e.put(ContentItem("aurix:a", "A", "linha1\nlinha2", ()))
+        self.assertEqual(e.refs(), ("aurix:a",))
+
+    def test_370_namespace_short_reembolso_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metareembolso", "refundmeta"))
+        self.assertEqual(normalize_alias("lojareembolso"),
+                         "lojareembolso")
+
+    def test_371_overlay_medical_record_labelled(self) -> None:
+        self._overlay_bad(
+            ("prontuario: exemplo", "medical record: exemplo"),
+            "o prontuario do produto esta no arquivo")
+
+    def test_372_pq_ml_kem_coeffs_multiple_of_37(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            key = self._kem_key(size, [37 * (i % 80 + 1)
+                                       for i in range(n)])
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_373_surface_ref_quotes_backtick(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        e = EmbeddedAurix(SingleSurface())
+        for bad in ('aurix:guia"x', "aurix:guia'x",
+                    "aurix:guia`x"):
+            with self.assertRaisesRegex(ValueError, "not a local"):
+                e.open(bad)
+        self.assertEqual(e.open("aurix:guia").ref, "aurix:guia")
+
+    def test_374_offline_body_lone_cr(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        with self.assertRaises(ValueError):
+            e.put(ContentItem("aurix:a", "A", "linha\routra", ()))
+        self.assertEqual(e.refs(), ())
+        e.put(ContentItem("aurix:a", "A", "linha\r\noutra", ()))
+        e.put(ContentItem("aurix:b", "B", "linha\noutra", ()))
+        self.assertEqual(e.refs(), ("aurix:a", "aurix:b"))
+
+    def test_375_namespace_short_assinatura_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaassinatura", "subscriptionmeta"))
+        self.assertEqual(normalize_alias("lojaassinatura"),
+                         "lojaassinatura")
+
+    def test_376_overlay_diagnosis_labelled(self) -> None:
+        self._overlay_bad(
+            ("diagnostico: exemplo", "diagnosis: exemplo"),
+            "o diagnostico do problema esta no relatorio")
+
+    def test_377_pq_ml_kem_rho_period8(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        rho = bytes([11, 47, 83, 129, 201, 55, 170, 90][i % 8]
+                    for i in range(32))
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytes([7]) * (size - 32) + rho
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_378_surface_origin_reversed_reserved(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("xirua", "deddebme", "sigea"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+
+    def test_379_offline_draft_queue_control(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for bad in ("texto\x1b[31m", "texto\x00x", "texto\x7fx"):
+            with self.assertRaises(ValueError):
+                e.save_draft("aurix:a", bad)
+            with self.assertRaises(ValueError):
+                e.queue_action("enviar", bad)
+        self.assertIsNone(e.draft("aurix:a"))
+        self.assertEqual(e.pending_actions, ())
+        e.save_draft("aurix:a", "linha1\nlinha2")
+        self.assertEqual(e.queue_action("enviar", "ok"), 1)
+
+    def test_380_namespace_short_cancelamento_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacancelamento",
+                           "cancellationmeta"))
+        self.assertEqual(normalize_alias("lojacancelamento"),
+                         "lojacancelamento")
+
+    def test_381_overlay_medication_labelled(self) -> None:
+        self._overlay_bad(
+            ("medicamento: exemplo", "medication: exemplo"),
+            "o medicamento do catalogo esta na prateleira")
+
+    def test_382_pq_ml_kem_coeffs_period9(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            n = (size - 32) // 3 * 2
+            pat = [101, 2002, 303, 2404, 505, 2606, 707,
+                   2808, 909]
+            key = self._kem_key(size, [pat[i % 9]
+                                       for i in range(n)])
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_383_surface_origin_hyphen_split_reserved(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        for bad in ("aur-ix", "em-bedded", "ae-gis"):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "outra.aegis", "paste-text", 9_999)
+        self.assertIsInstance(s.open_space("outra.aegis"), int)
+        self.assertIsInstance(s.open_space("loja-virtual"), int)
+
+    def test_384_offline_constructor_non_iterable(self) -> None:
+        from anonlab.model import (ContentItem, LocalAurixStub,
+                                   OfflineFirstEngine)
+        for cls in (OfflineFirstEngine, LocalAurixStub):
+            with self.assertRaises(ValueError):
+                cls(123)
+        item = ContentItem("aurix:a", "A", "corpo", ())
+        self.assertEqual(OfflineFirstEngine([item]).refs(),
+                         ("aurix:a",))
+        self.assertEqual(LocalAurixStub([item]).fetch(
+            "aurix:a").title, "A")
+
+    def test_385_namespace_short_fatura_dressed(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metafatura", "invoicemeta"))
+        self.assertEqual(normalize_alias("lojafatura"),
+                         "lojafatura")
+
+    def test_386_overlay_allergy_labelled(self) -> None:
+        self._overlay_bad(
+            ("alergia: exemplo", "allergy: exemplo"),
+            "a alergia do personagem esta no livro")
+
+    def test_387_pq_ml_kem_rho_high_bit(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        rho = bytes([128 + (37 * i + 11) % 128
+                     for i in range(32)])
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            key = bytes([7]) * (size - 32) + rho
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", key + bytes([7]) * 32))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))

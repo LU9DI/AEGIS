@@ -450,7 +450,11 @@ def normalize_alias(alias: object) -> str:
                  "oferta", "offer",  # cycle 355
                  # cycle 360 reprovado/revertido: loja/store
                  # generico bloqueava apiloja legitimo (205)
-                 "garantia", "warranty")  # cycle 365
+                 "garantia", "warranty",  # cycle 365
+                 "reembolso", "refund",  # cycle 370
+                 "assinatura", "subscription",  # 375
+                 "cancelamento", "cancellation",  # 380
+                 "fatura", "invoice")  # cycle 385
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -755,7 +759,13 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:etnia|ethnicity)\s*[:=]\s*\S+"
     r"|\b(?:escolaridade|education[ _-]?level)"
     r"\s*[:=]\s*\S+"
-    r"|\b(?:renda|income)\s*[:=]\s*\S+)")
+    r"|\b(?:renda|income)\s*[:=]\s*\S+"
+    # Cycles 371/376/381/386: labelled health data.
+    r"|\b(?:prontu[a\u00e1]rio|medical[ _-]?record)"
+    r"\s*[:=]\s*\S+"
+    r"|\b(?:diagn[o\u00f3]stico|diagnosis)\s*[:=]\s*\S+"
+    r"|\b(?:medicamento|medication)\s*[:=]\s*\S+"
+    r"|\b(?:alergia|allergy)\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -840,6 +850,15 @@ class TabWorkspace:
         if any(label not in ("aurix", "embedded", "aegis")
                and _dressed(label)
                in ("aurix", "embedded", "aegis", "embeded")
+               for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
+        # Cycle 378: reversed reserved label (xirua,
+        # deddebme, sigea) impersonates the principal.
+        # Cycle 383: hyphen-split reserved label (aur-ix,
+        # em-bedded, ae-gis) likewise.
+        if any(label[::-1] in ("aurix", "embedded", "aegis")
+               or ("-" in label and label.replace("-", "")
+                   in ("aurix", "embedded", "aegis"))
                for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
@@ -983,6 +1002,11 @@ class TabWorkspace:
             raise ValueError("payload exceeds overlay size bound")
         if any(c in _SPOOF_CHARS for c in text):  # cycle 289
             raise ValueError("payload has spoofing characters")
+        # Cycle 379: terminal control (ESC/NUL/DEL) in
+        # draft/queue/overlay payload; newline/tab/CR legal.
+        if any((ord(c) < 32 and c not in "\n\t\r")
+               or ord(c) == 127 for c in text):
+            raise ValueError("payload has control characters")
         if _CREDENTIAL_PATTERNS.search(text):
             raise PermissionError(
                 "payload looks like a credential; refusing to paste")
@@ -1293,7 +1317,8 @@ def _check_local_ref(ref: object) -> str:
             # colon. Cycle 283: authority/matrix dressing.
             or "" in ref[len("aurix:"):].split("/")
             or any(c in ref[len("aurix:"):]
-                   for c in ":@;+=~!*,$^[](){}")  # +348/358
+                   for c in ":@;+=~!*,$^[](){}|<>&\"'`")
+            # +348/358/368/373
             # Cycle 294: spoofing chars in ref/link.
             or any(c in _SPOOF_CHARS for c in ref)
             # Cycle 298: segment edge "-" or "." dressing.
@@ -1316,6 +1341,10 @@ class LocalAurixStub:
 
     def __init__(self, items) -> None:
         self._items: dict[str, ContentItem] = {}
+        try:
+            items = tuple(items)  # cycle 384: fail closed
+        except TypeError:
+            raise ValueError("items must be iterable") from None
         for item in items:
             _validate_content_item(item)  # cycle 339
             if item.ref in self._items:  # cycle 319
@@ -1511,7 +1540,10 @@ class OfflineFirstEngine:
         self._codec = codec if codec is not None else ZlibCacheCodec()
         self.version = 0
         self.pending_sync = False
-        items = tuple(items)
+        try:
+            items = tuple(items)  # cycle 384: fail closed
+        except TypeError:
+            raise ValueError("items must be iterable") from None
         if all(isinstance(i, ContentItem) for i in items) \
                 and len({i.ref for i in items}) != len(items):
             raise ValueError("duplicate refs in cache")  # 314
@@ -1868,6 +1900,15 @@ def _validate_content_item(item: object) -> ContentItem:
            or c in _SPOOF_CHARS  # cycle 279
            for c in item.title + item.body):
         raise ValueError("content item has control characters")
+    # Cycle 369: title is one display line; newline/tab/CR
+    # in it is layout spoofing (body multiline stays legal).
+    # Cycle 374: lone CR in body overwrites the line;
+    # CRLF/LF stay legal.
+    if any(ord(c) < 32 or ord(c) == 127 for c in item.title) \
+            or any(c == "\r" and (i + 1 == len(item.body)
+                                   or item.body[i + 1] != "\n")
+                   for i, c in enumerate(item.body)):
+        raise ValueError("content item has control characters")
     for link in item.links:
         _check_local_ref(link)
     # Cycle 269: self-link is a navigation loop, never
@@ -2038,6 +2079,11 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
                    for i in range(len(coeffs)))
                for d in (1, 2, 4)):
         return True
+    if all(c % 37 == 0 for c in coeffs):  # cycle 372
+        return True
+    if all(coeffs[i] == coeffs[i % 9]  # cycle 382
+           for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 6]  # cycle 322
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2086,6 +2132,15 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 367
             b % 2 == 1 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 377 exact
+            rho0[i] == rho0[i % 8] for i in range(32)) \
+            and not any(all(rho0[i] == rho0[i % d]
+                            for i in range(32))
+                        for d in (1, 2, 4)):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 387
+            b >= 128 for b in rho0):
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
