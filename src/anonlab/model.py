@@ -553,3 +553,91 @@ def can_register_alias(alias: object, claims,
     """Register-click guard: only a conclusively available name."""
     return check_alias_availability(
         alias, claims, existing_lookup) == "available"
+
+
+# --- Single continuous surface, optional tabs (cycle 115) ----------------
+# Lucas's vision: one easy, versatile surface; sites are integrated
+# spaces on it, ending tab separation -- a tab exists only if the
+# user asks for one. A tab here is an optional view/pin over a space
+# with no effect on isolation: each space keeps its own partition,
+# and cross-space integration still requires an explicit scoped,
+# expiring, revocable grant. Same surface grants nothing by itself.
+# Delegates to TabWorkspace so grant/overlay rules stay in one place.
+class SingleSurface:
+    """Spaces on one surface; zero tabs by default."""
+
+    def __init__(self) -> None:
+        self._ws = TabWorkspace()
+        self._spaces: list[int] = []  # space ids, surface order
+        self._pins: dict[int, int] = {}  # space id -> tab view id
+        self._next_tab = 1
+
+    def open_space(self, origin: str) -> int:
+        space_id = self._ws.open_tab(origin)
+        self._spaces.append(space_id)
+        return space_id
+
+    def spaces(self) -> tuple[int, ...]:
+        return tuple(self._spaces)
+
+    @property
+    def active_space(self) -> int | None:
+        return self._ws.active_tab
+
+    def focus(self, space_id: int) -> None:
+        if space_id not in self._spaces:
+            raise ValueError("unknown space")
+        self._ws.switch_tab(space_id)
+
+    def close_space(self, space_id: int) -> None:
+        if space_id not in self._spaces:
+            raise ValueError("unknown space")
+        self._ws.close_tab(space_id)  # revokes its grants
+        self._spaces.remove(space_id)
+        self._pins.pop(space_id, None)
+
+    def partition(self, space_id: int) -> str:
+        if space_id not in self._spaces:
+            raise ValueError("unknown space")
+        return self._ws.partition(space_id)
+
+    def grant(self, source_origin: str, target_origin: str,
+              scope: str, expires_at: int) -> TabGrant:
+        return self._ws.grant(source_origin, target_origin, scope,
+                              expires_at)
+
+    def revoke(self, grant: TabGrant) -> None:
+        self._ws.revoke(grant)
+
+    def transfer_selection(self, source_space: int,
+                           target_space: int, text: str, *,
+                           now: int) -> str:
+        if (source_space not in self._spaces
+                or target_space not in self._spaces):
+            raise PermissionError("source or target space is closed")
+        return self._ws.transfer_selection(
+            source_space, target_space, text, now=now)
+
+    def overlay_paste(self, space_id: int, text: str, *,
+                      now: int) -> str:
+        if space_id not in self._spaces:
+            raise PermissionError("overlay space is closed")
+        return self._ws.overlay_paste(space_id, text, now=now)
+
+    # Optional tabs: user-requested view/pin only. Pinning or
+    # unpinning never alters grants, partitions, or focus.
+    def tabs(self) -> tuple[int, ...]:
+        return tuple(self._pins.values())
+
+    def pin_tab(self, space_id: int) -> int:
+        if space_id not in self._spaces:
+            raise ValueError("unknown space")
+        if space_id not in self._pins:
+            self._pins[space_id] = self._next_tab
+            self._next_tab += 1
+        return self._pins[space_id]
+
+    def unpin_tab(self, space_id: int) -> None:
+        if space_id not in self._pins:
+            raise ValueError("space has no tab")
+        del self._pins[space_id]

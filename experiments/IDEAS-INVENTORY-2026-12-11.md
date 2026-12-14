@@ -4010,3 +4010,39 @@ claim conhecido vence DNS negativo. Residual: lista
 de marcas e curta (nao e registro juridico); lookup
 real DNS/registro e sua confiabilidade fora do ciclo
 (stub injetavel). Sem claim privacidade/ZK. So local.
+
+## Ciclo 115: superficie unica continua, abas opcionais — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Visao Lucas: integrar a internet unica/facil/versatil
+acabando a separacao de abas; aba so se o usuario
+quiser. Superficie unica continua, sites como espacos
+integrados, abas opcionais. Registrado no README
+(substitui "integrated tabs" do ciclo 113). Desenho:
+modelo SingleSurface sobre o TabWorkspace existente
+(reusa grant/particao/overlay, sem modulo novo):
+espacos coexistem e foco move sem nenhuma aba;
+aba = pin/view opcional do usuario sobre um espaco,
+sem efeito em particao/grant/foco. Superficie unica
+NAO e confianca: isolamento por espaco mantido,
+cross-space so via grant explicito com escopo/
+expiracao/revogacao. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: >=2 espacos coexistem,
+foco move e transferencia com grant funciona com
+ZERO abas; negado 100% fail-closed sem grant,
+expirado, revogado, escopo/direcao errados, espaco
+fechado/desconhecido (mesma superficie nao libera);
+particoes distintas por espaco; pin/unpin de aba
+opcional nao altera grant/particao/foco nem cria
+permissao; fechar espaco revoga grants e remove pin.
+Abaixo=reprovado (reverter).
+Resultado ciclo 115 (2026-12-14, local): APROVADO —
+2 espacos coexistem/foco/transferencia com grant com
+zero abas; sem grant/direcao errada/expirado/revogado/
+espaco fechado negados (superficie nao libera);
+particoes distintas; pin/unpin opcional idempotente
+sem alterar grant/particao/foco nem criar permissao;
+fechar espaco revoga grant, remove pin, reabrir mesma
+origem nao herda. 43 modulos/29 test files mantidos.
+Residual: modelo, nao browser/UI; espacos reais,
+renderizacao continua e isolamento de processo fora
+do ciclo. Proximos ciclos: namespace/overlay/PQ.
+Sem claim privacidade/ZK. So local, sem push.

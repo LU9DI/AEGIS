@@ -461,3 +461,68 @@ class ExistingNameAvailabilityTests(unittest.TestCase):
             "nome-livre", [claim], stub_dns), "taken")
         self.assertFalse(can_register_alias(
             "nome-livre", [claim], stub_dns))
+
+
+class SingleSurfaceTests(unittest.TestCase):
+    def test_cycle115_threshold(self):
+        from anonlab.model import SingleSurface
+
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        b = s.open_space("ia.aegis")
+        now = 1_000
+        # Spaces coexist, focus moves, zero tabs by default.
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), ())
+        s.focus(a)
+        self.assertEqual(s.active_space, a)
+        s.focus(b)
+        self.assertNotEqual(s.partition(a), s.partition(b))
+        # Same surface grants nothing: denied without grant.
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, b, "ola", now=now)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "ola", now=now)
+        grant = s.grant("loja.aegis", "ia.aegis", "paste-text", 2_000)
+        self.assertEqual(
+            s.transfer_selection(a, b, "ola", now=now), "ola")
+        self.assertEqual(s.tabs(), ())  # still no tab needed
+        # Wrong direction, expiry, revocation: denied.
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(b, a, "ola", now=now)
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, b, "ola", now=2_000)
+        s.revoke(grant)
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, b, "ola", now=now)
+        # Optional tab: pin/unpin alters nothing else, and
+        # pinning alone creates no permission.
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 2_000)
+        part, focus = s.partition(a), s.active_space
+        tab = s.pin_tab(a)
+        self.assertEqual(s.pin_tab(a), tab)  # idempotent
+        self.assertEqual(s.tabs(), (tab,))
+        self.assertEqual(s.overlay_paste(a, "ok", now=now), "ok")
+        self.assertEqual((s.partition(a), s.active_space),
+                         (part, focus))
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, b, "ola", now=now)
+        s.unpin_tab(a)
+        self.assertEqual(s.tabs(), ())
+        self.assertEqual(s.overlay_paste(a, "ok", now=now), "ok")
+        with self.assertRaises(ValueError):
+            s.unpin_tab(a)
+        with self.assertRaises(ValueError):
+            s.pin_tab(999)
+        with self.assertRaises(ValueError):
+            s.focus(999)
+        # Closing a space revokes grants and removes its pin.
+        s.pin_tab(a)
+        s.close_space(a)
+        self.assertEqual(s.tabs(), ())
+        self.assertEqual(s.spaces(), (b,))
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "ola", now=now)
+        c = s.open_space("loja.aegis")
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(c, "ola", now=now)

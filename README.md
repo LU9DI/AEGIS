@@ -10,8 +10,9 @@ The v0.27.4 recovered Python source, tests, design documents, examples, experime
 
 The direction for AEGIS is a fast, super-private browser where:
 
-- **Free unique domains, created in the tab.** Type a name and the tab
-  shows ✓ available / ✗ unavailable; one click registers it. The
+- **Free unique domains, created in the surface.** Type a name and
+  the surface shows ✓ available / ✗ unavailable; one click
+  registers it. The
   canonical name is self-certifying (derived from the owner's public
   key, verifiable offline with no central authority and no payment),
   with a human alias on top whose anti-squatting cost is proportional
@@ -20,10 +21,15 @@ The direction for AEGIS is a fast, super-private browser where:
   third-party brands — show as unavailable and cannot be registered;
   if the existence check is inconclusive, registration fails closed
   instead of guessing.
-- **Integrated tabs.** Moving between tabs is fluid, but each tab keeps
-  its own storage partition by default; cross-tab integration happens
-  only through explicit, scoped, expiring, revocable permission
-  grants between origins.
+- **One continuous surface, tabs optional.** The internet is a
+  single, easy, versatile surface: sites are integrated spaces on
+  that surface, not separate tabs — a tab exists only if the user
+  asks for one (an optional view/pin over a space). Ending the
+  separation of tabs does not end isolation: each space keeps its
+  own storage partition by default, and cross-space integration
+  happens only through explicit, scoped, expiring, revocable
+  permission grants between origins. Being on the same surface
+  grants nothing by itself.
 - **AI inside every site.** An AI web app loads alongside the page and
   a local, permissioned overlay can paste user-selected content into
   the site — without leaking credentials or page content: payloads
@@ -37,7 +43,8 @@ cycles 111–114 measure rather than promise away). Post-quantum
 migration and metadata resistance remain open work. No privacy or
 zero-knowledge claim is made beyond what the experiments in
 `experiments/IDEAS-INVENTORY-2026-12-11.md` actually measure; the
-browser, registry distribution, and overlay above are prototypes and
+browser/surface, registry distribution, and overlay above are
+prototypes and
 models at this stage, not a shipped product.
 
 ## Repository layout
