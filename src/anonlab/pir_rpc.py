@@ -335,6 +335,89 @@ def _canonical_redump(raw: bytes, payload: object) -> bool:
         raise PirRpcProtocolError(
             "message JSON nesting is too deep") from exc
 
+# Printable ASCII minus quote/backslash: exactly the bytes
+# canonical JSON (ensure_ascii) emits raw inside a string.
+_FLAT_STRING_SAFE = bytes(
+    byte for byte in range(0x20, 0x7F)
+    if byte not in (0x22, 0x5C))
+
+
+def _parse_flat_canonical_object(
+        raw: bytes) -> dict[str, object] | None:
+    """Parse a canonical flat str/int dict, or None (cycle 103).
+
+    Honest request/response payloads are flat dicts of str/int
+    and paid json.loads plus the canonical walk on every
+    verify. This accepts only the exact canonical form of
+    such a dict (keys strictly increasing, strings printable
+    ASCII without quote/backslash -- no escapes possible,
+    integers in canonical short form), located with C-speed
+    find/translate, so the result is canonical by
+    construction and identical to the strict parse. Any
+    deviation returns None and the caller runs the existing
+    parse+canonical check, preserving every acceptance,
+    rejection and error message for nested/float/bool/null/
+    escaped/non-ASCII/out-of-order payloads.
+    """
+    if raw == b"{}":
+        return {}
+    if not raw.startswith(b'{"'):
+        return None
+    result: dict[str, object] = {}
+    prev_key: bytes | None = None
+    pos = 2
+    while True:
+        end = raw.find(b'"', pos)
+        if end < 0:
+            return None
+        key_raw = raw[pos:end]
+        if key_raw.translate(None, delete=_FLAT_STRING_SAFE) \
+                or (prev_key is not None
+                    and key_raw <= prev_key):
+            return None
+        prev_key = key_raw
+        if raw[end + 1:end + 2] != b":":
+            return None
+        pos = end + 2
+        if raw[pos:pos + 1] == b'"':
+            end = raw.find(b'"', pos + 1)
+            if end < 0:
+                return None
+            value_raw = raw[pos + 1:end]
+            if value_raw.translate(
+                    None, delete=_FLAT_STRING_SAFE):
+                return None
+            value: object = value_raw.decode("ascii")
+            pos = end + 1
+        else:
+            comma = raw.find(b",", pos)
+            brace = raw.find(b"}", pos)
+            ends = [idx for idx in (comma, brace) if idx >= 0]
+            if not ends:
+                return None
+            end = min(ends)
+            token = raw[pos:end]
+            digits = token[1:] if token[:1] == b"-" else token
+            if not digits or len(digits) > 18 \
+                    or not digits.isdigit() \
+                    or (len(digits) > 1
+                        and digits[:1] == b"0") \
+                    or token == b"-0":
+                return None
+            value = int(token)
+            pos = end
+        result[key_raw.decode("ascii")] = value
+        separator = raw[pos:pos + 1]
+        if separator == b",":
+            if raw[pos + 1:pos + 2] != b'"':
+                return None
+            pos += 2
+            continue
+        if separator == b"}" and pos == len(raw) - 1:
+            return result
+        return None
+
+
 # Cycle 85: the signed envelope _signed_envelope emits is a
 # fixed template around the canonical payload.
 _SIGNED_ENVELOPE_PREFIX = b'{"mac":"'
@@ -382,11 +465,15 @@ def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]
     if not hmac.compare_digest(
             supplied_mac.decode("ascii"), expected_mac):
         raise PirRpcProtocolError("message authentication failed")
-    payload = _parse_envelope_json(payload_raw)
-    if not isinstance(payload, dict):
-        raise PirRpcProtocolError("invalid message envelope fields")
-    if not _is_canonical_json(payload_raw, payload):
-        raise PirRpcProtocolError("message authentication failed")
+    payload = _parse_flat_canonical_object(payload_raw)
+    if payload is None:
+        payload = _parse_envelope_json(payload_raw)
+        if not isinstance(payload, dict):
+            raise PirRpcProtocolError(
+                "invalid message envelope fields")
+        if not _is_canonical_json(payload_raw, payload):
+            raise PirRpcProtocolError(
+                "message authentication failed")
     return payload
 
 
@@ -473,6 +560,65 @@ def _response_body(answer: bytes, *, server_id: str,
     return b"".join(parts)
 
 
+def _request_body(query: bytes, *, server_id: str,
+                  nonce_text: str, issued_at: int,
+                  session_text: str | None = None,
+                  threshold_mode: str | None = None,
+                  share_x: int | None = None,
+                  reply_pk: bytes | None = None) -> bytes:
+    """Canonical request JSON by template (cycle 102).
+
+    Mirror of _response_body for the client request: every
+    field's alphabet is validated before this runs (query/
+    reply_pk base64-encoded here, nonce/session canonical
+    base64, server_id [A-Za-z0-9-_], threshold_mode from
+    THRESHOLD_MODES), so assembling sorted keys around the
+    base64 query bytes is byte-identical to _canonical_json
+    of the equivalent dict, without the dict, the query's
+    decode-to-str, or the frame-sized dump/type walk. The
+    safe-alphabet re-check on the small fields keeps a
+    future caller from injecting template structure.
+    """
+    for value in (server_id, nonce_text, session_text,
+                  threshold_mode):
+        if value is not None and (
+                not isinstance(value, str) or not value
+                or any(ch not in _RESPONSE_SAFE
+                       for ch in value)):
+            raise PirRpcProtocolError(
+                "request field is not template-safe")
+    if type(issued_at) is not int \
+            or (share_x is not None
+                and type(share_x) is not int) \
+            or type(query) is not bytes \
+            or (reply_pk is not None
+                and type(reply_pk) is not bytes) \
+            or (threshold_mode is None) != (share_x is None):
+        raise PirRpcProtocolError(
+            "request field is not template-safe")
+    parts = [b'{"issued_at":',
+             str(issued_at).encode("ascii"),
+             b',"nonce":"', nonce_text.encode("ascii"),
+             b'","protocol":"', PROTOCOL.encode("ascii"),
+             b'","query":"', base64.b64encode(query), b'"']
+    if threshold_mode is not None:
+        parts += [b',"query_mode":"',
+                  threshold_mode.encode("ascii"), b'"']
+    if reply_pk is not None:
+        parts += [b',"reply_pk":"',
+                  base64.b64encode(reply_pk), b'"']
+    parts += [b',"server_id":"', server_id.encode("ascii"),
+              b'"']
+    if session_text is not None:
+        parts += [b',"session":"',
+                  session_text.encode("ascii"), b'"']
+    if share_x is not None:
+        parts += [b',"share_x":',
+                  str(share_x).encode("ascii")]
+    parts += [b"}"]
+    return b"".join(parts)
+
+
 _TLS_ENVELOPE_PREFIX = b'{"payload":'
 
 
@@ -497,12 +643,15 @@ def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> 
             or not raw.endswith(b"}}"):
         raise PirRpcProtocolError("invalid TLS message envelope")
     payload_raw = raw[len(prefix):-1]
-    payload = _parse_envelope_json(payload_raw)
-    if not isinstance(payload, dict):
-        raise PirRpcProtocolError("invalid TLS message payload")
-    if not _is_canonical_json(payload_raw, payload):
-        raise PirRpcProtocolError(
-            "TLS message payload is not canonical JSON")
+    payload = _parse_flat_canonical_object(payload_raw)
+    if payload is None:
+        payload = _parse_envelope_json(payload_raw)
+        if not isinstance(payload, dict):
+            raise PirRpcProtocolError(
+                "invalid TLS message payload")
+        if not _is_canonical_json(payload_raw, payload):
+            raise PirRpcProtocolError(
+                "TLS message payload is not canonical JSON")
     return payload
 
 
@@ -1119,6 +1268,9 @@ def _hybrid_kem_open_parsed(prepared, parsed,
             len(plaintext) - 4 - body_len:
         raise PirRpcProtocolError("invalid hybrid padding")
     body = plaintext[4:4 + body_len]
+    payload = _parse_flat_canonical_object(body)
+    if payload is not None:
+        return payload
     payload = _parse_envelope_json(body)
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid hybrid payload")
@@ -1455,6 +1607,56 @@ class _DurableReplayState:
                     self._cache_hasher.copy().digest()):
                 return self._cache_entries
         raw = self._read_locked(size)
+        if self._cache_entries is not None \
+                and len(raw) == size > self._cache_size \
+                and hmac.compare_digest(
+                    hashlib.sha256(
+                        raw[:self._cache_size]).digest(),
+                    self._cache_hasher.copy().digest()):
+            # Cycle 104: an overlapping process appended.
+            # The prefix is byte-identical to the cached
+            # parse (SHA-256 verified, same exactness as the
+            # same-size path), so only the appended tail is
+            # parsed and merged instead of re-parsing the
+            # whole log under the flock on every alternated
+            # request. A divergent prefix (compaction plus
+            # append, tampering) falls through to the full
+            # parse below; a corrupt tail raises before the
+            # cache is touched.
+            tail = raw[self._cache_size:]
+            tail_entries = self._parse_locked(tail)
+            entries = self._cache_entries
+            merged = len(entries) + sum(
+                nonce not in entries
+                for nonce in tail_entries)
+            if merged > 2 * self._capacity:
+                raise ValueError(
+                    "replay state exceeds configured capacity")
+            changes = []
+            for nonce, expiry in tail_entries.items():
+                previous = entries.get(nonce)
+                if previous is None or expiry > previous:
+                    entries[nonce] = expiry
+                    changes.append((previous, expiry))
+            if len(changes) <= 64:
+                # Keep expiries sorted incrementally; a
+                # resort per alternated request would hand
+                # back much of the tail-parse saving.
+                for previous, expiry in changes:
+                    if previous is not None:
+                        del self._cache_expiries[
+                            bisect.bisect_left(
+                                self._cache_expiries, previous)]
+                    bisect.insort(
+                        self._cache_expiries, expiry)
+            else:
+                self._cache_expiries = sorted(
+                    entries.values())
+            hasher = self._cache_hasher.copy()
+            hasher.update(tail)
+            self._cache_hasher = hasher
+            self._cache_size = len(raw)
+            return entries
         entries = self._parse_locked(raw)
         self._cache_entries = entries
         self._cache_expiries = sorted(entries.values())
@@ -2174,33 +2376,33 @@ async def _query_endpoint(
     threshold_mode: str = "gf256-shamir-v1",
 ) -> tuple[bytes, str]:
     nonce_text = base64.b64encode(secrets.token_bytes(NONCE_BYTES)).decode("ascii")
-    payload: dict[str, object] = {
-        "protocol": PROTOCOL,
-        "server_id": endpoint.server_id,
-        "nonce": nonce_text,
-        "issued_at": int(time.time()),
-        "query": base64.b64encode(query).decode("ascii"),
-    }
     session_text = None
     if session is not None:
         session_text = base64.b64encode(session).decode("ascii")
-        payload["session"] = session_text
-    if threshold_share_x is not None:
-        payload["query_mode"] = threshold_mode
-        payload["share_x"] = threshold_share_x
     hybrid_reply_prepared = None
+    reply_pk = None
     if endpoint.hybrid_public_key is not None:
         reply_pk, hybrid_reply_prepared = \
             _generate_hybrid_reply_keypair()
-        payload["reply_pk"] = base64.b64encode(
-            reply_pk).decode("ascii")
-        frame = _hybrid_kem_seal(
-            endpoint.hybrid_public_key, payload,
+    # Cycle 102: template body, no dict/dump on either
+    # transport (byte-identical to the dict form).
+    body = _request_body(
+        query, server_id=endpoint.server_id,
+        nonce_text=nonce_text, issued_at=int(time.time()),
+        session_text=session_text,
+        threshold_mode=(threshold_mode
+                        if threshold_share_x is not None
+                        else None),
+        share_x=threshold_share_x, reply_pk=reply_pk)
+    if endpoint.hybrid_public_key is not None:
+        frame = _hybrid_kem_seal_body(
+            endpoint.hybrid_public_key, body,
             _REQUEST_DOMAIN,
             pad_bytes=endpoint.hybrid_pad_bytes,
             prevalidated=True)
     else:
-        frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
+        frame = _pack_transport_envelope_body(
+            body, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
     try:
         reader, writer = await asyncio.wait_for(

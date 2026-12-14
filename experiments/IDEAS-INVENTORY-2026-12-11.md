@@ -3558,3 +3558,110 @@ response_body/signed_envelope/hybrid 45/45. Residual:
 request do cliente ainda monta dict+dumps (query bem
 menor que answer); parse honesto O(n). Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 102: request do cliente por template sem dump — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 101: _query_endpoint monta dict, b64-decodifica
+query/reply_pk p/ str e paga dump canonico (HMAC/TLS) ou dump
++ type walk (hybrid) por request; query 64KiB (mascara de
+524288 itens) baseline pack HMAC medido neste clone. Todos os
+campos tem alfabeto/forma validados (nonce/session/reply_pk
+base64 canonico, server_id validado no endpoint, query_mode
+de THRESHOLD_MODES, issued_at/share_x inteiros). Desenho:
+_request_body monta bytes canonicos (chaves ordenadas) direto
+do b64 em bytes; _query_endpoint consome via
+_pack_transport_envelope_body/_hybrid_kem_seal_body; caminho
+dict publico inalterado. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: corpo byte-identico ao
+_canonical_json do dict equivalente em todas as combinacoes
+(session/threshold/reply_pk); frames HMAC/TLS byte-identicos
+ao caminho dict; hybrid selado do corpo abre p/ o mesmo
+payload; 0 chamadas a _canonical_json na montagem+pack;
+mediana montagem+pack HMAC query 64KiB >=30% abaixo do
+caminho dict na mesma rodada (intercalado); campo fora do
+alfabeto seguro rejeita; regressao RPC direcionada verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 102 (2026-12-14, local): APROVADO — corpo/
+frames HMAC/TLS byte-identicos em todas as combinacoes
+session/threshold/reply_pk, hybrid do corpo abre p/ o mesmo
+payload, 0 dumps na montagem+pack, campo fora do alfabeto
+rejeita; montagem+pack HMAC query 64KiB mediana intercalada
+0,195ms vs 0,426ms do caminho dict (-54%, limiar -30%).
+test_pir_rpc completo 131/131. Residual: parse honesto O(n)
+(parse+canon ~0,67ms de 1,1ms no verify 256KiB); durable
+replay reparseia tudo em append externo. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 103: parse flat canonico sem json.loads — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual: payload honesto (request/response, sempre dict flat
+str/int) paga json.loads C + walk canonico Python no verify
+HMAC/TLS/hybrid: resposta 256KiB parse 0,433ms + canon
+0,237ms de 1,10ms do verify total neste clone. Desenho:
+_parse_flat_canonical_object aceita SO a forma canonica flat
+(chaves ASCII imprimiveis sem escape, estritamente crescentes;
+valores string ASCII imprimivel sem quote/backslash ou inteiro
+canonico curto) via find/translate em C, devolvendo o mesmo
+dict — canonico por construcao. Qualquer desvio (nested,
+float, bool/null, escape, nao-ASCII, chave fora de ordem/
+duplicada, inteiro longo/-0/leading-zero) retorna None e o
+caminho atual (parse estrito + _is_canonical_json) decide,
+preservando exatamente aceitacoes/rejeicoes e mensagens.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: dict identico ao parse atual
+p/ request/response honestos (todas combinacoes opcionais);
+desvios acima caem no fallback (contado) com veredito
+identico ao atual; verify HMAC resposta 256KiB mediana
+intercalada >=25% abaixo do caminho atual; regressao RPC
+direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 103 (2026-12-14, local): APROVADO — dict
+identico p/ honestos, desvios (nested/float/bool/null/
+escape/nao-ASCII/fora-de-ordem/duplicada/-0/leading-zero/
+inteiro longo) no fallback com veredito identico, 0
+json.loads no honesto; verify HMAC 256KiB mediana
+intercalada 1,657ms vs 4,631ms forcando fallback (-64%,
+limiar -25%; carga variavel). HybridKemEnvelopeTests
+45/45 (contagem de parse inner da rotacao atualizada p/ 0).
+Residual: payload nao-flat honesto segue parse+canon;
+durable replay reparseia tudo em append externo; ct
+forma-certa decodifica pos-exchange pre-AEAD (inerente:
+decode necessario p/ decrypt, mover p/ pos-decap so
+encarece ct malformado). Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
+
+## Ciclo 104: durable replay append externo sem reparse total — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 99: cache verificado por read+SHA-256 so
+quando o tamanho nao muda; append de processo sobreposto
+(rotacao old/new, o caso que o flock existe p/ cobrir) muda
+o tamanho e forca reparse Python do log inteiro sob flock:
+20k entradas/1,56MB load-parse mediano 99ms neste clone
+(~330ms extrapolado no cap 65.536), bloqueando o outro
+processo, a cada request alternado. Desenho exato, sem
+enfraquecer verificacao: arquivo cresceu e SHA-256 do
+prefixo == hasher do cache => parse so do tail appendado e
+merge (max expiry, bound 2*capacity, expiries ordenadas);
+prefixo divergente (compactacao+append, adulteracao) =>
+reparse total como hoje; tail corrompido => fail-closed sem
+tocar o cache; encolheu => reparse total. Read+SHA O(bytes)
+em C permanece (stat/mtime nao e verificacao exata: rewrite
+same-size dentro do tick de timestamp passaria). Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: append externo de 1 entrada
+em 20k detecta replay do nonce appendado e load mediano
+intercalado >=10x abaixo do reparse total forcado na mesma
+rodada; prefixo adulterado com crescimento reparseia e
+detecta; tail corrompido fail-closed e cache intacto p/
+load seguinte apos correcao externa; testes durable/replay
+existentes verdes. Abaixo=reprovado (reverter).
+Resultado ciclo 104 (2026-12-14, local): APROVADO — append
+externo em 20k entradas: load mediano intercalado 3,61ms
+vs 79,57ms do reparse total forcado (22x, limiar 10x; so o
+tail de 78B parseado, prefixo SHA-256 verificado), replay
+do nonce appendado detectado, prefixo adulterado com
+crescimento reparseia e detecta, tail corrompido
+fail-closed com cache intacto. Durable/replay direcionado
+verde; test_pir_rpc completo 133/133 (contagem de parse do
+ciclo 87 atualizada p/ 0 no honesto flat, ciclo 103).
+Residual: read+SHA-256 O(bytes) em C por accept permanece
+(verificacao exata; stat/mtime rejeitado como verificacao);
+fsync por accept domina o durable em disco real; payload
+nao-flat segue parse+canon. Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.

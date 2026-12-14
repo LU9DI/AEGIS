@@ -599,11 +599,12 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("authentication failed",
                               str(ctx.exception))
             self.assertEqual(calls, [])
-            # Honest frames still parse exactly once.
+            # Honest flat frames need no json parse at all
+            # (cycle 103 flat canonical parse, post-MAC).
             self.assertEqual(
                 _verify_envelope(raw, key, _REQUEST_DOMAIN),
                 payload)
-            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(calls), 0)
         # Same malformed inners, valid MAC: post-MAC parse /
         # canonical checks still reject every one (the 5000-
         # deep inner is valid canonical JSON, so the post-MAC
@@ -974,6 +975,63 @@ class DurableReplayNonceValidationTests(unittest.TestCase):
             self.assertEqual(state.stat().st_size, 0)
             durable.accept(b"\x01" * 32, 2_000.0, 1_000.0)
             self.assertEqual(len(durable.load()), 1)
+
+
+class DurableReplayTailParseTests(unittest.TestCase):
+    def test_external_append_tail_parse_and_tamper(self):
+        # Cycle 104: external append parses only the tail
+        # (prefix SHA-verified); divergent prefix re-parses
+        # fully; corrupt tail fails closed, cache intact.
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            with open(state, "w") as handle:
+                for i in range(2000):
+                    handle.write(f"{i:064x} 9999999999.0\n")
+            durable = _DurableReplayState(state, 65536)
+            self.assertEqual(len(durable.load()), 2000)
+            parses = []
+            original = durable._parse_locked
+            durable._parse_locked = lambda raw: (
+                parses.append(len(raw)), original(raw))[1]
+            # External append of a fresh nonce.
+            fresh = (999999).to_bytes(32, "big")
+            with open(state, "a") as handle:
+                handle.write(f"{fresh.hex()} 9999999999.0\n")
+            loaded = durable.load()
+            self.assertEqual(len(loaded), 2001)
+            self.assertIn(fresh, loaded)
+            # Only the 78B tail was parsed, not the log.
+            self.assertEqual(parses, [78])
+            with self.assertRaises(PirRpcProtocolError):
+                durable.accept(fresh, 9999999999.0, 1000.0)
+            # Corrupt tail: fail closed, cache untouched;
+            # after external correction the load works.
+            size_before = state.stat().st_size
+            with open(state, "a") as handle:
+                handle.write("garbage\n")
+            with self.assertRaises(ValueError):
+                durable.load()
+            with open(state, "r+") as handle:
+                handle.truncate(size_before)
+            self.assertEqual(len(durable.load()), 2001)
+            # Tampered prefix with growth: full re-parse
+            # sees the tampered entry.
+            raw = bytearray(state.read_bytes())
+            raw[0:64] = f"{424242:064x}".encode()
+            with open(state, "wb") as handle:
+                handle.write(raw)
+                handle.write(
+                    f"{(888888).to_bytes(32, 'big').hex()} "
+                    "9999999999.0\n".encode())
+            parses.clear()
+            loaded = durable.load()
+            self.assertIn((424242).to_bytes(32, "big"), loaded)
+            self.assertNotIn((0).to_bytes(32, "big"), loaded)
+            self.assertEqual(len(loaded), 2002)
+            self.assertGreater(parses[0], 100000)
 
 
 def test_answer_integrity_probe_positive_control():
@@ -3709,8 +3767,9 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                     prepared, frame[4:], _REQUEST_DOMAIN),
                 {"a": 1})
             # 0 outer (cycle 88: template on raw, no JSON)
-            # + 1 inner; both keys still decapsulate.
-            self.assertEqual((parses, decaps), (1, 2))
+            # + 0 inner (cycle 103: flat canonical parse);
+            # both keys still decapsulate.
+            self.assertEqual((parses, decaps), (0, 2))
             for raw in (b'{"x":1}',
                         frame[4:].replace(b'"v":1', b'"v":1 ')):
                 parses = decaps = 0
@@ -5189,3 +5248,146 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(opened["answer"],
                          _b64.b64encode(answer).decode())
         self.assertEqual(opened["server_id"], "replica-a")
+
+    def test_request_body_template_without_dump(self):
+        # Cycle 102: byte-identical body/frames in every
+        # optional-field combination, 0 dumps, hybrid seal
+        # of the body opens to the same payload.
+        import base64 as _b64
+        import itertools
+        query = secrets.token_bytes(4096)
+        reply_pk = secrets.token_bytes(1216)
+        key = secrets.token_bytes(32)
+        for session, threshold, reply in itertools.product(
+                (None, "A" * 43 + "="), (False, True),
+                (None, reply_pk)):
+            body = pir_rpc._request_body(
+                query, server_id="replica-a",
+                nonce_text="A" * 43 + "=",
+                issued_at=1700000000, session_text=session,
+                threshold_mode=("gf256-shamir-v1"
+                                if threshold else None),
+                share_x=3 if threshold else None,
+                reply_pk=reply)
+            payload = {
+                "protocol": pir_rpc.PROTOCOL,
+                "server_id": "replica-a",
+                "nonce": "A" * 43 + "=",
+                "issued_at": 1700000000,
+                "query": _b64.b64encode(query).decode()}
+            if session:
+                payload["session"] = session
+            if threshold:
+                payload["query_mode"] = "gf256-shamir-v1"
+                payload["share_x"] = 3
+            if reply is not None:
+                payload["reply_pk"] = _b64.b64encode(
+                    reply).decode()
+            self.assertEqual(
+                body, pir_rpc._canonical_json(payload))
+            self.assertEqual(
+                pir_rpc._pack_transport_envelope_body(
+                    body, key, _REQUEST_DOMAIN),
+                pir_rpc._pack_transport_envelope(
+                    payload, key, _REQUEST_DOMAIN))
+            self.assertEqual(
+                pir_rpc._pack_transport_envelope_body(
+                    body, None, _REQUEST_DOMAIN),
+                pir_rpc._pack_transport_envelope(
+                    payload, None, _REQUEST_DOMAIN))
+        calls = []
+        original = pir_rpc._canonical_json
+        pir_rpc._canonical_json = lambda v: (
+            calls.append(1), original(v))[1]
+        try:
+            body = pir_rpc._request_body(
+                query, server_id="replica-a",
+                nonce_text="A" * 43 + "=",
+                issued_at=1700000000)
+            pir_rpc._pack_transport_envelope_body(
+                body, key, _REQUEST_DOMAIN)
+            self.assertEqual(calls, [])
+        finally:
+            pir_rpc._canonical_json = original
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._request_body(
+                query, server_id='x","evil":"1',
+                nonce_text="A" * 43 + "=",
+                issued_at=1700000000)
+        pk, sk = pir_rpc.generate_hybrid_kem_keypair()
+        frame = pir_rpc._hybrid_kem_seal_body(
+            pk, body, _REQUEST_DOMAIN)
+        opened = pir_rpc.hybrid_kem_open(
+            sk, frame[4:], _REQUEST_DOMAIN)
+        self.assertEqual(opened["query"],
+                         _b64.b64encode(query).decode())
+        self.assertEqual(opened["server_id"], "replica-a")
+
+    def test_flat_canonical_parse_with_fallback(self):
+        # Cycle 103: honest flat payloads parse identically
+        # without json.loads; every deviation falls back to
+        # the strict parse+canonical check, same verdict.
+        import base64 as _b64
+        key = secrets.token_bytes(32)
+        honest = pir_rpc._response_body(
+            secrets.token_bytes(4096), server_id="replica-a",
+            nonce_text="A" * 43 + "=", item_count=8,
+            record_bytes=4096, snapshot_sha256="a" * 64,
+            session_text="B" * 43 + "=",
+            query_sha256="c" * 64, merkle_root="d" * 64)
+        self.assertEqual(
+            pir_rpc._parse_flat_canonical_object(honest),
+            json.loads(honest))
+        self.assertEqual(
+            pir_rpc._parse_flat_canonical_object(b"{}"), {})
+        self.assertEqual(
+            pir_rpc._parse_flat_canonical_object(
+                b'{"a":-12,"b":"","c":0}'),
+            {"a": -12, "b": "", "c": 0})
+        deviations = [
+            b'{"a":{"b":1}}', b'{"a":1.0}', b'{"a":true}',
+            b'{"a":null}', b'{"a":"\\u0061"}',
+            '{"a":"é"}'.encode(), b'{"b":1,"a":2}',
+            b'{"a":1,"a":2}', b'{"a":-0}', b'{"a":01}',
+            b'{"a":1234567890123456789}', b'{ "a":1}',
+            b'{"a":1 }', b'{"a":[1]}', b'{"a":"x\ty"}',
+            b'[]', b'{"a":NaN}', b'{"a":1,}']
+        for raw in deviations:
+            self.assertIsNone(
+                pir_rpc._parse_flat_canonical_object(raw), raw)
+        calls = []
+        original = pir_rpc._parse_envelope_json
+        pir_rpc._parse_envelope_json = lambda raw: (
+            calls.append(1), original(raw))[1]
+        try:
+            frame = pir_rpc._signed_envelope_body(
+                honest, key, _RESPONSE_DOMAIN)[4:]
+            self.assertEqual(
+                pir_rpc._verify_envelope(
+                    frame, key, _RESPONSE_DOMAIN),
+                json.loads(honest))
+            self.assertEqual(calls, [])
+            # Canonical but not flat: fallback accepts.
+            for raw in (b'{"a":{"b":1}}', b'{"a":1.0}',
+                        b'{"a":true}', b'{"a":null}',
+                        '{"a":"é"}'.replace(
+                            "é", "\\u00e9").encode(),
+                        b'{"a":1234567890123456789}'):
+                frame = pir_rpc._signed_envelope_body(
+                    raw, key, _RESPONSE_DOMAIN)[4:]
+                self.assertEqual(
+                    pir_rpc._verify_envelope(
+                        frame, key, _RESPONSE_DOMAIN),
+                    json.loads(raw), raw)
+            # Non-canonical/invalid: fallback rejects.
+            for raw in (b'{"b":1,"a":2}', b'{"a":1,"a":2}',
+                        b'{"a":-0}', b'{ "a":1}',
+                        b'{"a":NaN}', b'[]'):
+                frame = pir_rpc._signed_envelope_body(
+                    raw, key, _RESPONSE_DOMAIN)[4:]
+                with self.assertRaises(PirRpcProtocolError):
+                    pir_rpc._verify_envelope(
+                        frame, key, _RESPONSE_DOMAIN)
+            self.assertGreater(len(calls), 0)
+        finally:
+            pir_rpc._parse_envelope_json = original
