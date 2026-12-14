@@ -4687,3 +4687,67 @@ Testes: ciclos 178-187 10/10; test_simulator 93/94,
 1 erro ambiente pre-existente (cryptography ausente).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 188-192: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+188 superficie: grant de/para variante reservada
+(x.aurix.embedded, aurix.embedded.evil) recusado;
+grant aurix.embedded legitimo e loja.aegis ok.
+189 offline: busca com query >512/nao-texto recusada
+antes de tokenizar; query 512 e busca legitima ok.
+190 namespace: marca/reservado >=5 invertido
+(elgoog, nimda, meu-elgoog) recusado normalize/
+status/register, claim nao verifica; loja/metodo ok.
+191 overlay: segredo percent-encoded (%61pi_key=,
+api_key%3D, senha%3A) recusado paste+confirmacao;
+URL legitima com %20 passa.
+192 PQ (sem claim PQ): ml-kem com coeficiente t
+>=3329 (encoding invalido, ex. 0xff) recusado puro
+e em hibrido; coeficiente 3328 e legitimo validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 193-197: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+193 superficie: ref local >512 recusado antes de
+chegar a engine; ref de 512 chega a engine e
+conteudo legitimo abre.
+194 offline: flush so entrega a fila inicial
+(sender que enfileira durante flush nao estende o
+flush; novos ficam pendentes em ordem).
+195 namespace: marca/reservado curto (<5) com uma
+letra de prefixo/sufixo (xmeta, apix, rootx,
+meu-metax) recusado normalize/status/register,
+claim nao verifica; loja/metodo/mailbox ok.
+196 overlay: AccountKey=/SharedAccessKey=/sig=
+em query recusados paste+confirmacao; texto
+legitimo sobre assinatura sem valor passa.
+197 PQ (sem claim PQ): u=p-1 (x25519) e u=p448-1
+(x448) recusados puro e em hibrido; u=p-2 e
+legitimos validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 188-197 (2026-12-14): 10/10 aprovados nos
+limiares. 188 grant variante reservada recusado,
+aurix.embedded legitimo transfere. 189 busca offline
+query >512 recusada, 512 ok. 190 elgoog/nimda/
+meu-elgoog recusados normalize/status/register/claim.
+191 segredo percent-encoded recusado paste+
+confirmacao; %20 legitimo passa. 192 ml-kem coef.
+t >=3329 recusado puro/hibrido, 3328 valida. 193 ref
+>512 recusado antes da engine, 512 chega. 194 flush
+so fila inicial, extras pendentes em ordem. 195
+xmeta/apix/rootx/meu-metax recusados; metodo/mailbox
+ok. 196 AccountKey/SharedAccessKey/sig= recusados;
+legitimo passa. 197 u=p-1/p448-1 recusado puro/
+hibrido, p-2 valida. Testes: 188-197 10/10;
+test_simulator 103/104, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.
+Correcao Lucas (2026-12-14, substitui a anterior):
+Aurix E AEGIS funcionam offline trabalhando
+normalmente com conteudo local/sincronizado e
+sincronizacao posterior; nao e so o Aurix embutido.
+Limite honesto: conteudo novo que nunca chegou ao
+dispositivo nao aparece offline. README ajustado;
+implementacao offline existente mantida.

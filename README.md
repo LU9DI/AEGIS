@@ -47,8 +47,12 @@ The direction for AEGIS is a fast, super-private browser where:
   its own storage partition, and moving content to another space
   still requires an explicit scoped, expiring, revocable grant.
   Embedding grants nothing by itself.
-- **Offline-first: the internet, even offline.** AEGIS should
-  keep working normally with no connection: the indexed content
+- **Offline-first: the internet, even offline.** Both Aurix
+  and AEGIS keep working normally with no connection — not
+  only the embedded Aurix: the AEGIS surface and the Aurix
+  content inside it both work offline on local/synchronized
+  content, with synchronization happening later when a
+  connection returns. The indexed content
   cache on the device is complete and navigable offline (search,
   open, follow links, work on local drafts), actions taken
   offline queue locally and flush in order when a connection

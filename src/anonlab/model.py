@@ -333,6 +333,18 @@ def normalize_alias(alias: object) -> str:
                     a != b for a, b in zip(t, n)) == 1:
                 return True
         return False
+    # Cycle 190: reversed >=5 brand/reserved (elgoog,
+    # nimda) is the same impersonation.
+    def _reversed(t: str) -> bool:
+        return len(t) >= 5 and t[::-1] in (
+            _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES)
+    # Cycle 195: short (<5) brand/reserved with a one-letter
+    # prefix/suffix (xmeta, apix, rootx); long names are
+    # already caught by the substring check below.
+    def _short_affix(t: str) -> bool:
+        short = {n for n in _RESERVED_ALIASES
+                 | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+        return t[1:] in short or t[:-1] in short
     def _digit_suffix(t: str) -> bool:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
@@ -342,7 +354,8 @@ def normalize_alias(alias: object) -> str:
             or variant in _OBVIOUS_BRAND_ALIASES
             or _collapse(variant) in collapsed
             or _transposed(variant) or _deleted(variant)
-            or _edit1(variant)
+            or _edit1(variant) or _reversed(variant)
+            or _short_affix(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg)
                    for seg in folded.split("-")) \
@@ -553,7 +566,10 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|token|secret|password|senha)=[^\s&#;]+"
     # Cycle 186: Digest / proxy authorization headers.
     r"|\bproxy-authorization\s*:\s*\S+"
-    r"|\bauthorization\s*:\s*digest\s+\S+)")
+    r"|\bauthorization\s*:\s*digest\s+\S+"
+    # Cycle 196: Azure-style labelled keys, SAS signature.
+    r"|\b(?:accountkey|sharedaccesskey)\s*[:=]\s*\S+"
+    r"|[?&](?:sig|signature|x-amz-signature)=[^\s&#]+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -674,9 +690,16 @@ class TabWorkspace:
         if not isinstance(expires_at, int) or isinstance(
                 expires_at, bool):
             raise ValueError("expires_at must be an integer")
-        grant = TabGrant(self._canonical_origin(source_origin),
-                         self._canonical_origin(target_origin), scope,
-                         expires_at)
+        source = self._canonical_origin(source_origin)
+        target = self._canonical_origin(target_origin)
+        # Cycle 188: no grant to/from a reserved-origin
+        # variant (cycle 183); aurix.embedded itself is the
+        # legitimate embedded principal and stays grantable.
+        if any(o.endswith(".aurix.embedded")
+               or o.startswith("aurix.embedded.")
+               for o in (source, target)):
+            raise ValueError("origin is reserved")
+        grant = TabGrant(source, target, scope, expires_at)
         # Cycle 153: exact duplicate is idempotent; distinct
         # grants are capped (unbounded list = scan/memory DoS).
         if grant in self._grants:
@@ -705,6 +728,21 @@ class TabWorkspace:
         if _CREDENTIAL_PATTERNS.search(text):
             raise PermissionError(
                 "payload looks like a credential; refusing to paste")
+        # Cycle 191: percent-encoding must not smuggle a
+        # labelled secret past the patterns (%61pi_key=,
+        # api_key%3D); decode (bounded rounds) and re-check.
+        if "%" in text:
+            from urllib.parse import unquote as _unquote
+            decoded = text
+            for _ in range(3):
+                nxt = _unquote(decoded)
+                if nxt == decoded:
+                    break
+                decoded = nxt
+                if _CREDENTIAL_PATTERNS.search(decoded):
+                    raise PermissionError(
+                        "payload looks like a credential; "
+                        "refusing to paste")
         return text
 
     def transfer_selection(self, source_tab: int, target_tab: int,
@@ -962,7 +1000,8 @@ class ContentItem:
 def _check_local_ref(ref: object) -> str:
     """Fail closed: only local aurix: refs, no URLs/traversal."""
     if (not isinstance(ref, str) or not ref.startswith("aurix:")
-            or len(ref) <= len("aurix:") or ".." in ref
+            or len(ref) <= len("aurix:") or len(ref) > 512
+            or ".." in ref
             or "//" in ref or any(c.isspace() for c in ref)):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
@@ -1206,8 +1245,11 @@ class OfflineFirstEngine:
             ) from None
 
     def search(self, query: str) -> tuple[ContentItem, ...]:
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("query must be non-empty text")
+        # Cycle 189: bounded query before tokenizing, like
+        # the embedded search bound (cycle 178).
+        if not isinstance(query, str) or not query.strip() \
+                or len(query) > 512:
+            raise ValueError("query must be bounded text")
         hits: set[str] = set()
         for token in re.findall(r"[a-z0-9]+", query.lower()):
             hits |= self._index.get(token, set())
@@ -1342,7 +1384,11 @@ class OfflineFirstEngine:
         """Channel-agnostic: any sender callable; partial failure
         preserves the remaining queue in order."""
         delivered = 0
-        while self._queue:
+        # Cycle 194: only the initially queued actions are
+        # flushed; a sender enqueueing during flush cannot
+        # extend it without bound -- new actions stay queued.
+        remaining = len(self._queue)
+        while remaining > 0 and self._queue:
             try:
                 ok = sender(self._queue[0])
             except Exception:
@@ -1351,6 +1397,7 @@ class OfflineFirstEngine:
                 break
             self._queue.pop(0)
             delivered += 1
+            remaining -= 1
         return delivered
 
     def cache_bytes(self) -> bytes:
@@ -1542,8 +1589,10 @@ def _bad_curve_u(key: bytes, bits: int) -> bool:
     if u in (0, 1):
         return True
     # Cycle 182: x448 non-canonical u >= p448 too.
-    return u >= ((1 << 255) - 19 if bits == 255
-                 else (1 << 448) - (1 << 224) - 1)
+    # Cycle 197: u = p-1 is on the small-order/twist
+    # blacklist too; u = p-2 stays valid.
+    return u >= ((1 << 255) - 20 if bits == 255
+                 else (1 << 448) - (1 << 224) - 2)
 
 
 def _bad_ml_kem(record: "KeyRecord") -> bool:
@@ -1556,7 +1605,16 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         kem -= KEY_ALGORITHM_SIZES[
             record.algorithm.rsplit("+", 1)[1]]
     key = record.public_key[:kem]
-    return not any(key[:-32]) or not any(key[-32:])
+    if not any(key[:-32]) or not any(key[-32:]):
+        return True
+    # Cycle 192: t is 12-bit coefficients mod q=3329
+    # (FIPS 203 encoding); a coefficient >= q (e.g. an
+    # 0xff-filled t) is not a valid encapsulation key.
+    t = key[:-32]
+    return any(
+        (t[i] | ((t[i + 1] & 0x0F) << 8)) >= 3329
+        or ((t[i + 1] >> 4) | (t[i + 2] << 4)) >= 3329
+        for i in range(0, len(t), 3))
 
 
 def validate_key_record(record: object) -> KeyRecord:

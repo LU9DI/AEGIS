@@ -2035,3 +2035,132 @@ class Cycles120To124Tests(unittest.TestCase):
             validate_key_record(KeyRecord(kem, bytes([7]) * size))
             validate_key_record(KeyRecord(
                 kem + "+x25519", bytes([7]) * (size + 32)))
+
+    def test_188_surface_grant_reserved_variant(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        for bad in ("x.aurix.embedded", "aurix.embedded.evil"):
+            with self.assertRaises(ValueError):
+                s.grant(bad, "loja.aegis", "paste-text", 9_999)
+            with self.assertRaises(ValueError):
+                s.grant("loja.aegis", bad, "paste-text", 9_999)
+        e = EmbeddedAurix(s)
+        s.grant("aurix.embedded", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            e.transfer_selection(a, "texto", now=1_000), "texto")
+
+    def test_189_offline_search_query_bound(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo comum", ())])
+        for bad in ("", "  ", "x" * 513, None, 7):
+            with self.assertRaises(ValueError):
+                e.search(bad)  # type: ignore[arg-type]
+        self.assertEqual(len(e.search("comum" + " x" * 253)), 1)
+        self.assertEqual(len(e.search("comum")), 1)
+
+    def test_190_namespace_reversed_brand(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("elgoog", "nimda", "meu-elgoog"))
+        for ok in ("loja", "metodo"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def _overlay_bad(self, bads, ok) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in bads:
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_191_overlay_percent_encoded_secret(self) -> None:
+        self._overlay_bad(
+            ("https://x.aegis/?%61pi_key=segredo123",
+             "api_key%3Dsegredo123", "senha%3Asegredo123"),
+            "https://loja.aegis/guia%20inicial?tema=claro")
+
+    def test_192_pq_ml_kem_coefficient_bound(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        for kem, size in (("ml-kem-512", 800),
+                          ("ml-kem-768", 1184),
+                          ("ml-kem-1024", 1568)):
+            bad = bytes([255]) * size
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, bad))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    kem + "+x25519", bad + bytes([7]) * 32))
+            # Coefficient exactly q=3329 invalid; q-1 valid.
+            over = bytes([1, 13, 0]) + bytes([7]) * (size - 3)
+            edge = bytes([0, 13, 0]) + bytes([7]) * (size - 3)
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(kem, over))
+            validate_key_record(KeyRecord(kem, edge))
+            validate_key_record(KeyRecord(kem, bytes([7]) * size))
+
+    def test_193_surface_ref_bound(self) -> None:
+        from anonlab.model import EmbeddedAurix, SingleSurface
+        calls = []
+        class Spy:
+            def search(self, q): return ()
+            def fetch(self, ref):
+                calls.append(ref); raise ValueError(ref)
+        e = EmbeddedAurix(SingleSurface(), Spy())
+        with self.assertRaises(ValueError):
+            e.open("aurix:" + "x" * 507)  # 513 chars
+        self.assertEqual(calls, [])
+        with self.assertRaises(ValueError):
+            e.open("aurix:" + "x" * 506)  # 512: reaches engine
+        self.assertEqual(len(calls), 1)
+        ok = EmbeddedAurix(SingleSurface())
+        self.assertEqual(ok.open("aurix:inicio").ref, "aurix:inicio")
+
+    def test_194_offline_flush_snapshot(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("enviar", "um"); e.queue_action("enviar", "dois")
+        def sender(item):
+            e.queue_action("enviar", "extra " + item[1])
+            return True
+        self.assertEqual(e.flush_actions(sender), 2)
+        self.assertEqual(
+            [t for _, t in e.pending_actions],
+            ["extra um", "extra dois"])
+
+    def test_195_namespace_short_brand_affix(self) -> None:
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("xmeta", "apix", "rootx", "meu-metax"))
+        for ok in ("loja", "metodo", "mailbox"):
+            self.assertEqual(normalize_alias(ok), ok)
+
+    def test_196_overlay_azure_sas_secret(self) -> None:
+        self._overlay_bad(
+            ("AccountKey=abc123def456ghi789",
+             "SharedAccessKey=abc123def456ghi789",
+             "https://x.aegis/blob?sv=1&sig=abc123def456"),
+            "assinatura do documento sem valor aqui")
+
+    def test_197_pq_curve_u_p_minus_1(self) -> None:
+        from anonlab.model import KeyRecord, validate_key_record
+        p = (1 << 255) - 19
+        key = (p - 1).to_bytes(32, "little")
+        with self.assertRaises(ValueError):
+            validate_key_record(KeyRecord("x25519", key))
+        with self.assertRaises(ValueError):
+            validate_key_record(KeyRecord(
+                "ml-kem-768+x25519", bytes([7]) * 1184 + key))
+        validate_key_record(KeyRecord(
+            "x25519", (p - 2).to_bytes(32, "little")))
+        p448 = (1 << 448) - (1 << 224) - 1
+        key448 = (p448 - 1).to_bytes(56, "little")
+        with self.assertRaises(ValueError):
+            validate_key_record(KeyRecord("x448", key448))
+        with self.assertRaises(ValueError):
+            validate_key_record(KeyRecord(
+                "ml-kem-768+x448", bytes([7]) * 1184 + key448))
+        validate_key_record(KeyRecord(
+            "x448", (p448 - 2).to_bytes(56, "little")))
