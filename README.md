@@ -2,7 +2,7 @@
 
 **AEGIS** stands for **Anonymous Encrypted Garlic-routed Internet Shield**. AEGIS is an actively developed privacy and anonymity network intended for **production use**. The project is currently under construction and testing. This repository includes recovered source code, prototypes, simulations, and validation artifacts that support development toward that production goal. The production objective is real; production readiness has not yet been established.
 
-AEGIS is Lucas's open-source project (see "Authorship, ownership and licensing status" below). The specific open-source license is still pending Lucas's decision: the repository currently has no license file, and `pyproject.toml` intentionally omits a license declaration. Until that license is chosen and added, public visibility alone does not grant reuse rights.
+AEGIS is Lucas's open-source project (see "Authorship, ownership and licensing status" below). AGPL is Lucas's probable license choice (recorded 2026-12-14), but it is **not applied for now** — the final decision comes at the end. The repository currently has no license file, and `pyproject.toml` intentionally omits a license declaration. Until that license is chosen and added, public visibility alone does not grant reuse rights.
 
 The v0.27.4 recovered Python source, tests, design documents, examples, experiment results, and reports are now published as normal Git files. The repository also retains the consolidated recovery ZIP. Eight pre-existing files intentionally differ from the snapshot and were preserved rather than overwritten; their reconciliation is tracked in [Issue #1](https://github.com/LU9DI/AEGIS/issues/1). The original historical Git commit graph has not been reconstructed.
 
@@ -161,15 +161,38 @@ The CI workflow runs on every push to `main`, pull requests, and manual dispatch
 - **CNPJ:** pending — to be recorded here exactly as provided by
   Lucas. No CNPJ is stated in this repository yet, and none
   should be inferred.
-- **License:** PENDING Lucas's decision. The intent is an
-  open-source license compatible with that ownership; no specific
-  license (and no license file or package-metadata declaration)
-  exists yet, and none should be assumed. Before distribution,
-  Lucas chooses the license, its complete text is added, and
-  metadata and notices are reconciled with it. Until then, public
-  visibility alone does not grant reuse rights. Removing current
-  metadata does not retroactively change earlier commits,
-  releases, or rights that may already have been granted.
+- **License:** PENDING Lucas's final decision (recorded
+  2026-12-14): **AGPL is the probable choice, but it is not to
+  be applied for now** — decide at the end. No license file or
+  package-metadata declaration exists yet, and none should be
+  assumed. Before distribution, Lucas chooses the license, its
+  complete text is added, and metadata and notices are
+  reconciled with it. Until then, public visibility alone does
+  not grant reuse rights. Removing current metadata does not
+  retroactively change earlier commits, releases, or rights
+  that may already have been granted.
+
+## Sustainability ideas (recorded 2026-12-14; nothing implemented)
+
+Direction from Lucas: find ways to earn **without necessarily
+charging the end user**; privacy itself is not paywalled. Ideas
+recorded for later evaluation — no billing, pricing, or payment
+code exists or is being added now:
+
+- **Services for organizations:** managed relay/gateway
+  deployments, integration, support/SLA, training, and security
+  review for companies, universities, and NGOs that need a
+  private-network deployment.
+- **Network/infrastructure:** organizations sponsor or operate
+  paid relay capacity and hosting that end users use for free.
+- **Brand/certification:** a compatibility/certification mark
+  and trademark licensing separate from the code license, so
+  third-party products can be verified without forking trust.
+- **Dual licensing (only if AGPL is adopted at the end):** a
+  separate commercial license offered by the rights holder to
+  organizations that cannot use AGPL terms.
+- **Grants and donations:** privacy/open-source funding programs
+  and voluntary contributions.
 
 ## Security caveats
 

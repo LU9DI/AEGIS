@@ -4252,3 +4252,47 @@ Testes: ciclos 120-127 8/8; test_simulator 32/34,
 2 erros de ambiente pre-existentes (cryptography
 ausente; /tmp indisponivel ao sandbox). 43/29.
 Sem claim privacidade/ZK. So local, sem push.
+
+## Ciclos 128-132: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+128 superficie: id de aba/espaco bool/float/str
+(True==1, 1.0==1) recusado em focus/close/partition/
+transfer/overlay/pin, sem fechar/afetar o id 1 legitimo;
+fluxo legitimo intacto.
+129 offline: sync rollback recusado — versao menor
+que a atual, ou igual com itens, aplica 0, cache/
+versao intactos, pending=True; refs duplicadas no
+lote recusadas atomico; re-sync igual sem itens = 0
+pending=False; sync legitimo maior aplica.
+130 namespace: claims container invalido (None/str/
+nao-iteravel) fail-closed — alias_status=unverifiable
+(nunca available), register recusa, resolve=None,
+merge levanta ValueError controlado; view valida ok.
+131 overlay: confirmacao so de Instruction real
+(fake duck-typed origin=user recusado); ttl fora de
+1..3600 recusado; legitimo emite/executa 1x.
+132 PQ (sem claim PQ): chave toda-zero recusada nos
+3 algs; verify de dominio com minimo hybrid recusa
+downgrade x25519/ml-kem-only 2/2 e aceita hybrid;
+verify default inalterado. 43/29 mantidos. Sem claim
+privacidade/ZK. Abaixo=reprovado no ciclo.
+
+Resultado ciclos 128-132 (2026-12-14, local): TODOS
+APROVADOS — 128 id bool/float/str recusado 3/3 em
+focus/close/partition/transfer/overlay/pin, id 1
+intacto, legitimo ok; 129 rollback v3<v5 e igual-com-
+itens aplicam 0 (cache/versao intactos, pending),
+refs duplicadas recusadas atomico, re-sync 0;
+130 claims None/str/42: status unverifiable 3/3,
+register recusa, resolve None, merge ValueError;
+131 fake duck-typed recusado, ttl 0/-1/3601/bool
+recusados, legitimo ttl3600 executa; 132 zero-key
+3/3 recusada, minimo hybrid recusa downgrade 2/2,
+aceita hybrid, default inalterado. README: AGPL
+provavel NAO aplicada (decidir ao final, sem LICENSE/
+metadata) + ideias lucrar sem cobrar usuario final
+(servicos empresas/SLA, infra/rede, marca/certificacao,
+dual licensing se AGPL, grants/doacoes), sem cobranca
+implementada. Testes: ciclos 120-132 13/13;
+test_simulator 38/39, 1 erro ambiente pre-existente
+(cryptography ausente). 43/29. Sem claim privacidade/
+ZK/PQ. So local, sem push.

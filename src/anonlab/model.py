@@ -363,6 +363,12 @@ def alias_status(alias: object, claims) -> str:
         canonical = normalize_alias(alias)
     except ValueError:
         return "invalid"
+    if claims is None or isinstance(claims, (str, bytes)):
+        return "unverifiable"  # cycle 130: never "available"
+    try:
+        claims = list(claims)
+    except TypeError:
+        return "unverifiable"
     owners = {c.public_key for c in claims
               if isinstance(c, AliasClaim) and c.alias == canonical
               and verify_alias_claim(c)}
@@ -377,6 +383,13 @@ def merge_alias_claims(*views):
     Losers stay visible as conflicts; nothing is silently dropped."""
     by_alias: dict[str, list[AliasClaim]] = {}
     for view in views:
+        if view is None or isinstance(view, (str, bytes)):
+            raise ValueError("claim view must be an iterable of claims")
+        try:
+            view = list(view)
+        except TypeError:
+            raise ValueError(
+                "claim view must be an iterable of claims") from None
         for claim in view:
             if verify_alias_claim(claim):
                 by_alias.setdefault(claim.alias, []).append(claim)
@@ -469,12 +482,19 @@ class TabWorkspace:
         self.active_tab = tab_id
         return tab_id
 
+    @staticmethod
+    def _valid_id(value: object) -> bool:
+        # Cycle 128: True == 1 and 1.0 == 1 must not address tab 1.
+        return isinstance(value, int) and not isinstance(value, bool)
+
     def switch_tab(self, tab_id: int) -> None:
-        if tab_id not in self._tabs:
+        if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise ValueError("unknown tab")
         self.active_tab = tab_id
 
     def close_tab(self, tab_id: int) -> None:
+        if not self._valid_id(tab_id):
+            raise ValueError("unknown tab")
         origin = self._tabs.pop(tab_id, None)
         if origin is None:
             raise ValueError("unknown tab")
@@ -488,7 +508,7 @@ class TabWorkspace:
             self.active_tab = next(iter(self._tabs), None)
 
     def partition(self, tab_id: int) -> str:
-        if tab_id not in self._tabs:
+        if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise ValueError("unknown tab")
         return f"partition-{tab_id}"
 
@@ -529,7 +549,10 @@ class TabWorkspace:
     def transfer_selection(self, source_tab: int, target_tab: int,
                            text: str, *, now: int) -> str:
         """Paste user-selected text across tabs, grant required."""
-        if source_tab not in self._tabs or target_tab not in self._tabs:
+        if not self._valid_id(source_tab) \
+                or not self._valid_id(target_tab) \
+                or source_tab not in self._tabs \
+                or target_tab not in self._tabs:
             raise PermissionError("source or target tab is closed")
         self._require_grant(self._tabs[source_tab],
                             self._tabs[target_tab],
@@ -540,15 +563,18 @@ class TabWorkspace:
                                    *, now: int,
                                    ttl: int) -> "OverlayConfirmation":
         """User confirms exact payload+destination; single-use."""
-        if getattr(instruction, "origin", None) != "user":
+        # Cycle 131: a duck-typed fake with origin="user" is not
+        # a user instruction; ttl is bounded (<= 1h).
+        if not isinstance(instruction, Instruction) \
+                or instruction.origin != "user":
             raise PermissionError(
                 "only user-originated instructions are authority")
-        if tab_id not in self._tabs:
+        if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise PermissionError("overlay tab is closed")
         if not isinstance(now, int) or isinstance(now, bool) \
                 or not isinstance(ttl, int) or isinstance(ttl, bool) \
-                or ttl < 1:
-            raise ValueError("now/ttl must be integers, ttl >= 1")
+                or not 1 <= ttl <= 3600:
+            raise ValueError("now/ttl must be integers, 1 <= ttl <= 3600")
         text = self._check_payload(instruction.text)
         self._confirm_counter += 1
         payload_hash = _hashlib.sha256(
@@ -569,7 +595,8 @@ class TabWorkspace:
             getattr(confirmation, "token", None), None)
         if conf is None or conf is not confirmation:
             raise PermissionError("unknown or already-used confirmation")
-        if conf.space_id != tab_id or tab_id not in self._tabs \
+        if not self._valid_id(tab_id) or conf.space_id != tab_id \
+                or tab_id not in self._tabs \
                 or self._tabs[tab_id] != conf.origin:
             raise PermissionError("confirmation destination mismatch")
         if not isinstance(now, int) or isinstance(now, bool) \
@@ -584,7 +611,7 @@ class TabWorkspace:
                       now: int) -> str:
         """AI overlay pasting into its own tab: needs a self-origin
         paste-text grant (explicit user permission), same bounds."""
-        if tab_id not in self._tabs:
+        if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise PermissionError("overlay tab is closed")
         origin = self._tabs[tab_id]
         self._require_grant(origin, origin, "paste-text", now)
@@ -659,19 +686,22 @@ class SingleSurface:
         return self._ws.active_tab
 
     def focus(self, space_id: int) -> None:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise ValueError("unknown space")
         self._ws.switch_tab(space_id)
 
     def close_space(self, space_id: int) -> None:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise ValueError("unknown space")
         self._ws.close_tab(space_id)  # revokes its grants
         self._spaces.remove(space_id)
         self._pins.pop(space_id, None)
 
     def partition(self, space_id: int) -> str:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise ValueError("unknown space")
         return self._ws.partition(space_id)
 
@@ -686,7 +716,9 @@ class SingleSurface:
     def transfer_selection(self, source_space: int,
                            target_space: int, text: str, *,
                            now: int) -> str:
-        if (source_space not in self._spaces
+        if (not TabWorkspace._valid_id(source_space)
+                or not TabWorkspace._valid_id(target_space)
+                or source_space not in self._spaces
                 or target_space not in self._spaces):
             raise PermissionError("source or target space is closed")
         return self._ws.transfer_selection(
@@ -694,13 +726,15 @@ class SingleSurface:
 
     def overlay_paste(self, space_id: int, text: str, *,
                       now: int) -> str:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise PermissionError("overlay space is closed")
         return self._ws.overlay_paste(space_id, text, now=now)
 
     def issue_overlay_confirmation(self, space_id: int, instruction,
                                    *, now: int, ttl: int):
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise PermissionError("overlay space is closed")
         return self._ws.issue_overlay_confirmation(
             space_id, instruction, now=now, ttl=ttl)
@@ -708,7 +742,8 @@ class SingleSurface:
     def execute_overlay_confirmation(self, space_id: int,
                                      confirmation, text: str, *,
                                      now: int) -> str:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise PermissionError("overlay space is closed")
         return self._ws.execute_overlay_confirmation(
             space_id, confirmation, text, now=now)
@@ -719,7 +754,8 @@ class SingleSurface:
         return tuple(self._pins.values())
 
     def pin_tab(self, space_id: int) -> int:
-        if space_id not in self._spaces:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._spaces:
             raise ValueError("unknown space")
         if space_id not in self._pins:
             self._pins[space_id] = self._next_tab
@@ -727,7 +763,8 @@ class SingleSurface:
         return self._pins[space_id]
 
     def unpin_tab(self, space_id: int) -> None:
-        if space_id not in self._pins:
+        if not TabWorkspace._valid_id(space_id) \
+                or space_id not in self._pins:
             raise ValueError("space has no tab")
         del self._pins[space_id]
 
@@ -996,8 +1033,16 @@ class OfflineFirstEngine:
                     version, bool) or version < 0 \
                     or not isinstance(items, (tuple, list)):
                 raise ValueError("invalid sync version/items")
-            for item in items:
-                _validate_content_item(item)
+            # Cycle 129: no rollback -- a stale source must not
+            # overwrite newer cache; equal version carries no
+            # items (re-sync), duplicate refs are ambiguous.
+            if version < self.version or (
+                    version == self.version and items):
+                raise ValueError("stale sync version")
+            refs = [_validate_content_item(item).ref
+                    for item in items]
+            if len(set(refs)) != len(refs):
+                raise ValueError("duplicate refs in sync batch")
         except Exception:
             self.pending_sync = True
             return 0
@@ -1181,7 +1226,10 @@ def resolve_alias(alias: object, claims) -> AliasClaim | None:
         canonical = normalize_alias(alias)
     except ValueError:
         return None
-    winners, _ = merge_alias_claims(claims)
+    try:
+        winners, _ = merge_alias_claims(claims)
+    except ValueError:
+        return None
     return winners.get(canonical)
 
 
@@ -1216,7 +1264,9 @@ def validate_key_record(record: object) -> KeyRecord:
             or record.algorithm not in KEY_ALGORITHM_SIZES \
             or not isinstance(record.public_key, bytes) \
             or len(record.public_key) != \
-            KEY_ALGORITHM_SIZES[record.algorithm]:
+            KEY_ALGORITHM_SIZES[record.algorithm] \
+            or not any(record.public_key):
+        # Cycle 132: all-zero key is never a real key.
         raise ValueError("invalid key record (algorithm/size)")
     return record
 
@@ -1231,8 +1281,21 @@ def key_record_domain(record: KeyRecord) -> str:
     return label + AEGIS_DOMAIN_SUFFIX
 
 
-def verify_key_record_domain(domain: object, record: object) -> bool:
+KEY_ALGORITHM_STRENGTH = {
+    "x25519": 1, "ml-kem-768": 2, "ml-kem-768+x25519": 3}
+
+
+def verify_key_record_domain(domain: object, record: object,
+                             minimum: str | None = None) -> bool:
+    """Cycle 132: optional minimum-algorithm policy refuses
+    downgrade to a weaker algorithm record (agility, no PQ claim)."""
     try:
+        validate_key_record(record)  # type: ignore[arg-type]
+        if minimum is not None and (
+                minimum not in KEY_ALGORITHM_STRENGTH
+                or KEY_ALGORITHM_STRENGTH[record.algorithm]  # type: ignore[attr-defined]
+                < KEY_ALGORITHM_STRENGTH[minimum]):
+            return False
         return domain == key_record_domain(record)  # type: ignore[arg-type]
     except ValueError:
         return False

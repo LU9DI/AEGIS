@@ -942,3 +942,111 @@ class Cycles120To124Tests(unittest.TestCase):
         self.assertIn(best, kept)
         self.assertEqual(
             len([c for c in kept if c.public_key == key]), 1)
+
+    def test_128_surface_id_type_confusion(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        b = s.open_space("ia.aegis")
+        s.grant("loja.aegis", "ia.aegis", "paste-text", 2_000)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 2_000)
+        for bad in (True, 1.0, "1"):
+            with self.assertRaises((ValueError, PermissionError)):
+                s.focus(bad)
+            with self.assertRaises((ValueError, PermissionError)):
+                s.close_space(bad)
+            with self.assertRaises((ValueError, PermissionError)):
+                s.partition(bad)
+            with self.assertRaises(PermissionError):
+                s.transfer_selection(bad, b, "oi", now=1_000)
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(bad, "oi", now=1_000)
+            with self.assertRaises(ValueError):
+                s.pin_tab(bad)
+        self.assertEqual(s.spaces(), (a, b))  # id 1 untouched
+        self.assertEqual(
+            s.transfer_selection(a, b, "oi", now=1_000), "oi")
+
+    def test_129_offline_sync_no_rollback(self) -> None:
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine()
+        good = LocalSyncStub(
+            [ContentItem("aurix:a", "A", "novo", ())], version=5)
+        self.assertEqual(e.sync(good), 1)
+        self.assertEqual(e.sync(good), 0)  # equal, no items
+        self.assertFalse(e.pending_sync)
+        stale = LocalSyncStub(
+            [ContentItem("aurix:a", "A", "velho", ())], version=3)
+        self.assertEqual(e.sync(stale), 0)
+        self.assertEqual(e.fetch("aurix:a").body, "novo")
+        self.assertEqual(e.version, 5)
+        self.assertTrue(e.pending_sync)
+        class EqualItems:
+            def updates(self, since):
+                return 5, (ContentItem("aurix:a", "A", "velho", ()),)
+        self.assertEqual(e.sync(EqualItems()), 0)
+        self.assertEqual(e.fetch("aurix:a").body, "novo")
+        class DupRefs:
+            def updates(self, since):
+                return 6, (ContentItem("aurix:b", "B", "um", ()),
+                           ContentItem("aurix:b", "B", "dois", ()))
+        self.assertEqual(e.sync(DupRefs()), 0)
+        self.assertEqual(e.refs(), ("aurix:a",))
+        self.assertEqual(e.version, 5)
+
+    def test_130_namespace_bad_claims_container(self) -> None:
+        from anonlab.model import (alias_status, merge_alias_claims,
+                                   register_alias, resolve_alias)
+        for bad in (None, "claims", 42):
+            self.assertEqual(
+                alias_status("minhaloja", bad), "unverifiable")
+            self.assertIsNone(resolve_alias("minhaloja", bad))
+            with self.assertRaises(ValueError):
+                merge_alias_claims(bad)
+            with self.assertRaises(PermissionError):
+                register_alias("minhaloja", bytes([1]) * 32, bad,
+                               lambda a: False)
+        self.assertEqual(alias_status("minhaloja", []), "available")
+
+    def test_131_overlay_fake_instruction_ttl(self) -> None:
+        from types import SimpleNamespace
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        fake = SimpleNamespace(text="cole", origin="user")
+        with self.assertRaises(PermissionError):
+            s.issue_overlay_confirmation(a, fake, now=1_000, ttl=60)
+        for bad_ttl in (0, -1, 3601, True):
+            with self.assertRaises(ValueError):
+                s.issue_overlay_confirmation(
+                    a, Instruction("cole", "user"),
+                    now=1_000, ttl=bad_ttl)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("cole", "user"), now=1_000, ttl=3600)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf, "cole", now=1_001), "cole")
+
+    def test_132_pq_zero_key_downgrade_policy(self) -> None:
+        from anonlab.model import (KeyRecord, key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        for alg, size in (("x25519", 32), ("ml-kem-768", 1184),
+                          ("ml-kem-768+x25519", 1216)):
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(alg, bytes(size)))
+        weak = KeyRecord("x25519", bytes([7]) * 32)
+        mid = KeyRecord("ml-kem-768", bytes([7]) * 1184)
+        hybrid = KeyRecord("ml-kem-768+x25519", bytes([7]) * 1216)
+        for rec in (weak, mid):
+            self.assertTrue(verify_key_record_domain(
+                key_record_domain(rec), rec))  # default unchanged
+            self.assertFalse(verify_key_record_domain(
+                key_record_domain(rec), rec,
+                minimum="ml-kem-768+x25519"))
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-768+x25519"))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid, minimum="rsa"))
