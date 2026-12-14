@@ -6842,3 +6842,73 @@ ok. 746 picada/sting recusados. 747 rho multiplo de
 Testes: 728-747 20/20; test_simulator 654/654.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 748-767: limiares pre-fixados (2026-12-14, antes de implementar)
+748 superficie: pin/unpin/focus nao reordenam spaces;
+active e o focado.
+749 offline: termo so em links nao entra na busca;
+fetch traz links intactos.
+750 namespace: curto + magnetismo/magnetism
+(metamagnetismo, magnetismmeta) recusado;
+lojamagnetism ok.
+751 overlay: escoriacao/abrasion rotulado recusado
+paste+confirmacao; texto legitimo passa.
+752 PQ (sem claim PQ): coeficientes t multiplos de 127
+recusados puro/hibrido; legitimo valida.
+753 superficie: transfer direcional; sentido inverso
+sem grant recusado, sentido concedido passa.
+754 offline: draft nao viaja no export/import; cache
+importado igual e draft original intacto.
+755 namespace: curto + eletricidade/electricity
+(metaeletricidade, electricitymeta) recusado;
+lojaelectricity ok.
+756 overlay: mordida/bite rotulado recusado
+paste+confirmacao; texto legitimo passa.
+757 PQ (sem claim PQ): rho todos multiplos de 43
+nao-constante recusado puro/hibrido; legitimo valida.
+758 superficie: fechar todos zera spaces/tabs/active;
+reabrir depois funciona.
+759 offline: sync_from_peer repetido e idempotente
+(2a vez 0); refs intactas.
+760 namespace: curto + termodinamica/thermodynamics
+(metatermodinamica, thermodynamicsmeta) recusado;
+lojathermodynamics ok.
+761 overlay: arranhao/scratch rotulado recusado
+paste+confirmacao; texto legitimo passa.
+762 PQ (sem claim PQ): coeficientes t periodo 28
+exato recusados puro/hibrido; legitimo valida.
+763 superficie: confirmacao expirada no limite
+recusada; confirmacao nova executa.
+764 offline: sender que enfileira durante flush nao
+estende o flush; novo item fica pendente.
+765 namespace: curto + optica/optics (metaoptica,
+opticsmeta) recusado; lojaoptics ok.
+766 overlay: urticaria/hives rotulado recusado
+paste+confirmacao; texto legitimo passa.
+767 PQ (sem claim PQ): rho todos multiplos de 47
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 748-767 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 748 pin/focus sem reordenar.
+749 links fora da busca. 750 metamagnetismo/
+magnetismmeta recusados; lojamagnetism ok. 751
+escoriacao/abrasion recusados paste+confirmacao. 752
+t multiplo de 127 recusado puro/hibrido. 753 transfer
+direcional. 754 draft fora do snapshot. 755
+metaeletricidade/electricitymeta recusados;
+lojaelectricity ok. 756 mordida/bite recusados. 757
+rho multiplo de 43 recusado puro/hibrido. 758 fechar
+todos zera e reabre. 759 peer sync idempotente. 760
+metatermodinamica/thermodynamicsmeta recusados;
+lojathermodynamics ok. 761 arranhao/scratch
+recusados. 762 t periodo 28 exato recusado
+puro/hibrido. 763 confirmacao expirada no limite,
+nova executa. 764 enqueue no flush fica pendente.
+765 metaoptica/opticsmeta recusados; lojaoptics ok.
+766 urticaria/hives recusados. 767 rho multiplo de
+47 recusado puro/hibrido.
+Testes: 748-767 20/20; test_simulator 674/674.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

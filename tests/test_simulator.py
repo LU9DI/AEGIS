@@ -6972,3 +6972,158 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([41 * ((7 * i) % 6 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_748_surface_pin_focus_keep_space_order(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("guia.aegis")
+        s.pin_tab(c); s.focus(b); s.unpin_tab(c); s.focus(a)
+        self.assertEqual(s.spaces(), (a, b, c))
+        self.assertEqual(s.active_space, a)
+        self.assertEqual(s.tabs(), ())
+
+    def test_749_offline_links_not_indexed(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia", "conteudo comum",
+            ("aurix:segredo",)),))
+        self.assertEqual(e.search("segredo"), ())
+        self.assertEqual(e.fetch("aurix:guia").links,
+                         ("aurix:segredo",))
+
+    def test_750_namespace_short_magnetismo_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metamagnetismo", "magnetismmeta"))
+        self.assertEqual(normalize_alias("lojamagnetism"),
+                         "lojamagnetism")
+
+    def test_751_overlay_abrasion_labelled(self):
+        self._overlay_bad(
+            ("escoriacao: exemplo", "abrasion: exemplo"),
+            "a escoriacao do personagem esta no livro")
+
+    def test_752_pq_ml_kem_coeffs_multiple127(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [127 * ((37 * i) % 26 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_753_surface_transfer_directional(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        s.grant("loja.aegis", "blog.aegis", "paste-text", 9_999)
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(b, a, "ola", now=1_000)
+        self.assertEqual(
+            s.transfer_selection(a, b, "ola", now=1_000), "ola")
+
+    def test_754_offline_draft_not_in_snapshot(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            (ContentItem("aurix:guia", "Guia", "conteudo", ()),))
+        e.save_draft("aurix:guia", "rascunho")
+        imported = OfflineFirstEngine.import_cache(e.export_cache())
+        self.assertEqual(imported.refs(), ("aurix:guia",))
+        self.assertIsNone(imported.draft("aurix:guia"))
+        self.assertEqual(e.draft("aurix:guia"), "rascunho")
+
+    def test_755_namespace_short_eletricidade_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaeletricidade", "electricitymeta"))
+        self.assertEqual(normalize_alias("lojaelectricity"),
+                         "lojaelectricity")
+
+    def test_756_overlay_bite_labelled(self):
+        self._overlay_bad(
+            ("mordida: exemplo", "bite: exemplo"),
+            "a mordida do personagem esta no livro")
+
+    def test_757_pq_ml_kem_rho_multiple43(self):
+        rho = bytes([43 * ((7 * i) % 5 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_758_surface_close_all_then_reopen(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.pin_tab(a)
+        s.close_space(a); s.close_space(b)
+        self.assertEqual(s.spaces(), ())
+        self.assertEqual(s.tabs(), ())
+        self.assertIsNone(s.active_space)
+        c = s.open_space("guia.aegis")
+        self.assertEqual(s.spaces(), (c,))
+        self.assertEqual(s.active_space, c)
+
+    def test_759_offline_peer_sync_idempotent(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        peer = OfflineFirstEngine(
+            (ContentItem("aurix:guia", "Guia", "conteudo", ()),))
+        e = OfflineFirstEngine()
+        self.assertEqual(e.sync_from_peer(peer), 1)
+        self.assertEqual(e.sync_from_peer(peer), 0)
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_760_namespace_short_termodinamica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatermodinamica", "thermodynamicsmeta"))
+        self.assertEqual(normalize_alias("lojathermodynamics"),
+                         "lojathermodynamics")
+
+    def test_761_overlay_scratch_labelled(self):
+        self._overlay_bad(
+            ("arranhao: exemplo", "scratch: exemplo"),
+            "o arranhao do personagem esta no livro")
+
+    def test_762_pq_ml_kem_coeffs_period28(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 28]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_763_surface_confirmation_expiry_boundary(self):
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        conf = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_000, ttl=60)
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                a, conf, "texto", now=1_060)
+        conf2 = s.issue_overlay_confirmation(
+            a, Instruction("texto", "user"), now=1_060, ttl=60)
+        self.assertEqual(s.execute_overlay_confirmation(
+            a, conf2, "texto", now=1_061), "texto")
+
+    def test_764_offline_flush_enqueue_stays_pending(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("nota", "primeira")
+        sent = []
+        def sender(action):
+            sent.append(action)
+            e.queue_action("nota", "segunda")
+            return True
+        self.assertEqual(e.flush_actions(sender), 1)
+        self.assertEqual(sent, [("nota", "primeira")])
+        self.assertEqual(e.pending_actions, (("nota", "segunda"),))
+
+    def test_765_namespace_short_optica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaoptica", "opticsmeta"))
+        self.assertEqual(normalize_alias("lojaoptics"),
+                         "lojaoptics")
+
+    def test_766_overlay_hives_labelled(self):
+        self._overlay_bad(
+            ("urticaria: exemplo", "hives: exemplo"),
+            "a urticaria do personagem esta no livro")
+
+    def test_767_pq_ml_kem_rho_multiple47(self):
+        rho = bytes([47 * ((7 * i) % 5 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
