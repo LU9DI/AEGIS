@@ -2121,3 +2121,101 @@ disponibilidade, nao vazamento de tamanho); existencia da
 falha/timing/endpoints visiveis; default segue revelando
 bucket. Sem claim privacidade/ZK. So local, sem
 push/merge/deploy.
+
+## Ciclo 63: rate-limit antes da decapsulacao hibrida — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclos 57/61: envelope hibrido e aberto (ML-KEM+X25519,
+2x na janela dual) ANTES do token bucket; flood nao autenticado
+forca decapsulacao sem limite de taxa (so cap de conexoes).
+Baseline medido neste clone: burst=3, rate=0,1/s, 20 frames
+hibridos invalidos pos-abertura = 20 aberturas, rate_limited=0.
+Desenho: server hibrido adquire token do bucket agregado ANTES
+de abrir; token nao e readquirido depois (sem dupla contagem);
+caminho classico HMAC/TLS inalterado (MAC barato, ordem atual
+preserva nao queimar token c/ malformado). Tradeoff declarado:
+frame hibrido malformado queima token e flood pode esgotar o
+bucket agregado (ja podia c/ requests validos); o que muda e o
+teto de CPU pre-autenticacao = burst+rate. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: burst=3 rate=0,1/s, 20 frames
+invalidos => aberturas <=3 e requests_rate_limited>=17,
+accepted=0; loopback hibrido honesto (burst folgado) registro
+correto e accepted conta 1/request (sem dupla contagem:
+burst=1 rate=0,1/s, 1 request honesto aceito, 2o rate-limited);
+regressao hybrid verde. Abaixo=reprovado (reverter).
+Resultado ciclo 63 (2026-12-14, local): APROVADO — token do
+bucket agregado adquirido antes da abertura hibrida, sem
+readquirir depois; classico inalterado. Medido burst=3
+rate=0,1/s, 20 frames invalidos: aberturas 20 -> 3,
+requests_rate_limited 0 -> 17, accepted=0 (0,303s -> 0,077s
+no probe). Burst=1: 1 honesto aceito (accepted=1), 2o
+rate-limited sem aceitar. Regressao hybrid 8/8. Residuais:
+malformado hibrido queima token; flood drena bucket agregado
+(negacao p/ legitimos ate refill, ja possivel c/ validos);
+CPU pre-auth agora <= burst+rate decapsulacoes (2x na janela
+dual). Sem claim privacidade/ZK. So local.
+
+## Ciclo 64: forma do ct hibrido rejeitada antes da decapsulacao — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 63: dentro do teto de taxa, ct c/ forma
+impossivel (plaintext nao e multiplo de 1024 ou <1024) ainda
+paga decapsulacao ML-KEM+X25519+HKDF antes de falhar no AEAD/
+padding. Baseline medido: ct 100/1500/65559B => derive
+chamado 1x (decapsulacao feita), rejeicao so no AEAD.
+Desenho: hybrid_kem_open valida len(ct)>=1024+16 e
+(len(ct)-16)%1024==0 logo apos decodificar os campos, antes
+de construir chaves/decapsular. Forma valida adulterada segue
+pagando decapsulacao (inevitavel sem autenticacao previa;
+teto e o ciclo 63). Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: ct 100/1039/1041/1500/65559B
+rejeitados c/ derive_calls=0 (proxy contado da decapsulacao);
+ct forma-valida adulterado rejeitado c/ derive_calls=1
+(controle positivo); roundtrip honesto e pad8192 inalterados;
+regressao hybrid verde. Abaixo=reprovado (reverter).
+Resultado ciclo 64 (2026-12-14, local): APROVADO — forma do
+ct validada antes de construir chaves/decapsular. Medido:
+ct 100/1039/1041/1500/65559B rejeitados c/ derive_calls=0
+(baseline 1); controle forma-valida 1040B adulterado
+derive_calls=1 e rejeitado; roundtrip default/pad8192
+inalterados. Regressao hybrid 9/9. Residual: forja c/ forma
+valida paga decapsulacao, teto = rate gate do ciclo 63.
+Sem claim privacidade/ZK. So local.
+
+## Ciclo 65: validacao de pk hibrida (endpoint, seal, reply_pk) — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclos 57/61/62: pk hibrida so tem tamanho checado.
+Baseline medido: endpoint aceita pk c/ X25519 zero, ML-KEM
+zero (sela p/ ninguem, abertura impossivel) e ML-KEM 0xff
+(seal vaza ValueError cru da lib, nao PirRpcProtocolError);
+reply_pk invalida no server so falha no seal da resposta,
+depois de queimar nonce+rate+answer. Seal honesto mediana
+0,264ms (50 runs).
+Desenho: _validate_hybrid_public_key — coeficientes ML-KEM
+(768 x 12 bits) todos <3329, parte ML-KEM nao toda zero,
+X25519 nao low-order (probe de exchange efemero). Aplicada
+na construcao do endpoint (ValueError), no seal
+(PirRpcProtocolError) e no reply_pk do server antes de
+rate/nonce/answer (token do ciclo 63 ja gasto na abertura do
+request; nonce nao). Nao prova que pk pertence a replica:
+pin continua fora de banda. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: endpoint rejeita zero-x,
+zero-mlkem, ff-mlkem e coeficiente ==3329 na construcao;
+seal p/ essas pks = PirRpcProtocolError (nunca ValueError
+cru); reply_pk zero-x: request rejeitado, accepted=0 e o
+MESMO nonce em request honesto seguinte e aceito (nonce nao
+queimado); overhead seal honesto medido e mediana <0,6ms;
+loopback hibrido honesto inalterado; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 65 (2026-12-14, local): APROVADO —
+_validate_hybrid_public_key (coeficientes <3329, ML-KEM nao
+zero, probe X25519) no endpoint e no reply_pk antes de
+nonce/answer; seal c/ scan de coeficientes sem probe
+redundante e erros da lib convertidos p/ PirRpcProtocolError.
+Medido: 4 pks invalidas (zero-x, zero-mlkem, ff-mlkem,
+coeficiente==3329) rejeitadas na construcao do endpoint e
+no seal; reply_pk zero-x rejeitado c/ accepted=0 e o mesmo
+nonce aceito no request honesto seguinte (accepted=1);
+seal honesto mediana 0,264ms -> 0,371ms (50 runs, scan de
+768 coeficientes; probe no seal daria 0,477ms e foi evitado).
+Regressao: hybrid 10/10; test_pir_rpc.py inteiro 95/95
+(181s). Residuais: validacao nao prova posse/identidade da
+pk (pin fora de banda); pk ML-KEM fraca mas bem-formada nao
+detectada; probe X25519 por request no reply_pk. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.

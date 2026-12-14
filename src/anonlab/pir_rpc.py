@@ -235,6 +235,42 @@ def _validate_hybrid_key(key, size, name):
     _hybrid_crypto()  # opt-in configured: fail closed early
 
 
+def _validate_hybrid_public_key(key, name="hybrid_public_key",
+                                probe_x25519=True):
+    """Reject structurally invalid hybrid public keys early.
+
+    Cycle 65: length alone accepted an all-zero ML-KEM part
+    (seals to nobody), coefficients >= q=3329 (the library
+    then raised a raw ValueError mid-seal) and low-order
+    X25519 points (exchange fails at seal time). Checks:
+    768 12-bit ML-KEM coefficients all < 3329, ML-KEM part
+    not all zero, X25519 part survives a probe exchange.
+    This does not prove the key belongs to the intended
+    replica; pinning stays out of band."""
+    _validate_hybrid_key(key, HYBRID_PUBLIC_KEY_BYTES, name)
+    mlkem_part = key[:1184]
+    if not any(mlkem_part[:1152]):
+        raise ValueError(f"{name} ML-KEM part is all zero")
+    for offset in range(0, 1152, 3):
+        pair = int.from_bytes(
+            mlkem_part[offset:offset + 3], "little")
+        if (pair & 0xFFF) >= 3329 or (pair >> 12) >= 3329:
+            raise ValueError(
+                f"{name} ML-KEM coefficient out of range")
+    if not probe_x25519:
+        # Seal path: its own exchange below already rejects
+        # low-order points; a probe would double that work.
+        return
+    _, _, _, X25519PrivateKey, X25519PublicKey, _, _ = \
+        _hybrid_crypto()
+    try:
+        X25519PrivateKey.generate().exchange(
+            X25519PublicKey.from_public_bytes(key[1184:]))
+    except ValueError as exc:
+        raise ValueError(
+            f"{name} X25519 part is invalid") from exc
+
+
 def generate_hybrid_kem_keypair() -> tuple[bytes, bytes]:
     """(public, private) hybrid keys: ML-KEM-768 || X25519."""
     _, serialization, mlkem, X25519PrivateKey, _, _, _ = \
@@ -282,14 +318,20 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     Local sender policy, never negotiated on the wire; the
     opener accepts any 1024B multiple."""
     _validate_hybrid_pad_bytes(pad_bytes)
-    _validate_hybrid_key(recipient_public_key,
-                         HYBRID_PUBLIC_KEY_BYTES,
-                         "hybrid_public_key")
+    try:
+        _validate_hybrid_public_key(recipient_public_key,
+                                    probe_x25519=False)
+    except ValueError as exc:
+        raise PirRpcProtocolError(str(exc)) from exc
     _, serialization, mlkem, X25519PrivateKey, \
         X25519PublicKey, ChaCha20Poly1305, _ = _hybrid_crypto()
-    mlkem_pk = mlkem.MLKEM768PublicKey.from_public_bytes(
-        recipient_public_key[:1184])
-    ss_mlkem, kem_ct = mlkem_pk.encapsulate()
+    try:
+        mlkem_pk = mlkem.MLKEM768PublicKey.from_public_bytes(
+            recipient_public_key[:1184])
+        ss_mlkem, kem_ct = mlkem_pk.encapsulate()
+    except ValueError as exc:
+        raise PirRpcProtocolError(
+            "hybrid recipient ML-KEM key is invalid") from exc
     ephemeral = X25519PrivateKey.generate()
     ephemeral_pk = ephemeral.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -351,6 +393,14 @@ def hybrid_kem_open(private_key: bytes, raw: bytes,
     ciphertext = _decode_b64(envelope["ct"], "ct")
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
             or len(nonce) != 12 or len(ciphertext) < 16 + 4:
+        raise PirRpcProtocolError("invalid hybrid envelope fields")
+    # Cycle 64: plaintext is always a 1024B multiple >=1024,
+    # so ct (= plaintext + 16B tag) of any other shape can
+    # never open; reject before ML-KEM/X25519 decapsulation
+    # instead of after it. Well-shaped forgeries still pay
+    # decapsulation, bounded by the cycle-63 rate gate.
+    if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
+            len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
     mlkem_sk = mlkem.MLKEM768PrivateKey.from_seed_bytes(
         private_key[:64])
@@ -976,6 +1026,22 @@ class AuthenticatedPirRpcServer:
         self._active_connections += 1
         try:
             raw = await asyncio.wait_for(_read_frame(reader), timeout=self._request_timeout_seconds)
+            # Cycle 63: hybrid opening is pre-authentication
+            # ML-KEM+X25519 work (twice in a rotation window),
+            # so the aggregate token bucket gates it BEFORE
+            # decapsulation; the token is not re-acquired
+            # below. Classic HMAC/TLS keeps the old order
+            # (cheap MAC first, malformed burns no token).
+            # Tradeoff: a malformed hybrid frame burns a
+            # token and a flood can drain the aggregate
+            # bucket -- already true with valid requests;
+            # what is bounded now is pre-auth CPU.
+            token_acquired = False
+            if self._hybrid_sk is not None:
+                if not self._rate_limiter.acquire():
+                    self._requests_rate_limited += 1
+                    return
+                token_acquired = True
             # Hybrid-configured servers accept only the hybrid
             # envelope: a classic HMAC/TLS envelope is a
             # downgrade and fails closed with no response.
@@ -1004,6 +1070,14 @@ class AuthenticatedPirRpcServer:
                 if len(reply_pk) != HYBRID_PUBLIC_KEY_BYTES:
                     raise PirRpcProtocolError(
                         "reply_pk has an invalid size")
+                # Cycle 65: an unusable reply_pk must fail
+                # here, before nonce/answer work, not at
+                # response-seal time after burning the nonce.
+                try:
+                    _validate_hybrid_public_key(
+                        reply_pk, "reply_pk")
+                except ValueError as exc:
+                    raise PirRpcProtocolError(str(exc)) from exc
             session_text = payload.get("session")
             if session_text is not None and len(_decode_b64(session_text, "session")) != NONCE_BYTES:
                 raise PirRpcProtocolError("session has an invalid size")
@@ -1049,7 +1123,8 @@ class AuthenticatedPirRpcServer:
             # per-client identifiers, which could become an anonymity side channel.
             # Rate-limit before recording the nonce so rejected/over-limit or
             # malformed requests cannot burn or flood the replay cache.
-            if not self._rate_limiter.acquire():
+            if not token_acquired \
+                    and not self._rate_limiter.acquire():
                 self._requests_rate_limited += 1
                 return
             self._accept_nonce(nonce, issued_at)
@@ -1127,9 +1202,7 @@ class PirRpcEndpoint:
             raise ValueError(
                 "hybrid_pad_bytes requires a hybrid_public_key")
         if self.hybrid_public_key is not None:
-            _validate_hybrid_key(self.hybrid_public_key,
-                                 HYBRID_PUBLIC_KEY_BYTES,
-                                 "hybrid_public_key")
+            _validate_hybrid_public_key(self.hybrid_public_key)
             if self.shared_key is not None:
                 raise ValueError(
                     "hybrid envelope replaces the HMAC envelope; "

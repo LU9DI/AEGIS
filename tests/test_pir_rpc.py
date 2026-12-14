@@ -2865,3 +2865,188 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 big_a.aggregate_stats["requests_accepted"], 0)
         finally:
             await asyncio.gather(big_a.close(), big_b.close())
+
+    async def test_hybrid_rate_limit_before_decapsulation(self):
+        # Cycle 63: pre-auth decapsulation is token-gated.
+        from unittest import mock
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        pk, sk = generate_hybrid_kem_keypair()
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="rl-0", hybrid_private_key=sk,
+            max_requests_per_second=0.1, request_burst=3,
+            replay_cache_capacity=64).start()
+        try:
+            calls = 0
+            real_open = pir_rpc.hybrid_kem_open
+
+            def counting_open(*args):
+                nonlocal calls
+                calls += 1
+                return real_open(*args)
+
+            frame = hybrid_kem_seal(pk, {"x": 1},
+                                    _REQUEST_DOMAIN)
+            with mock.patch.object(pir_rpc, "hybrid_kem_open",
+                                   counting_open):
+                for _ in range(20):
+                    reader, writer = await asyncio.open_connection(
+                        "127.0.0.1", server.port)
+                    writer.write(frame)
+                    await writer.drain()
+                    await reader.read()
+                    writer.close()
+                    await writer.wait_closed()
+            # Was 20 opens / 0 rate-limited before cycle 63.
+            self.assertLessEqual(calls, 3)
+            stats = server.aggregate_stats
+            self.assertGreaterEqual(
+                stats["requests_rate_limited"], 17)
+            self.assertEqual(stats["requests_accepted"], 0)
+        finally:
+            await server.close()
+        # No double counting: burst=1 admits exactly one
+        # honest request; the second is rate-limited.
+        pk_b, sk_b = generate_hybrid_kem_keypair()
+        tight = await AuthenticatedPirRpcServer(
+            records, server_id="rl-1", hybrid_private_key=sk_b,
+            max_requests_per_second=0.1, request_burst=1,
+            replay_cache_capacity=64).start()
+        other_pk, other_sk = generate_hybrid_kem_keypair()
+        loose = await AuthenticatedPirRpcServer(
+            records, server_id="rl-2",
+            hybrid_private_key=other_sk).start()
+        try:
+            endpoints = (
+                PirRpcEndpoint("rl-1", "127.0.0.1", tight.port,
+                               hybrid_public_key=pk_b),
+                PirRpcEndpoint("rl-2", "127.0.0.1", loose.port,
+                               hybrid_public_key=other_pk))
+            result = await retrieve_two_server_pir_rpc(
+                endpoints, 32, 7, record_bytes=4,
+                timeout_seconds=5)
+            self.assertEqual(result.record, records[7])
+            self.assertEqual(
+                tight.aggregate_stats["requests_accepted"], 1)
+            with self.assertRaises(PirRpcError):
+                await retrieve_two_server_pir_rpc(
+                    endpoints, 32, 7, record_bytes=4,
+                    timeout_seconds=2)
+            self.assertEqual(
+                tight.aggregate_stats["requests_accepted"], 1)
+            self.assertGreaterEqual(
+                tight.aggregate_stats["requests_rate_limited"], 1)
+        finally:
+            await asyncio.gather(tight.close(), loose.close())
+
+    def test_hybrid_ct_shape_rejected_before_decapsulation(self):
+        # Cycle 64: impossible ct shapes cost no decapsulation
+        # (derive_calls is the counted proxy: it runs only
+        # after both decapsulations succeed).
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        envelope = json.loads(frame[4:])
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        def with_ct(raw_ct):
+            env = dict(envelope)
+            env["ct"] = base64.b64encode(raw_ct).decode()
+            return json.dumps(env).encode()
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for bad_len in (100, 1039, 1041, 1500, 65559):
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(
+                        sk, with_ct(bytes(bad_len)),
+                        _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0, bad_len)
+            # Positive control: well-shaped forgery reaches
+            # decapsulation/derive and still rejects.
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(sk, with_ct(bytes(1040)),
+                                _REQUEST_DOMAIN)
+            self.assertEqual(calls, 1)
+            # Honest roundtrips unchanged, default and exact pad.
+            self.assertEqual(
+                hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+            padded = hybrid_kem_seal(
+                pk, {"a": 1}, _REQUEST_DOMAIN, pad_bytes=8192)
+            self.assertEqual(
+                hybrid_kem_open(sk, padded[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+
+    async def test_hybrid_public_key_validation(self):
+        # Cycle 65: invalid pinned/reply pks fail early.
+        pk, sk = generate_hybrid_kem_keypair()
+        bad_keys = (
+            pk[:1184] + bytes(32),               # zero X25519
+            bytes(1184) + pk[1184:],             # zero ML-KEM
+            b"\xff" * 1184 + pk[1184:],          # coeffs >= q
+            bytes([1, 13, 0]) + pk[3:],          # coeff == 3329
+        )
+        for bad in bad_keys:
+            with self.assertRaises(ValueError):
+                PirRpcEndpoint("x", "127.0.0.1", 22000,
+                               hybrid_public_key=bad)
+            # Seal raises the protocol error, never a raw
+            # library ValueError.
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_seal(bad, {"a": 1}, _REQUEST_DOMAIN)
+        # reply_pk invalid: rejected before the nonce is
+        # burned, so the same nonce then succeeds honestly.
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="pkv-0",
+            hybrid_private_key=sk).start()
+        try:
+            reply_pk, reply_sk = generate_hybrid_kem_keypair()
+            nonce = base64.b64encode(
+                secrets.token_bytes(32)).decode()
+            query_a, _ = make_query_pair(32, 7)
+
+            def request_frame(reply):
+                return hybrid_kem_seal(pk, {
+                    "protocol": pir_rpc.PROTOCOL,
+                    "server_id": "pkv-0",
+                    "nonce": nonce,
+                    "issued_at": int(time.time()),
+                    "query": base64.b64encode(
+                        query_a).decode(),
+                    "reply_pk": base64.b64encode(
+                        reply).decode(),
+                }, _REQUEST_DOMAIN)
+
+            async def send(frame):
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", server.port)
+                writer.write(frame)
+                await writer.drain()
+                raw = await reader.read()
+                writer.close()
+                await writer.wait_closed()
+                return raw
+
+            self.assertEqual(
+                await send(request_frame(pk[:1184] + bytes(32))),
+                b"")
+            self.assertEqual(
+                server.aggregate_stats["requests_accepted"], 0)
+            raw = await send(request_frame(reply_pk))
+            self.assertTrue(raw)
+            response = hybrid_kem_open(
+                reply_sk, raw[4:], _RESPONSE_DOMAIN)
+            self.assertEqual(response["nonce"], nonce)
+            self.assertEqual(
+                server.aggregate_stats["requests_accepted"], 1)
+        finally:
+            await server.close()
