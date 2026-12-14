@@ -6499,3 +6499,75 @@ Testes: 628-647 20/20; test_simulator 553/554, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 648-667: limiares pre-fixados (2026-12-14, antes de implementar)
+648 superficie: execute confirmacao id invalido/
+desconhecido PermissionError sem consumir; valido executa.
+649 offline: EmbeddedAurix apos close open/search/back/
+close PermissionError, space fora, current preservado.
+650 namespace: curto + estrela/star (metaestrela,
+starmeta) recusado; lojaestrela ok.
+651 overlay: convulsao/seizure rotulado recusado
+paste+confirmacao; texto legitimo passa.
+652 PQ (sem claim PQ): coeficientes t multiplos de 101
+recusados puro/hibrido; legitimo valida.
+653 superficie: transfer texto nao-str/vazio ValueError
+grant intacto; transfer valido passa.
+654 offline: delete_draft ref invalida ValueError mantem
+draft; valido True, repetido False.
+655 namespace: curto + telescopio/telescope
+(metatelescopio, telescopemeta)
+recusado; lojatelescopio ok.
+656 overlay: tremor/tremors rotulado recusado
+paste+confirmacao; texto legitimo passa.
+657 PQ (sem claim PQ): rho todos multiplos de 7
+nao-constante recusado puro/hibrido; legitimo valida.
+658 superficie: pin_tab repetido mesmo id, tabs unico;
+unpin+repin id novo, foco/grant intactos.
+659 offline: import_cache nao-bytes ValueError;
+roundtrip valido preserva refs.
+660 namespace: curto + satelite/satellite
+(metasatelite, satellitemeta) recusado; lojasatelite ok.
+661 overlay: paralisia/paralysis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+662 PQ (sem claim PQ): coeficientes t periodo 23 exato
+recusados puro/hibrido; legitimo valida.
+663 superficie: mesma origem 2 spaces ids/particoes
+distintos; fechar um mantem outro e grant.
+664 offline: EmbeddedAurix transfer sem grant ou alvo
+invalido PermissionError; com grant transfere.
+665 namespace: curto + andromeda (metaandromeda,
+andromedameta) recusado; lojaandromeda ok.
+666 overlay: fraqueza/weakness rotulado recusado
+paste+confirmacao; texto legitimo passa.
+667 PQ (sem claim PQ): rho todos multiplos de 11
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 648-667 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 648 execute id invalido sem
+consumir, valido executa. 649 apos close tudo recusado,
+current preservado. 650 metaestrela/starmeta recusados;
+lojaestrela ok. 651 convulsao/seizure recusados
+paste+confirmacao. 652 t multiplo de 101 recusado
+puro/hibrido. 653 transfer texto ruim grant intacto,
+valido passa. 654 delete_draft ref invalida mantem,
+valido True/repetido False. 655 metatelescopio/
+telescopemeta recusados; lojatelescopio ok. 656
+tremor/tremors recusados. 657 rho multiplo de 7
+recusado puro/hibrido. 658 pin repetido mesmo id,
+repin id novo, foco/grant intactos. 659 import_cache
+nao-bytes recusado, roundtrip preserva refs. 660
+metasatelite/satellitemeta recusados; lojasatelite ok.
+661 paralisia/paralysis recusados. 662 t periodo 23
+exato recusado puro/hibrido. 663 mesma origem 2 spaces
+distintos, fechar um mantem outro/grant. 664 embedded
+transfer sem grant/alvo invalido recusado, com grant
+transfere. 665 metaandromeda/andromedameta recusados;
+lojaandromeda ok. 666 fraqueza/weakness recusados.
+667 rho multiplo de 11 recusado puro/hibrido.
+Testes: 648-667 20/20; test_simulator 573/574, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
