@@ -7573,3 +7573,76 @@ puro/hibrido.
 Testes: 928-947 20/20; test_simulator 854/854 local.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 948-967: limiares pre-fixados (2026-12-14, antes de implementar)
+948 superficie: pin b depois a = tabs na ordem do pin,
+spaces na ordem de abertura.
+949 offline: sobrescrever item reindexa: token antigo
+sem hit, token novo hit exato, refs intactos.
+950 namespace: curto + morfologia/morphology
+(metamorfologia, morphologymeta) recusado;
+lojamorphology ok.
+951 overlay: ooforite/oophoritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+952 PQ (sem claim PQ): coeficientes t multiplos de 179
+recusados puro/hibrido; legitimo valida.
+953 superficie: fechar space ativo cai para o primeiro
+restante, spaces exatos.
+954 offline: sync sem fonte retorna 0, pending_sync
+True, cache e fila intactos.
+955 namespace: curto + lexicologia/lexicology
+(metalexicologia, lexicologymeta) recusado;
+lojalexicology ok.
+956 overlay: mastoidite/mastoiditis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+957 PQ (sem claim PQ): rho todos multiplos de 139
+nao-constante recusado puro/hibrido; legitimo valida.
+958 superficie: unpin e repin gera tab id novo,
+tabs unitario exato, spaces intactos.
+959 offline: flush com falha na 2a entrega retorna 1
+e preserva restante na ordem.
+960 namespace: curto + fraseologia/phraseology
+(metafraseologia, phraseologymeta) recusado;
+lojaphraseology ok.
+961 overlay: bartolinite/bartholinitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+962 PQ (sem claim PQ): coeficientes t periodo 39
+exato recusados puro/hibrido; legitimo valida.
+963 superficie: focus de id desconhecido ValueError,
+active/spaces intactos.
+964 offline: export/import roundtrip refs e corpo
+exatos.
+965 namespace: curto + semasiologia/semasiology
+(metasemasiologia, semasiologymeta) recusado;
+lojasemasiology ok.
+966 overlay: vulvite/vulvitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+967 PQ (sem claim PQ): rho todos multiplos de 149
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 948-967 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 948 pin b->a ordem exata.
+949 overwrite reindexa token antigo/novo. 950
+metamorfologia/morphologymeta recusados;
+lojamorphology ok. 951 ooforite/oophoritis
+recusados. 952 t multiplo de 179 recusado
+puro/hibrido. 953 fechar ativo cai p/ primeiro
+restante. 954 sync sem fonte pending, cache/fila
+intactos. 955 metalexicologia/lexicologymeta
+recusados; lojalexicology ok. 956
+mastoidite/mastoiditis recusados. 957 rho multiplo
+de 139 recusado puro/hibrido. 958 unpin/repin tab
+novo. 959 flush falha 2a preserva restante. 960
+metafraseologia/phraseologymeta recusados;
+lojaphraseology ok. 961 bartolinite/bartholinitis
+recusados. 962 t periodo 39 exato recusado
+puro/hibrido. 963 focus desconhecido ValueError,
+estado intacto. 964 export/import roundtrip exato.
+965 metasemasiologia/semasiologymeta recusados;
+lojasemasiology ok. 966 vulvite/vulvitis recusados.
+967 rho multiplo de 149 recusado puro/hibrido.
+Testes: 948-967 20/20; test_simulator 874/874 local.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
