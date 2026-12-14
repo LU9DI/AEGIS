@@ -16,6 +16,7 @@ from anonlab import pir_rpc
 from anonlab.pir_rpc import (
     ExperimentalPirAbort,
     PirRpcEndpoint,
+    PirRpcError,
     augment_records_experimental,
     retrieve_experimental_pir_threshold_authenticated_encrypted,
     make_experimental_threshold_queries,
@@ -47,7 +48,7 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             ssl_context=ctx, server_hostname=f"bat-{i}.test")
             for i in range(5))
 
-    def _fake(self, liars=(), delays=None):
+    def _fake(self, liars=(), delays=None, down=()):
         async def fake_query(endpoint, query, item_count, record_bytes,
                              timeout_seconds, session=None,
                              threshold_share_x=None, threshold_mode=None):
@@ -59,6 +60,8 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
             except asyncio.CancelledError:
                 self.cancelled.append(pos)
                 raise
+            if pos in down:
+                raise PirRpcError("down")
             answer = self.reference.answer_gf256(query)
             if pos in liars:
                 digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
@@ -69,11 +72,12 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def _batch(self, targets, batch_size=4, liars=(),
                      wait_for_all=False, delays=None,
-                     min_duration_seconds=0.0):
+                     min_duration_seconds=0.0, down=(),
+                     release_bucket_seconds=0.0):
         self.calls = []
         self.cancelled = []
         with mock.patch.object(pir_rpc, "_query_endpoint",
-                               self._fake(liars, delays)):
+                               self._fake(liars, delays, down)):
             return await \
                 retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
                     self._endpoints(), N, targets, epoch=EPOCH,
@@ -82,7 +86,8 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                     expected_snapshot_sha256=SNAPSHOT,
                     batch_size=batch_size, threshold=3,
                     wait_for_all=wait_for_all,
-                    min_duration_seconds=min_duration_seconds)
+                    min_duration_seconds=min_duration_seconds,
+                    release_bucket_seconds=release_bucket_seconds)
 
     async def test_request_count_constant_vs_unpadded_control(self):
         # Positive control: unpadded 1 vs 4 targets -> 5 vs 20 calls.
@@ -213,6 +218,95 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
                     expected_snapshot_sha256=SNAPSHOT, batch_size=4,
                     threshold=3, wait_for_all="yes")
         self.assertEqual(self.calls, [])
+
+    async def test_wait_all_batch_verification_padding_with_down(self):
+        # B=4 slots x C(5,3)=10, padded per slot with 1 replica down.
+        result = await self._batch([9], wait_for_all=True, down=(2,))
+        self.assertEqual(result.records, (DATA[9],))
+        self.assertEqual(result.replicas_answered, 16)
+        self.assertEqual(result.trailer_verifications, 40)
+        self.assertEqual(result.unique_trailer_verifications, 4)
+        self.assertEqual(result.suspected_faulty_server_ids, ())
+
+
+    async def test_batch_release_bucket_invalid_and_timing(self):
+        for bad in (-1, float("nan"), float("inf"), "1", True, 61):
+            with self.assertRaises(ValueError):
+                await self._batch([9], release_bucket_seconds=bad)
+            self.assertEqual(self.calls, [])
+        start = time.monotonic()
+        result = await self._batch([9], wait_for_all=True,
+                                   release_bucket_seconds=0.8)
+        elapsed = time.monotonic() - start
+        self.assertEqual(result.records, (DATA[9],))
+        self.assertGreaterEqual(elapsed, 0.8)
+        self.assertLessEqual(elapsed, 1.3)
+
+
+    async def test_wait_all_batch_settles_all_slots_on_abort(self):
+        # First session seen: fast, 3 liars -> that slot aborts.
+        # Other sessions: honest but slow (0.4s). Wait-all must not
+        # cancel the slow siblings when the fast slot aborts.
+        async def run(wait_for_all):
+            sessions = []
+            cancelled = []
+            calls = []
+
+            async def fake_query(endpoint, query, item_count,
+                                 record_bytes, timeout_seconds,
+                                 session=None, threshold_share_x=None,
+                                 threshold_mode=None):
+                if session not in sessions:
+                    sessions.append(session)
+                calls.append(session)
+                pos = int(endpoint.server_id.split("-")[1])
+                first = session == sessions[0]
+                try:
+                    if not first:
+                        await asyncio.sleep(0.4)
+                except asyncio.CancelledError:
+                    cancelled.append(pos)
+                    raise
+                answer = self.reference.answer_gf256(query)
+                if first and pos in (0, 1, 2):
+                    digest = hashlib.sha256(
+                        f"liar-{pos}".encode()).digest()
+                    mask = digest * (len(answer) // len(digest) + 1)
+                    answer = bytes(a ^ b for a, b in
+                                   zip(answer, mask))
+                return answer, SNAPSHOT
+
+            endpoints = self._endpoints()
+            start = time.monotonic()
+            with mock.patch.object(pir_rpc, "_query_endpoint",
+                                   fake_query):
+                with self.assertRaises(ExperimentalPirAbort):
+                    await retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                        endpoints, N, [9], epoch=EPOCH,
+                        authority_key=self.authority_key,
+                        data_bytes=DATA_BYTES,
+                        expected_snapshot_sha256=SNAPSHOT,
+                        batch_size=4, threshold=3,
+                        wait_for_all=wait_for_all)
+            return time.monotonic() - start, cancelled, calls
+
+        elapsed, cancelled, calls = await run(True)
+        self.assertGreaterEqual(elapsed, 0.4)
+        self.assertEqual(cancelled, [])
+        self.assertEqual(len(calls), 20)
+        # Control: early-exit abort cancels/distinguishes.
+        elapsed, cancelled, calls = await run(False)
+        self.assertTrue(cancelled or elapsed < 0.4)
+        # Caller cancellation still immediate under wait-all.
+        task = asyncio.ensure_future(self._batch(
+            [9], wait_for_all=True, delays=[0, 0, 0, 2.0, 2.0]))
+        await asyncio.sleep(0.05)
+        start = time.monotonic()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertLess(time.monotonic() - start, 1.0)
+
 
 class PaddedBatch2dTests(unittest.IsolatedAsyncioTestCase):
     BN = 4096

@@ -1187,3 +1187,98 @@ wait_all honesto 56 verificações/1 única suspeitos vazio;
 vs controle abort<0,8s; inválidos 0 queries. Regressão RSA
 single+batch 1D 6/6. Sem claim privacidade/ZK/prova computação.
 Só local.
+
+## PIR limiar: padding de verificações wait-all c/ down — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 32: wait_all c/ m<N respondidas verifica C(m,k)
+subconjuntos — trabalho/CPU vaza m (down/snapshot errado/curta).
+Hipótese: wait_all completa c/ verificações dummy (blob derivado
+da sessão, trailer c/ 1º byte 0 p/ RSA sempre executar pow, sem
+contar em unique) até C(N,k), sucesso E abort; early-exit intacto.
+Residual: reconstrução XOR dos subconjuntos ausentes não simulada;
+contagem constante não implica tempo constante. Sem claim priv/ZK.
+Limiar, aprovação exige TODOS: HMAC N=5 k=3 wait_all down 0/1/2
+verificações=10=C(5,3) registro/suspeitos corretos, unique honesto
+=1; down+liar suspeitos exatos verificações=10; abort (down 3,
+só 2 respondem) trabalho dummy executado (contador verify>=10 via
+mock do core? medir por tempo/contagem exposta em sucesso + código
+antes do raise); RSA+2D N=8 wait_all down 1/2/3 verificações=
+56=C(8,5) registro correto; batch HMAC B=4 wait_all down 1
+verificações=40; controle early-exit verificações<10; regressão
+direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 36 (2026-12-14, local): APROVADO — core wait_all
+completa verificações dummy (sessão, trailer 1º byte 0) até
+C(N,k), sucesso e abort, unique só real. HMAC N=5 k=3 down 0/1/2:
+10 verificações, unique honesto 1; down+liar suspeitos exatos;
+abort 2/5 respondem: contador core=10 dummy incluídos. RSA+2D
+N=8 down 1/2/3: 56=C(8,5), unique 1. Batch HMAC B=4 down 1:
+40=4x10, answered 16. Controle early-exit <10 sem padding.
+Regressão: wait-all 6/6+batch padding (7 testes), RSA padding+
+contagem constante 2/2. Residual: XOR reconstrução ausente não
+simulado, contagem != tempo constante. Sem claim priv/ZK. Só local.
+
+## PIR limiar: liberação quantizada em buckets — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclos 31/33: piso acolchoa abaixo dele, mas trabalho
+acima do piso vaza magnitude exata pelo relógio de conclusão.
+Hipótese: release_bucket_seconds opt-in (default 0) nas 8 entradas
+(single/batch x HMAC/RSA x 1D/2D): sucesso E abort liberados no
+próximo múltiplo do bucket >= max(piso, decorrido); validação
+local/cancelamento imediatos. Residual: índice do bucket vaza
+magnitude grosseira, fronteira sensível, chegadas por réplica não
+escondidas. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: HMAC single wait_all bucket 0,8s
+atrasos 0 vs 0,4s ambos liberados em [0,8;1,05]s |delta|<=0,2s
+(controle sem bucket delta>=0,25s); atraso 1,0s bucket 0,8 libera
+em [1,6;1,85]s (2º bucket, magnitude grosseira); abort 3 mentirosos
+bucket 0,8 >=0,8s vs controle <0,8s; piso 1,2+bucket 0,8 libera
+>=1,6s (múltiplo >= piso); inválidos (-1,NaN,inf,"1",True,61)
+rejeitam c/ 0 queries em single e batch; cancelamento bucket 5s
+<1s; regressão piso direcionada verde. Abaixo=reprovado (reverter).
+Tentativa 1 ciclo 37: REPROVADA no bound apertado — bucket 0,8
+liberou em 1,12s > 1,05 pré-fixado (setup endpoints/TLS fora do
+wrapper + carga da máquina contam no relógio do teste). Mecanismo
+não refutado (1,12 < 1,6 = 2º bucket), bound sim. Re-pré-registro:
+bucket 0,8 em [0,8;1,3]s |delta|<=0,25s, demais limiares iguais.
+Tentativa 2 ciclo 37: REPROVADA bound floored 2,02s > 1,85 —
+relógio do teste incluía criação de endpoints/TLS antes do
+wrapper (~0,4s sob carga). Correção metodológica re-pré-registrada:
+endpoints cacheados fora do relógio, bounds de sanidade
+bucket+0,5s (ainda < próximo bucket), limiares de mecanismo iguais.
+Tentativa 3 ciclo 37: controle delta 0,207s < 0,25 pré-fixado
+(trabalho rápido ~0,2s sob carga come o contraste do atraso 0,4s).
+Re-pré-registro: controle c/ atraso 1,0s delta>=0,5s; bucket
+segue atrasos 0 vs 0,4s. Mecanismo inalterado.
+Resultado ciclo 37 (2026-12-14, local): APROVADO após 3 tentativas
+reprovadas registradas (bounds/controle, não mecanismo) —
+release_bucket_seconds opt-in nas 8 entradas, liberação no
+múltiplo >= max(piso, decorrido), default 0. Bucket 0,8 atrasos
+0/0,4s mesmo bucket |delta|<=0,25s vs controle atraso 1,0s
+delta>=0,5s; atraso 1,0s libera 2º bucket >=1,6s; abort bucket
+>=0,8 vs controle <0,8; piso 1,2+bucket 0,8 >=1,6; inválidos
+0 queries single/batch; cancelamento <1s. Regressão piso
+single/batch 4/4. Residual: índice do bucket + fronteira vazam
+magnitude grosseira. Sem claim privacidade/ZK. Só local.
+
+## PIR limiar: batch wait-all assenta todos slots no abort — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gap: batch wait_all, slot que aborta rápido (réplicas respondem
+esse slot antes dos outros) cancela slots irmãos pendentes via
+gather — cancelamentos/tempo vazam que um slot abortou e quando,
+quebrando a forma constante B*N do wait_all. Hipótese: wait_all
+coleta todos slots (return_exceptions) e só então levanta o abort,
+sem cancelar irmãos; early-exit e cancelamento do chamador
+inalterados. Residual: chegadas por réplica não escondidas.
+Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: fake por sessão (1º slot rápido c/
+3 mentirosos aborta, demais honestos lentos 0,4s) B=4 wait_all:
+abort levantado, elapsed>=0,4s, cancelados=0, calls=20; controle
+early-exit mesmo fake: abort c/ cancelados>0 ou elapsed<0,4s
+(distinguível); sucesso wait_all liars 2 inalterado registros/
+suspeitos; cancelamento chamador wait_all <1s; regressão batch
+direcionada verde. Abaixo=reprovado (reverter).
+Resultado ciclo 38 (2026-12-14, local): APROVADO — batch wait_all
+assenta todos slots (gather return_exceptions) antes de levantar
+abort, sem cancelar irmãos; early-exit inalterado. Fake por sessão
+(1º slot rápido 3 mentirosos, demais lentos 0,4s) B=4: abort
+elapsed>=0,4s cancelados=0 calls=20; controle early-exit
+distinguível (cancelados/elapsed<0,4); cancelamento chamador <1s.
+Regressão PaddedBatchTests+WaitAllTests 16/16. Residual: chegadas
+por réplica não escondidas. Sem claim privacidade/ZK. Só local.

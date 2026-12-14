@@ -23,6 +23,7 @@ from anonlab.pir_authority_rsa import (
 from anonlab.pir_rpc import (
     ExperimentalPirAbort,
     PirRpcEndpoint,
+    PirRpcError,
     augment_records_experimental,
     make_experimental_threshold_queries,
     retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypted,
@@ -481,7 +482,7 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def _single(self, target, liars=(), wait_for_all=False,
                       public_key=None, privacy_threshold=2,
-                      min_duration_seconds=0.0):
+                      min_duration_seconds=0.0, down=()):
         self.calls = []
 
         async def fake_query(endpoint, query, item_count, record_bytes,
@@ -489,8 +490,10 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
                              threshold_share_x=None, threshold_mode=None):
             self.calls.append((endpoint.server_id, len(query),
                                threshold_mode))
-            answer = self.reference.answer_gf256_2d(query)
             pos = int(endpoint.server_id.split("-")[1])
+            if pos in down:
+                raise PirRpcError("down")
+            answer = self.reference.answer_gf256_2d(query)
             if pos in liars:
                 digest = hashlib.sha256(f"liar-{pos}".encode()).digest()
                 mask = digest * (len(answer) // len(digest) + 1)
@@ -577,6 +580,17 @@ class RsaBatch2dRetrievalTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self._batch(targets, **kwargs)
             self.assertEqual(self.calls, [])
+
+    async def test_single_rsa_2d_wait_all_padding_with_down(self):
+        # C(8,5)=56 verifications even with 1..3 replicas down.
+        for down in [(0,), (1, 6), (0, 4, 7)]:
+            result = await self._single(200, down=down,
+                                        wait_for_all=True)
+            self.assertEqual(result.record, self.BDATA[200])
+            self.assertEqual(result.replicas_answered, 8 - len(down))
+            self.assertEqual(result.trailer_verifications, 56)
+            self.assertEqual(result.unique_trailer_verifications, 1)
+            self.assertEqual(result.suspected_faulty_server_ids, ())
 
 
 if __name__ == "__main__":

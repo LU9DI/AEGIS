@@ -1868,38 +1868,51 @@ def _lagrange_at_zero(x: int, xs: tuple[int, ...]) -> int:
     return lagrange
 
 
-async def _with_release_floor(min_duration_seconds, factory):
+async def _with_release_floor(min_duration_seconds, factory,
+                              release_bucket_seconds=0.0):
     """Release-floor wrapper: success and abort released no earlier
     than min_duration_seconds (monotonic clock), so completion
     timing below the floor does not distinguish fast honest,
-    slow-replica, and aborting retrievals. Local validation errors
-    (ValueError, raised before any query is sent) and caller
-    cancellation are immediate. Work exceeding the floor still
-    leaks its magnitude; per-replica arrival times are not hidden.
-    Default 0 keeps prior behavior."""
-    if isinstance(min_duration_seconds, bool) \
-            or not isinstance(min_duration_seconds, (int, float)) \
-            or not math.isfinite(min_duration_seconds) \
-            or not 0 <= min_duration_seconds <= 60:
-        raise ValueError(
-            "min_duration_seconds must be a finite number in 0..60")
-    if not min_duration_seconds:
+    slow-replica, and aborting retrievals. With
+    release_bucket_seconds > 0 the release is further quantized
+    up to the next bucket multiple >= max(floor, elapsed), so
+    work above the floor leaks only its coarse bucket index, not
+    its exact magnitude (boundary crossings still leak). Local
+    validation errors (ValueError, raised before any query is
+    sent) and caller cancellation are immediate. Per-replica
+    arrival times are not hidden. Defaults keep prior behavior."""
+    for name, value in (("min_duration_seconds", min_duration_seconds),
+                        ("release_bucket_seconds",
+                         release_bucket_seconds)):
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) \
+                or not 0 <= value <= 60:
+            raise ValueError(
+                f"{name} must be a finite number in 0..60")
+    if not min_duration_seconds and not release_bucket_seconds:
         return await factory()
     started = time.monotonic()
+
+    async def hold():
+        elapsed = time.monotonic() - started
+        target = max(min_duration_seconds, elapsed)
+        if release_bucket_seconds:
+            target = (math.ceil(target / release_bucket_seconds)
+                      * release_bucket_seconds)
+        remaining = target - elapsed
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+
     try:
         result = await factory()
     except (asyncio.CancelledError, ValueError):
         raise
     except BaseException:
-        remaining = min_duration_seconds - (time.monotonic() - started)
-        if remaining > 0:
-            await asyncio.sleep(remaining)
+        await hold()
         raise
-    remaining = min_duration_seconds - (time.monotonic() - started)
-    if remaining > 0:
-        await asyncio.sleep(remaining)
+    await hold()
     return result
-
 
 async def _retrieve_threshold_core(
         endpoints, item_count, target_index, *, epoch, authority_key,
@@ -2018,6 +2031,29 @@ async def _retrieve_threshold_core(
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+    if wait_for_all:
+        # Pad trailer verifications to C(N, reconstruction): with
+        # m < N answers (down/wrong-snapshot/short) only C(m, k)
+        # real subsets exist, and the missing verification work
+        # would leak m via CPU/time. Dummy blobs derive from the
+        # session; the trailer's first byte is zeroed so an RSA
+        # verifier always runs its pow (value < modulus) instead
+        # of early-rejecting. Dummies never count as found/unique.
+        # Reconstruction XOR of absent subsets is not simulated,
+        # and constant count is not constant time.
+        target_verifications = math.comb(len(endpoints), reconstruction)
+        dummy_index = 0
+        while verifications < target_verifications:
+            blob = b"".join(
+                hashlib.sha256(session + b"dummy-verify"
+                               + dummy_index.to_bytes(4, "big")
+                               + block.to_bytes(2, "big")).digest()
+                for block in range(
+                    (record_bytes + 31) // 32))[:record_bytes]
+            dummy_index += 1
+            trailer = b"\x00" + blob[data_bytes + 1:]
+            verify_trailer(blob[:data_bytes], trailer)
+            verifications += 1
     if record is None and wait_for_all and len(found) == 1:
         record = next(iter(found))
     if record is None:
@@ -2324,7 +2360,8 @@ async def _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_in
 
 
 async def retrieve_experimental_pir_threshold_authenticated_encrypted(
-        *args, min_duration_seconds: float = 0.0, **kwargs):
+        *args, min_duration_seconds: float = 0.0,
+        release_bucket_seconds: float = 0.0, **kwargs):
     """Single threshold retrieval (HMAC 1D); see the inner entry
     point for semantics. min_duration_seconds > 0 pads success and
     abort completion to that release floor (see
@@ -2332,39 +2369,46 @@ async def retrieve_experimental_pir_threshold_authenticated_encrypted(
     return await _with_release_floor(
         min_duration_seconds,
         lambda: _retrieve_experimental_pir_threshold_authenticated_encrypted_inner(
-            *args, **kwargs))
+            *args, **kwargs),
+        release_bucket_seconds=release_bucket_seconds)
 
 
 async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
-        *args, min_duration_seconds: float = 0.0, **kwargs):
+        *args, min_duration_seconds: float = 0.0,
+        release_bucket_seconds: float = 0.0, **kwargs):
     """Single threshold retrieval (HMAC 2D); see the inner entry
     point. min_duration_seconds pads completion as above."""
     return await _with_release_floor(
         min_duration_seconds,
         lambda: _retrieve_experimental_pir_threshold_2d_authenticated_encrypted_inner(
-            *args, **kwargs))
+            *args, **kwargs),
+        release_bucket_seconds=release_bucket_seconds)
 
 
 async def retrieve_experimental_pir_threshold_rsa_authenticated_encrypted(
-        *args, min_duration_seconds: float = 0.0, **kwargs):
+        *args, min_duration_seconds: float = 0.0,
+        release_bucket_seconds: float = 0.0, **kwargs):
     """Single threshold retrieval (RSA 1D, public key only); see
     the inner entry point. min_duration_seconds pads completion
     as above."""
     return await _with_release_floor(
         min_duration_seconds,
         lambda: _retrieve_experimental_pir_threshold_rsa_authenticated_encrypted_inner(
-            *args, **kwargs))
+            *args, **kwargs),
+        release_bucket_seconds=release_bucket_seconds)
 
 
 async def retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted(
-        *args, min_duration_seconds: float = 0.0, **kwargs):
+        *args, min_duration_seconds: float = 0.0,
+        release_bucket_seconds: float = 0.0, **kwargs):
     """Single threshold retrieval (RSA + 2D, public key only);
     see the inner entry point. min_duration_seconds pads
     completion as above."""
     return await _with_release_floor(
         min_duration_seconds,
         lambda: _retrieve_experimental_pir_threshold_rsa_2d_authenticated_encrypted_inner(
-            *args, **kwargs))
+            *args, **kwargs),
+        release_bucket_seconds=release_bucket_seconds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2391,13 +2435,15 @@ class ExperimentalThresholdBatchPirTransfer:
 
 
 async def _retrieve_threshold_batch_core(
-    *args, min_duration_seconds=0.0, **kwargs,
+    *args, min_duration_seconds=0.0, release_bucket_seconds=0.0,
+    **kwargs,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Release-floor wrapper around the batch core (see
     _with_release_floor for the timing semantics)."""
     return await _with_release_floor(
         min_duration_seconds,
-        lambda: _retrieve_threshold_batch_core_inner(*args, **kwargs))
+        lambda: _retrieve_threshold_batch_core_inner(*args, **kwargs),
+        release_bucket_seconds=release_bucket_seconds)
 
 
 async def _retrieve_threshold_batch_core_inner(
@@ -2497,13 +2543,26 @@ async def _retrieve_threshold_batch_core_inner(
 
     tasks = [asyncio.ensure_future(run_slot(target))
              for _, target in slots]
-    try:
-        results = await asyncio.gather(*tasks)
-    except BaseException:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
+    if wait_for_all:
+        # Settle every slot before surfacing an abort: cancelling
+        # pending siblings when one slot aborts early would leak
+        # that a slot aborted (and when) through cancellations,
+        # breaking the constant B*N wait-all shape. Caller
+        # cancellation still propagates through gather and cancels
+        # the slots.
+        results = await asyncio.gather(*tasks,
+                                       return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+    else:
+        try:
+            results = await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
     records: list[bytes] = [b""] * len(target_indices)
     answered = 0
     verifications = 0
@@ -2551,6 +2610,7 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     min_duration_seconds: float = 0.0,
+    release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval, HMAC-tag authority.
 
@@ -2562,7 +2622,8 @@ async def retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
         expected_snapshot_sha256=expected_snapshot_sha256,
         batch_size=batch_size, threshold=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
-        min_duration_seconds=min_duration_seconds)
+        min_duration_seconds=min_duration_seconds,
+        release_bucket_seconds=release_bucket_seconds)
 
 
 def _rsa_batch_verify_factory(authority_public_key, epoch):
@@ -2601,6 +2662,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     min_duration_seconds: float = 0.0,
+    release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval, RSA public authority.
 
@@ -2620,6 +2682,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_authenticated_encrypted(
         batch_size=batch_size, threshold=threshold,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         min_duration_seconds=min_duration_seconds,
+        release_bucket_seconds=release_bucket_seconds,
         trailer_bytes=authority_public_key.signature_bytes,
         verify_factory=verify_factory,
         authority_label="rsa-pkcs1v15-sha256 signature (public key only)")
@@ -2639,6 +2702,7 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     min_duration_seconds: float = 0.0,
+    release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch threshold retrieval with 2D O(sqrt(n)) queries.
 
@@ -2657,6 +2721,7 @@ async def retrieve_experimental_pir_threshold_batch_2d_authenticated_encrypted(
         batch_size=batch_size, threshold=None,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         min_duration_seconds=min_duration_seconds,
+        release_bucket_seconds=release_bucket_seconds,
         mode="2d", privacy_threshold=privacy_threshold)
 
 
@@ -2674,6 +2739,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypt
     timeout_seconds: float = 5.0,
     wait_for_all: bool = False,
     min_duration_seconds: float = 0.0,
+    release_bucket_seconds: float = 0.0,
 ) -> ExperimentalThresholdBatchPirTransfer:
     """Padded batch retrieval: RSA public authority + 2D queries.
 
@@ -2696,6 +2762,7 @@ async def retrieve_experimental_pir_threshold_batch_rsa_2d_authenticated_encrypt
         batch_size=batch_size, threshold=None,
         timeout_seconds=timeout_seconds, wait_for_all=wait_for_all,
         min_duration_seconds=min_duration_seconds,
+        release_bucket_seconds=release_bucket_seconds,
         trailer_bytes=authority_public_key.signature_bytes,
         verify_factory=verify_factory,
         authority_label="rsa-pkcs1v15-sha256 signature (public key only)",

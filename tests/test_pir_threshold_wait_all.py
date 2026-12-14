@@ -36,14 +36,19 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             DATA, epoch=EPOCH, authority_key=self.authority_key))
         self.cancelled = []
         self.calls = 0
+        self._cached_endpoints = None
 
     def _endpoints(self):
-        ctx = ssl.create_default_context()
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        return tuple(PirRpcEndpoint(
-            f"wait-{i}", "127.0.0.1", 22000 + i, secrets.token_bytes(32),
-            ssl_context=ctx, server_hostname=f"wait-{i}.test")
-            for i in range(5))
+        # Cached: endpoint/TLS-context setup is outside the
+        # release-floor wrapper and must not pollute timing tests.
+        if self._cached_endpoints is None:
+            ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            self._cached_endpoints = tuple(PirRpcEndpoint(
+                f"wait-{i}", "127.0.0.1", 22000 + i,
+                secrets.token_bytes(32), ssl_context=ctx,
+                server_hostname=f"wait-{i}.test") for i in range(5))
+        return self._cached_endpoints
 
     def _fake(self, liars=(), down=(), delays=None):
         async def fake_query(endpoint, query, item_count, record_bytes,
@@ -68,7 +73,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         return fake_query
 
     async def _retrieve(self, wait_for_all, min_duration_seconds=0.0,
-                        **fake_kw):
+                        release_bucket_seconds=0.0, **fake_kw):
         self.cancelled = []
         self.calls = 0
         with mock.patch.object(pir_rpc, "_query_endpoint",
@@ -78,7 +83,8 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                 authority_key=self.authority_key, data_bytes=DATA_BYTES,
                 expected_snapshot_sha256=SNAPSHOT, threshold=3,
                 wait_for_all=wait_for_all,
-                min_duration_seconds=min_duration_seconds)
+                min_duration_seconds=min_duration_seconds,
+                release_bucket_seconds=release_bucket_seconds)
 
     async def test_constant_shape_vs_early_exit_control(self):
         delays = [0, 0, 0, 0.3, 0.3]
@@ -164,6 +170,101 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         # Caller cancellation is not held by the floor.
         task = asyncio.ensure_future(self._retrieve(
             True, min_duration_seconds=5, delays=delays))
+        await asyncio.sleep(0.05)
+        start = time.monotonic()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    async def test_wait_all_verification_padding_with_down(self):
+        # C(5,3)=10 verifications regardless of down count (dummy
+        # padding); unique stays the real distinct count.
+        for down in [(), (2,), (0, 4)]:
+            result = await self._retrieve(True, down=down)
+            self.assertEqual(result.record, DATA[9])
+            self.assertEqual(result.replicas_answered, 5 - len(down))
+            self.assertEqual(result.trailer_verifications, 10)
+            self.assertEqual(result.unique_trailer_verifications, 1)
+            self.assertEqual(result.suspected_faulty_server_ids, ())
+        result = await self._retrieve(True, down=(0,), liars=(3,))
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 10)
+        self.assertEqual(result.suspected_faulty_server_ids, ("wait-3",))
+        # Abort path also pads: core-level counting verifier, only
+        # 2 of 5 answer (k=3), dummy verifies reach C(5,3)=10.
+        queries = pir_rpc.make_experimental_threshold_queries(
+            N, 9, server_count=5, threshold=3)
+        counted = []
+        def counting_verify(data, trailer):
+            counted.append(trailer)
+            return False
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               self._fake(down=(0, 1, 2))):
+            with self.assertRaises(ExperimentalPirAbort):
+                await pir_rpc._retrieve_threshold_core(
+                    self._endpoints(), N, 9, epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT, queries=queries,
+                    mode="gf256-shamir-v1", reconstruction=3,
+                    timeout_seconds=5.0, wait_for_all=True,
+                    verify_trailer=counting_verify)
+        self.assertEqual(len(counted), 10)
+        self.assertTrue(all(t[0] == 0 for t in counted[1:]))
+        # Control: early-exit is not padded.
+        result = await self._retrieve(
+            False, delays=[0, 0, 0, 0.3, 0.3])
+        self.assertLess(result.trailer_verifications, 10)
+
+    async def test_quantized_release_bucket_vs_control(self):
+        async def timed(**kwargs):
+            start = time.monotonic()
+            try:
+                result = await self._retrieve(True, **kwargs)
+                return time.monotonic() - start, result
+            except ExperimentalPirAbort:
+                return time.monotonic() - start, None
+
+        delays = [0, 0, 0, 0.4, 0.4]
+        fast, _ = await timed()
+        slow, _ = await timed(delays=[0, 0, 0, 1.0, 1.0])
+        self.assertGreaterEqual(slow - fast, 0.5)  # control leaks
+        bucket_fast, result = await timed(release_bucket_seconds=0.8)
+        self.assertEqual(result.record, DATA[9])
+        bucket_slow, result = await timed(
+            delays=delays, release_bucket_seconds=0.8)
+        self.assertEqual(result.record, DATA[9])
+        for elapsed in (bucket_fast, bucket_slow):
+            self.assertGreaterEqual(elapsed, 0.8)
+            self.assertLessEqual(elapsed, 1.3)
+        self.assertLessEqual(abs(bucket_slow - bucket_fast), 0.25)
+        # Work in the second bucket releases at its end: only the
+        # coarse bucket index leaks, not the exact magnitude.
+        second, result = await timed(
+            delays=[0, 0, 0, 1.0, 1.0], release_bucket_seconds=0.8)
+        self.assertEqual(result.record, DATA[9])
+        self.assertGreaterEqual(second, 1.6)
+        self.assertLessEqual(second, 2.1)
+        abort_control, result = await timed(liars=(0, 1, 2))
+        self.assertIsNone(result)
+        self.assertLess(abort_control, 0.8)
+        abort_bucket, result = await timed(
+            liars=(0, 1, 2), release_bucket_seconds=0.8)
+        self.assertIsNone(result)
+        self.assertGreaterEqual(abort_bucket, 0.8)
+        # Floor between buckets rounds up to the next multiple.
+        floored, result = await timed(min_duration_seconds=1.2,
+                                      release_bucket_seconds=0.8)
+        self.assertEqual(result.record, DATA[9])
+        self.assertGreaterEqual(floored, 1.6)
+        self.assertLessEqual(floored, 2.1)
+        for bad in (-1, float("nan"), float("inf"), "1", True, 61):
+            with self.assertRaises(ValueError):
+                await self._retrieve(True, release_bucket_seconds=bad)
+            self.assertEqual(self.calls, 0)
+        task = asyncio.ensure_future(self._retrieve(
+            True, release_bucket_seconds=5, delays=delays))
         await asyncio.sleep(0.05)
         start = time.monotonic()
         task.cancel()
