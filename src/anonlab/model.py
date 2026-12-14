@@ -390,6 +390,24 @@ def normalize_alias(alias: object) -> str:
         stripped = t.rstrip("0123456789")
         return stripped != t and stripped in (
             _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES)
+    # Cycle 265: vowel-swapped short brand/reserved
+    # (mota, apo, reet): same consonant skeleton.
+    def _vowel_swap(t: str) -> bool:
+        skel = lambda x: "".join(
+            "*" if c in "aeiou" else c for c in x)
+        return any(len(n) < 5 and len(t) == len(n)
+                   and t != n and skel(t) == skel(n)
+                   for n in _RESERVED_ALIASES
+                   | _OBVIOUS_BRAND_ALIASES)
+    # Cycles 255/260: short brand/reserved dressed with
+    # oficial/verificado/online/site/app/web, concatenated.
+    def _short_dressed(t: str) -> bool:
+        short = {n for n in _RESERVED_ALIASES
+                 | _OBVIOUS_BRAND_ALIASES if len(n) < 5}
+        words = ("oficial", "verificado", "online",
+                 "site", "app", "web")
+        return any(t == n + w or t == w + n
+                   for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
     # brand/reserved dressed as official/verified (PT).
     _segs = folded.split("-")
@@ -407,7 +425,7 @@ def normalize_alias(alias: object) -> str:
             or _edit1(variant) or _reversed(variant)
             or _short_affix(variant) or _short_combo(variant)
             or _short_affix2(variant) or variant in _devoweled
-            or _digit_short(variant)
+            or _digit_short(variant) or _vowel_swap(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(_digit_suffix(seg) or _digit_affix(seg)
                    for seg in folded.split("-")) \
@@ -416,7 +434,9 @@ def normalize_alias(alias: object) -> str:
             or compact in _RESERVED_ALIASES \
             or compact in _OBVIOUS_BRAND_ALIASES \
             or any(name in variant for variant in _leet(compact)
-                   for name in long_names):
+                   for name in long_names) \
+            or (compact in _short_names and "-" in folded) \
+            or _short_dressed(compact):  # cycles 250/255/260
         raise ValueError(f"invalid or reserved alias: {alias!r}")
     return folded
 
@@ -641,7 +661,16 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:otp|totp)\s*[:=]\s*\S+"
     r"|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b"
     r"|\b(?:seed[ _-]?phrase|mnemonic|frase[ _-]?semente)"
-    r"\s*[:=]\s*\S+)")
+    r"\s*[:=]\s*\S+"
+    # Cycle 251: labelled pin/cvv/cvc. Cycle 256: labelled
+    # cpf/cnpj. Cycle 261: labelled recovery/backup code.
+    # Cycle 266: SSH public-key blob.
+    r"|\b(?:pin|cvv|cvc)\s*[:=]\s*\S+"
+    r"|\b(?:cpf|cnpj)\s*[:=]\s*\S+"
+    r"|\b(?:recovery[ _-]?code|backup[ _-]?code"
+    r"|c[o\u00f3]digo[ _-]?de[ _-]?recupera[c\u00e7][a\u00e3]o)"
+    r"\s*[:=]\s*\S+"
+    r"|\bssh-(?:ed25519|rsa|ecdsa)\s+AAAA[A-Za-z0-9+/=]{20,})")
 
 
 @dataclass(frozen=True, slots=True)
@@ -658,7 +687,7 @@ class TabGrant:
                 and self.scope == scope
                 and isinstance(now, int)
                 and not isinstance(now, bool)
-                and now < self.expires_at)
+                and 0 <= now < self.expires_at)
 
 
 class TabWorkspace:
@@ -694,6 +723,14 @@ class TabWorkspace:
         # Cycle 228: bounded label count (deep-subdomain
         # impersonation / scan cost); cycle 243: leetspeak
         # reserved label (aur1x, aeg1s, embedd3d).
+        # Cycle 248: repeated-letter reserved label
+        # (auurix, aegiss, embeddeed) is the same principal.
+        if any("".join(c for i, c in enumerate(label)
+                       if i == 0 or c != label[i - 1])
+               in ("aurix", "aegis", "embeded")
+               and label not in ("aurix", "aegis", "embedded")
+               for label in labels):
+            raise ValueError(f"invalid origin: {origin!r}")
         if len(labels) > 8 or any(
                 label.translate(str.maketrans("0134578", "oieastb"))
                 in ("aurix", "aegis", "embedded")
@@ -892,6 +929,7 @@ class TabWorkspace:
         if not self._valid_id(tab_id) or tab_id not in self._tabs:
             raise PermissionError("overlay tab is closed")
         if not isinstance(now, int) or isinstance(now, bool) \
+                or now < 0 \
                 or not isinstance(ttl, int) or isinstance(ttl, bool) \
                 or not 1 <= ttl <= 3600:
             raise ValueError("now/ttl must be integers, 1 <= ttl <= 3600")
@@ -1126,7 +1164,11 @@ def _check_local_ref(ref: object) -> str:
             or "//" in ref or any(c.isspace() for c in ref)
             # Cycle 238: encoded/backslash/control smuggling.
             or "%" in ref or "\\" in ref or any(
-                ord(c) < 32 or ord(c) == 127 for c in ref)):
+                ord(c) < 32 or ord(c) == 127 for c in ref)
+            # Cycle 253: query/fragment smuggling; cycle
+            # 263: "." path segment traversal dressing.
+            or "?" in ref or "#" in ref
+            or "." in ref[len("aurix:"):].split("/")):
         raise ValueError(f"not a local content ref: {ref!r}")
     return ref
 
@@ -1383,9 +1425,14 @@ class OfflineFirstEngine:
         # Cycle 189: bounded query before tokenizing, like
         # the embedded search bound (cycle 178).
         if not isinstance(query, str) or not query.strip() \
-                or len(query) > 512:
+                or len(query) > 512 or any(
+                    ord(c) < 32 or ord(c) == 127
+                    for c in query):  # cycle 264
             raise ValueError("query must be bounded text")
         tokens = re.findall(r"[a-z0-9]+", self._fold(query))
+        # Cycle 249: bounded token length (index-scan cost).
+        if any(len(t) > 64 for t in tokens):
+            raise ValueError("query token too long")
         # Cycle 239: bounded distinct-token count (index-scan
         # DoS); repeats of one token stay legal (cycle 189).
         if len(set(tokens)) > 32:
@@ -1516,7 +1563,7 @@ class OfflineFirstEngine:
 
     def queue_action(self, kind: str, text: str) -> int:
         if not isinstance(kind, str) or not kind.strip() \
-                or kind != kind.strip() \
+                or kind != kind.strip() or "  " in kind \
                 or len(kind) > 64 or any(
                     ord(c) < 32 or ord(c) == 127 for c in kind):
             # Cycle 169: bounded, control-free action kind.
@@ -1661,6 +1708,7 @@ def _validate_content_item(item: object) -> ContentItem:
         raise ValueError("engine returned a non-content item")
     _check_local_ref(item.ref)
     if not isinstance(item.title, str) \
+            or not item.title.strip() \
             or not isinstance(item.body, str) \
             or not isinstance(item.links, tuple):
         raise ValueError("content item fields have wrong types")
@@ -1812,6 +1860,24 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(coeffs[i] == coeffs[i % 3]
            for i in range(len(coeffs))):
+        return True
+    # Cycle 257: all coefficients divisible by 13.
+    if all(c % 13 == 0 for c in coeffs):
+        return True
+    rho0 = key[-32:]
+    # Cycle 252: rho of exact period 2, non-constant.
+    # Cycle 262: rho strictly monotonic. Cycle 267: rho
+    # in geometric progression mod 256, ratio != 1.
+    if rho0[0] != rho0[1] and all(
+            rho0[i] == rho0[i % 2] for i in range(32)):
+        return True
+    if all(a < b for a, b in zip(rho0, rho0[1:])) or \
+            all(a > b for a, b in zip(rho0, rho0[1:])):
+        return True
+    if len(set(rho0)) > 1 and any(
+            all(rho0[i + 1] == rho0[i] * r % 256
+                for i in range(31))
+            for r in range(2, 256)):
         return True
     # Cycle 247: rho bytes in arithmetic progression with
     # nonzero difference (constant rho stays as before).

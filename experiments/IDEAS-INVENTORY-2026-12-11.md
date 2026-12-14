@@ -4977,3 +4977,89 @@ em PA de diferenca nao-zero recusado puro/hibrido.
 Testes: 228-247 20/20; test_simulator 153/154, 1 erro
 ambiente pre-existente. 43/29. AGPL provavel nao aplicada.
 Sem claim privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 248-257: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+248 superficie: rotulo reservado com letra repetida
+(auurix, aegiss, embeddeed) recusado open+grant;
+loja.aegis abre, aurix.embedded legitimo transfere.
+249 offline: token de busca >64 chars recusado;
+token de 64 chars encontra o item.
+250 namespace: curto marca/reservado partido por hifen
+(m-eta, me-ta, a-pi, r-oot) recusado normalize/status/
+register, claim nao verifica; loja ok.
+251 overlay: pin=/cvv:/cvc= rotulado recusado
+paste+confirmacao; texto legitimo sobre pino passa.
+252 PQ (sem claim PQ): ml-kem com rho de periodo 2
+exato nao-constante recusado puro/hibrido; legitimo valida.
+253 superficie: ref local com ? ou # recusado antes
+da engine; ref legitimo abre.
+254 offline: kind da fila com espaco duplo interno
+recusado sem enfileirar; kind com um espaco enfileira.
+255 namespace: curto marca/reservado + oficial/
+verificado concatenado (metaoficial, apiverificado,
+oficialmeta) recusado normalize/status/register, claim
+nao verifica; lojaverificado ok.
+256 overlay: cpf=/cnpj: rotulado sem formatacao
+recusado paste+confirmacao; texto legitimo passa.
+257 PQ (sem claim PQ): ml-kem com todos os coeficientes
+t divisiveis por 13 recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 258-267: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+258 superficie: now negativo recusado em paste,
+transferencia e confirmacao; now=0 legitimo passa.
+259 offline: item com titulo vazio/so espacos recusado
+no put sem entrar no cache; titulo legitimo entra.
+260 namespace: curto marca/reservado + online/site/
+app/web concatenado (metaonline, apisite, rootapp,
+onlinemeta) recusado normalize/status/register, claim
+nao verifica; lojaonline/metodo ok.
+261 overlay: recovery code/backup code/codigo de
+recuperacao rotulado recusado paste+confirmacao;
+texto legitimo passa.
+262 PQ (sem claim PQ): ml-kem com rho estritamente
+monotono (crescente ou decrescente) recusado puro/
+hibrido; legitimo valida.
+263 superficie: ref local com segmento "." (aurix:./guia,
+aurix:guia/.) recusado antes da engine; ref legitimo abre.
+264 offline: busca com caractere de controle recusada;
+busca legitima retorna.
+265 namespace: curto marca/reservado com vogal trocada
+(mota, mita, apo, reet, meil) recusado normalize/status/
+register, claim nao verifica; loja/metodo ok.
+266 overlay: chave publica SSH (ssh-ed25519/ssh-rsa
+AAAA...) recusada paste+confirmacao; texto legitimo passa.
+267 PQ (sem claim PQ): ml-kem com rho em progressao
+geometrica mod 256 de razao !=1 recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 248-267 (2026-12-14): 20/20 aprovados nos
+limiares. 248 auurix/aegiss/embeddeed recusados
+open+grant, aurix.embedded transfere. 249 token >64
+recusado, 64 encontra. 250 m-eta/me-ta/a-pi/r-oot
+recusados normalize/status/register/claim. 251
+pin/cvv/cvc recusados paste+confirmacao. 252 rho
+periodo 2 recusado puro/hibrido. 253 ref com ?/#
+recusado. 254 kind com espaco duplo recusado sem
+enfileirar. 255 metaoficial/apiverificado/oficialmeta
+recusados; lojaverificado ok. 256 cpf/cnpj rotulado
+recusado paste+confirmacao. 257 t multiplo de 13
+recusado puro/hibrido. 258 now negativo recusado
+paste/transferencia/confirmacao, now=0 passa. 259
+titulo vazio/so espacos recusado no put sem entrar.
+260 metaonline/apisite/rootapp/onlinemeta recusados;
+lojaonline ok. 261 recovery/backup/codigo de
+recuperacao recusados paste+confirmacao. 262 rho
+estritamente monotono recusado puro/hibrido. 263 ref
+com segmento "." recusado. 264 busca offline com
+controle recusada. 265 mota/mita/apo/reet/meil
+recusados normalize/status/register/claim. 266 chave
+SSH recusada paste+confirmacao. 267 rho em PG mod 256
+razao !=1 recusado puro/hibrido. Testes: 248-267
+20/20; test_simulator 173/174, 1 erro ambiente
+pre-existente (cryptography ausente). 43/29. AGPL
+provavel nao aplicada. Sem claim privacidade/ZK/PQ.
+So local, sem push/merge/deploy.
