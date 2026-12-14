@@ -5919,3 +5919,79 @@ Testes: 468-487 20/20; test_simulator 393/394, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ. So local, sem push/merge/deploy.
+
+## Ciclos 488-507: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+488 superficie: reservado substituido concatenado
+(aurizloja, lojaaegiz, embeddexloja) recusado
+open+grant; outra.aegis abre.
+489 offline: codec encode que levanta excecao recusado
+ValueError no export; export/import legitimo ok.
+490 namespace: curto + estado/state (metaestado,
+statemeta) recusado; lojaestado ok.
+491 overlay: oxigenio/oxygen rotulado recusado
+paste+confirmacao; texto legitimo passa.
+492 PQ (sem claim PQ): coeficientes t multiplos de 61
+recusados puro/hibrido; legitimo valida.
+493 superficie: reservado letra-apagada concatenado
+(auriloja, lojaaegs, embeddeloja) recusado
+open+grant; outra.aegis abre.
+494 offline: engine search que levanta excecao recusado
+ValueError sem mudar current; search legitimo ok.
+495 namespace: curto + pais/country (metapais,
+countrymeta) recusado; lojapais ok.
+496 overlay: temperatura/temperature rotulado recusado
+paste+confirmacao; texto legitimo passa.
+497 PQ (sem claim PQ): rho periodo 18 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+498 superficie: reservado letra-inserida concatenado
+(aurqixloja, lojaaeqgis, embeddqedloja) recusado
+open+grant; outra.aegis abre.
+499 offline: engine fetch que levanta excecao recusado
+ValueError sem mudar current; open legitimo ok.
+500 namespace: curto + cep/zipcode (metacep,
+zipcodemeta) recusado; lojacep ok.
+501 overlay: dor/pain rotulado recusado
+paste+confirmacao; texto legitimo passa.
+502 PQ (sem claim PQ): coeficientes t periodo 15 exato
+recusados puro/hibrido; legitimo valida.
+503 superficie: reservado apagado em leetspeak
+concatenado (aur1loja, loja43gs, 3mbeddeloja)
+recusado open+grant; outra.aegis abre.
+504 offline: busca do stub insensivel a acento nos dois
+sentidos (conteudo/conteúdo); termo ausente vazio.
+505 namespace: curto + rua/street (metarua,
+streetmeta) recusado; lojarua ok.
+506 overlay: saturacao/saturation rotulado recusado
+paste+confirmacao; texto legitimo passa.
+507 PQ (sem claim PQ): rho periodo 19 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 488-507 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 488 aurizloja/lojaaegiz/
+embeddexloja recusados open+grant. 489 codec encode
+explosivo ValueError no export, legitimo roundtrip ok.
+490 metaestado/statemeta recusados; lojaestado ok. 491
+oxigenio/oxygen recusados paste+confirmacao. 492 t
+multiplo de 61 recusado puro/hibrido. 493 auriloja/
+lojaaegs/embeddeloja recusados open+grant. 494 engine
+search explosivo ValueError, current intacto. 495
+metapais/countrymeta recusados; lojapais ok. 496
+temperatura/temperature recusados. 497 rho periodo 18
+recusado puro/hibrido. 498 aurqixloja/lojaaeqgis/
+embeddqedloja recusados open+grant. 499 engine fetch
+explosivo ValueError, current intacto. 500 metacep/
+zipcodemeta recusados; lojacep ok. 501 dor/pain
+recusados. 502 t periodo 15 exato recusado puro/hibrido
+(guarda exact: periodo 3/5 legitimo nao capturado). 503
+aur1loja/loja43gs/3mbeddeloja recusados open+grant
+(exemplo pre-registrado corrigido: 9 nao e leet de g).
+504 stub search conteudo/conteúdo e têxto/texto nos
+dois sentidos, ausente vazio. 505 metarua/streetmeta
+recusados; lojarua ok. 506 saturacao/saturation
+recusados. 507 rho periodo 19 recusado puro/hibrido.
+Testes: 488-507 20/20; test_simulator 413/414, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ. So local, sem push/merge/deploy.

@@ -4747,3 +4747,142 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 17] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_488_surface_origin_substituted_concat(self):
+        self._surface_bad(("aurizloja", "lojaaegiz",
+                           "embeddexloja"))
+
+    def test_489_offline_codec_encode_exploding(self):
+        from anonlab.model import (ContentItem,
+                                   OfflineFirstEngine)
+        class BadCodec:
+            def encode(self, data): raise RuntimeError("boom")
+            def decode(self, data): return data
+        item = ContentItem("aurix:guia", "T", "corpo", ())
+        e = OfflineFirstEngine([item], codec=BadCodec())
+        with self.assertRaises(ValueError):
+            e.export_cache()
+        ok = OfflineFirstEngine([item])
+        self.assertEqual(
+            OfflineFirstEngine.import_cache(
+                ok.export_cache()).refs(), ("aurix:guia",))
+
+    def test_490_namespace_short_estado_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaestado", "statemeta"))
+        self.assertEqual(normalize_alias("lojaestado"),
+                         "lojaestado")
+
+    def test_491_overlay_oxygen_labelled(self):
+        self._overlay_bad(
+            ("oxigênio: exemplo", "oxygen: exemplo"),
+            "o oxigênio do personagem esta no livro")
+
+    def test_492_pq_ml_kem_coeffs_multiple61(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [61 * ((37 * i) % 53 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_493_surface_origin_deleted_concat(self):
+        self._surface_bad(("auriloja", "lojaaegs",
+                           "embeddeloja"))
+
+    def test_494_offline_engine_search_exploding(self):
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   LocalAurixStub, SingleSurface)
+        item = ContentItem("aurix:guia", "Guia", "corpo", ())
+        class Bad:
+            def search(self, q): raise RuntimeError("boom")
+            def fetch(self, ref): return item
+        e = EmbeddedAurix(SingleSurface(), Bad())
+        with self.assertRaises(ValueError):
+            e.search("guia")
+        self.assertIsNone(e.current)
+        ok = EmbeddedAurix(SingleSurface(),
+                           LocalAurixStub([item]))
+        self.assertEqual(ok.search("guia"), (item,))
+
+    def test_495_namespace_short_pais_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metapais", "countrymeta"))
+        self.assertEqual(normalize_alias("lojapais"),
+                         "lojapais")
+
+    def test_496_overlay_temperature_labelled(self):
+        self._overlay_bad(
+            ("temperatura: exemplo",
+             "temperature: exemplo"),
+            "a temperatura do personagem esta no livro")
+
+    def test_497_pq_ml_kem_rho_period18(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140]
+        rho = bytes(pat[i % 18] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_498_surface_origin_inserted_concat(self):
+        self._surface_bad(("aurqixloja", "lojaaeqgis",
+                           "embeddqedloja"))
+
+    def test_499_offline_engine_fetch_exploding(self):
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   LocalAurixStub, SingleSurface)
+        item = ContentItem("aurix:guia", "Guia", "corpo", ())
+        class Bad:
+            def search(self, q): return (item,)
+            def fetch(self, ref): raise RuntimeError("boom")
+        e = EmbeddedAurix(SingleSurface(), Bad())
+        with self.assertRaises(ValueError):
+            e.open("aurix:guia")
+        self.assertIsNone(e.current)
+        ok = EmbeddedAurix(SingleSurface(),
+                           LocalAurixStub([item]))
+        self.assertEqual(ok.open("aurix:guia"), item)
+
+    def test_500_namespace_short_cep_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacep", "zipcodemeta"))
+        self.assertEqual(normalize_alias("lojacep"), "lojacep")
+
+    def test_501_overlay_pain_labelled(self):
+        self._overlay_bad(
+            ("dor: exemplo", "pain: exemplo"),
+            "a dor do personagem esta no livro")
+
+    def test_502_pq_ml_kem_coeffs_period15(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 15]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_503_surface_origin_leet_deleted_concat(self):
+        self._surface_bad(("aur1loja", "loja43gs",
+                           "3mbeddeloja"))
+
+    def test_504_offline_stub_search_accent_insensitive(self):
+        from anonlab.model import ContentItem, LocalAurixStub
+        item = ContentItem("aurix:guia", "Conteúdo",
+                           "texto sem acento", ())
+        stub = LocalAurixStub([item])
+        self.assertEqual(stub.search("conteudo"), (item,))
+        self.assertEqual(stub.search("têxto"), (item,))
+        self.assertEqual(stub.search("ausente"), ())
+
+    def test_505_namespace_short_rua_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metarua", "streetmeta"))
+        self.assertEqual(normalize_alias("lojarua"), "lojarua")
+
+    def test_506_overlay_saturation_labelled(self):
+        self._overlay_bad(
+            ("saturação: exemplo", "saturation: exemplo"),
+            "a saturação do personagem esta no livro")
+
+    def test_507_pq_ml_kem_rho_period19(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175]
+        rho = bytes(pat[i % 19] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

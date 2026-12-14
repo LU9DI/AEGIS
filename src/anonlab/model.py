@@ -474,7 +474,11 @@ def normalize_alias(alias: object) -> str:
                  "telefone", "phone",  # cycle 470
                  "contato", "contact",  # cycle 475
                  "bairro", "neighborhood",  # cycle 480
-                 "cidade", "city")  # cycle 485
+                 "cidade", "city",  # cycle 485
+                 "estado", "state",  # cycle 490
+                 "pais", "country",  # cycle 495
+                 "cep", "zipcode",  # cycle 500
+                 "rua", "street")  # cycle 505
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -809,7 +813,12 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"\s*[:=]\s*\S+"  # 471
     r"|\b(?:insulina|insulin)\s*[:=]\s*\S+"  # 476
     r"|\b(?:batimento|heartbeat)\s*[:=]\s*\S+"  # 481
-    r"|\b(?:sono|sleep)\s*[:=]\s*\S+)")  # 486
+    r"|\b(?:sono|sleep)\s*[:=]\s*\S+"  # 486
+    r"|\b(?:oxig[e\u00ea]nio|oxygen)\s*[:=]\s*\S+"  # 491
+    r"|\b(?:temperatura|temperature)\s*[:=]\s*\S+"  # 496
+    r"|\b(?:dor|pain)\s*[:=]\s*\S+"  # 501
+    r"|\b(?:satura[c\u00e7][a\u00e3]o|saturation)"
+    r"\s*[:=]\s*\S+)")  # 506
 
 
 @dataclass(frozen=True, slots=True)
@@ -995,6 +1004,25 @@ class TabWorkspace:
                     for j in range(len(r) - 1))
                 for r in ("aurix", "embedded", "aegis")
                 for i in range(len(t) - len(r) + 1))
+        def _edit_sub(t: str) -> bool:
+            # Cycles 488/493/498: substituted / deleted /
+            # inserted-letter reserved concatenated into a
+            # label (aurizloja, auriloja, aurqixloja).
+            for r in ("aurix", "embedded", "aegis"):
+                if any(t[i:i + len(r)] != r and sum(
+                        a != b for a, b in zip(
+                            t[i:i + len(r)], r)) == 1
+                       for i in range(len(t) - len(r) + 1)):
+                    return True
+                if any(r[:j] + r[j + 1:] in t
+                       for j in range(len(r))):
+                    return True
+                if any((w := t[i:i + len(r) + 1])[:j]
+                       + w[j + 1:] == r
+                       for i in range(len(t) - len(r))
+                       for j in range(len(r) + 1)):
+                    return True
+            return False
         def _vowel_sub(t: str) -> bool:
             return any(
                 len(t) >= len(r) and any(
@@ -1018,7 +1046,11 @@ class TabWorkspace:
                          or r[::-1] in label.translate(_leet)
                          for r in ("aurix", "embedded", "aegis"))
                      or _vowel_sub(label)
-                     or _transposed_sub(label))
+                     or _transposed_sub(label)
+                     # Cycle 503: same in leetspeak too
+                     # (aur1loja, loja43gs, 3mbeddeloja).
+                     or _edit_sub(label)
+                     or _edit_sub(label.translate(_leet)))
                 for label in labels):
             raise ValueError(f"invalid origin: {origin!r}")
         # Cycles 293/303: aurix/embedded concatenated into
@@ -1526,9 +1558,17 @@ class LocalAurixStub:
                     ord(c) < 32 or ord(c) == 127
                     or c in _SPOOF_CHARS for c in query):
             raise ValueError("query must be bounded text")
-        q = query.lower()
+        # Cycle 504: accent-insensitive like offline search
+        # (cycle 219), both directions.
+        def _fold(text: str) -> str:
+            return "".join(
+                ch for ch in _unicodedata.normalize(
+                    "NFKD", text)
+                if not _unicodedata.combining(ch)).lower()
+        q = _fold(query)
         return tuple(i for i in self._items.values()
-                     if q in i.title.lower() or q in i.body.lower())
+                     if q in _fold(i.title)
+                     or q in _fold(i.body))
 
     def fetch(self, ref: str) -> ContentItem:
         _check_local_ref(ref)
@@ -1590,7 +1630,10 @@ class EmbeddedAurix:
                     for c in query):
             # Cycle 233: control chars never reach the engine.
             raise ValueError("query must be bounded text")
-        results = self._engine.search(query)
+        try:  # cycle 494: exploding engine fails closed
+            results = self._engine.search(query)
+        except Exception:
+            raise ValueError("engine search failed") from None
         if not isinstance(results, (tuple, list)):
             raise ValueError("engine search must return items")
         # Cycle 168: bounded result set (hostile engine DoS).
@@ -1607,7 +1650,10 @@ class EmbeddedAurix:
     def open(self, ref: str) -> ContentItem:
         self._require_open()
         _check_local_ref(ref)  # external refs never reach engine
-        item = self._engine.fetch(ref)
+        try:  # cycle 499: exploding engine fails closed
+            item = self._engine.fetch(ref)
+        except Exception:
+            raise ValueError("engine fetch failed") from None
         _validate_content_item(item)
         if item.ref != ref:
             raise ValueError("engine returned mismatched content")
@@ -2014,7 +2060,10 @@ class OfflineFirstEngine:
     def _encoded(self, data: bytes) -> bytes:
         # Cycle 479: a custom codec returning non-bytes
         # fails closed instead of corrupting the snapshot.
-        out = self._codec.encode(data)
+        try:  # cycle 489: exploding codec fails closed
+            out = self._codec.encode(data)
+        except Exception:
+            raise ValueError("codec encode failed") from None
         if not isinstance(out, bytes):
             raise ValueError("codec encode must return bytes")
         return out
@@ -2328,6 +2377,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 59 == 0 for c in coeffs):  # cycle 472
         return True
+    if all(c % 61 == 0 for c in coeffs):  # cycle 492
+        return True
+    if all(coeffs[i] == coeffs[i % 15]  # cycle 502 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 3, 5)):
+        return True
     if all(coeffs[i] == coeffs[i % 14]  # cycle 482 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2421,7 +2478,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15, 16, 17)):  # +477/487
+            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19)):  # +477/487/497/507
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
