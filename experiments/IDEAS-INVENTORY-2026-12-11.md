@@ -6571,3 +6571,70 @@ Testes: 648-667 20/20; test_simulator 573/574, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 668-687: limiares pre-fixados (2026-12-14, antes de implementar)
+668 superficie: fechar space pinado remove so o pin
+dele; pin/foco/grant do outro intactos.
+669 offline: sync_from_peer so faltantes, existente
+nao sobrescrito, retorna 1.
+670 namespace: curto + cosmos (metacosmos,
+cosmosmeta) recusado; lojacosmos ok.
+671 overlay: rigidez/stiffness rotulado recusado
+paste+confirmacao; texto legitimo passa.
+672 PQ (sem claim PQ): coeficientes t multiplos de 103
+recusados puro/hibrido; legitimo valida.
+673 superficie: focus em space fechado ValueError,
+ativo/grant intactos; focus valido passa.
+674 offline: EmbeddedAurix search nao muda current
+nem historico; follow valido depois passa.
+675 namespace: curto + zodiaco/zodiac
+(metazodiaco, zodiacmeta) recusado; lojazodiaco ok.
+676 overlay: espasmo/spasm rotulado recusado
+paste+confirmacao; texto legitimo passa.
+677 PQ (sem claim PQ): rho todos multiplos de 13
+nao-constante recusado puro/hibrido; legitimo valida.
+678 superficie: grant fronteira expiracao, now=
+expira-1 passa, now=expira PermissionError.
+679 offline: flush parcial preserva ordem restante;
+segundo flush entrega o resto.
+680 namespace: curto + lunar (metalunar,
+lunarmeta) recusado; lojalunar ok.
+681 overlay: edema/swelling rotulado recusado
+paste+confirmacao; texto legitimo passa.
+682 PQ (sem claim PQ): coeficientes t periodo 24
+exato recusados puro/hibrido; legitimo valida.
+683 superficie: fechar meio e reabrir preserva ordem
+dos spaces, ativo novo, pins restantes intactos.
+684 offline: draft sobrescrito, delete True, draft
+None, salvar de novo passa.
+685 namespace: curto + solar (metasolar,
+solarmeta) recusado; lojasolar ok.
+686 overlay: hematoma/bruise rotulado recusado
+paste+confirmacao; texto legitimo passa.
+687 PQ (sem claim PQ): rho todos multiplos de 17
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 668-687 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 668 fechar pinado remove so
+pin dele. 669 peer sync so faltantes. 670 metacosmos/
+cosmosmeta recusados; lojacosmos ok. 671 rigidez/
+stiffness recusados paste+confirmacao. 672 t multiplo
+de 103 recusado puro/hibrido. 673 focus fechado
+recusado, ativo/grant intactos. 674 search nao muda
+current/historico. 675 metazodiaco/zodiacmeta
+recusados; lojazodiaco ok. 676 espasmo/spasm
+recusados. 677 rho multiplo de 13 recusado
+puro/hibrido. 678 fronteira expiracao exata. 679 flush
+parcial preserva ordem. 680 metalunar/lunarmeta
+recusados; lojalunar ok. 681 edema/swelling
+recusados. 682 t periodo 24 exato recusado
+puro/hibrido. 683 ordem spaces/pins apos fechar meio
+e reabrir. 684 draft sobrescrito/delete/resalvar.
+685 metasolar/solarmeta recusados; lojasolar ok.
+686 hematoma/bruise recusados. 687 rho multiplo de 17
+recusado puro/hibrido.
+Testes: 668-687 20/20; test_simulator 594/594.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
