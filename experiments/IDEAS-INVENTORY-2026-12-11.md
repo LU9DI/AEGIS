@@ -2852,3 +2852,129 @@ pir_rpc_tls 147/147. Residuais: payload segue dump+parse-
 back canonico (ciclo 71); b64encode dos campos segue
 O(n) necessario. Sem claim privacidade/ZK. So local, sem
 push/merge/deploy.
+
+## Ciclo 84: template hibrido por offsets antes do decode — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): parse
+honesto de envelope de 352.527B 1,75ms; nao-canonico
+("v": 1) 1,69ms com _decode_b64_calls=4 — decodifica os
+4 campos (ct ~350k chars) pre-auth antes de rejeitar no
+template; encode+join do template copia o ct de novo.
+Desenho: apos forma codificada (ciclo 82), conferir o
+template canonico por offsets no raw (prefixo/separadores/
+sufixo nos comprimentos parseados; comprimento total
+exato implica fatia == campo, pois escape/multibyte
+alongaria a fatia) e decodificar as fatias bytes do raw
+via nucleo bytes de _decode_b64 (wrapper str preserva
+rejeicao de bytes do ciclo 78). Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: variantes nao-canonicas
+(espaco, ordem, escape, v 1.0/true) rejeitadas com
+decode_calls=0 e derive_calls=0; parse honesto identico
+(campos, tamanhos, seal/open, rotacao); campo forma-certa
+nao-b64 segue rejeitando no decode; mediana parse
+nao-canonico <=1,2ms/30 runs (baseline 1,69ms; piso parse
+JSON ~0,8ms); regressao hybrid verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 84 (2026-12-14, local): APROVADO — template
+conferido por offsets no raw antes do decode; fatias
+decodificadas in-place via _decode_b64_bytes (wrapper str
+preserva ciclo 78; mock do ciclo 82 apontado p/ o nucleo).
+Medido: 7 variantes nao-canonicas de envelope de 352.527B
+rejeitadas c/ decode_calls=0 e derive_calls=0 (baseline 4
+decodes); mediana parse nao-canonico 0,804ms/30 runs
+(baseline 1,69ms, limiar <=1,2ms), parse honesto 1,455ms;
+forma-certa nao-b64 segue rejeitando no decode; parse/
+open/rotacao identicos. Regressao: hybrid+decode 29/29;
+test_pir_rpc+remote_fail_closed+two_server+rpc_tls
+148/148. Residuais: parse JSON segue O(n) pre-auth; ct de
+forma possivel gigante ainda decodifica (precisa p/ AEAD).
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 85: verify HMAC estrito sem redump pre-auth — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): payload
+de 700.000 chars, frame assinado de 700.093B; verify
+honesto 4,02ms e MAC invalido 4,01ms — atacante sem chave
+forca parse (0,89ms) + redump canonico do payload
+(2,34ms) pre-auth; envelope reordenado/whitespace com MAC
+valido sobre a forma canonica ACEITA (malleability de
+encoding, cf. ciclos 68/69 no hibrido). Desenho: envelope
+assinado canonico e template fixo {"mac":"<64hex>",
+"payload":<canonico>} (o que _signed_envelope emite);
+conferir template no raw, parsear so a substring do
+payload, MAC sobre domain+substring; redump canonico so
+DEPOIS do MAC valido (preserva rejeicao de payload
+interno nao-canonico; custo honesto inalterado). Fora do
+template rejeita antes de parse/dump. Fio honesto
+byte-identico. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: MAC invalido em frame de
+700.093B rejeitado c/ _canonical_json_calls=0 e mediana
+<=2,5ms/30 runs (baseline 4,01ms); reordenado/whitespace/
+escape com MAC valido-sobre-canonico rejeitado c/ calls=0;
+payload interno nao-canonico c/ MAC sobre a substring
+rejeitado (check pos-MAC); duplicado/aninhado/non-ascii
+MAC seguem PirRpcProtocolError; honesto pequeno e de
+700KB identico; regressao RPC verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 85 (2026-12-14, local): APROVADO — template
+assinado conferido no raw, MAC sobre a substring do
+payload, redump canonico so pos-MAC. Medido: MAC invalido
+em frame de 700.093B mediana 1,657ms/30 runs (baseline
+4,01ms, limiar <=2,5ms) c/ _canonical_json_calls=0;
+reordenado/whitespace/escape c/ MAC valido-sobre-canonico
+rejeitados c/ calls=0 (antes aceitavam); payload interno
+nao-canonico c/ MAC sobre substring rejeitado pos-MAC;
+duplicado/aninhado/non-ascii seguem PirRpcProtocolError;
+honesto pequeno e 700KB identico (mediana honesta 4,09ms,
+inalterada por desenho). Regressao: envelope 33/33;
+test_pir_rpc+remote_fail_closed+two_server+rpc_tls
+149/149. Residuais: parse do payload segue pre-auth (piso
+~0,85ms/700KB); dump canonico honesto segue pos-MAC;
+signer externo que emita envelope nao-canonico quebra
+(fail-closed, cf. hibrido ciclos 68/69); TLS-unsigned segue
+aceitando encoding nao-canonico. Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
+
+## Ciclo 86: forma codificada dos campos RPC antes do decode — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone (warmup, mediana/30): decode
+de campo de 1.400.000 chars 3,04ms; servidor decodifica
+reply_pk/session/nonce/query antes de conferir tamanho
+(tamanhos deterministicos: reply_pk 1216B->1624 chars,
+nonce/session 32B->44, query = query_bytes/item_count/
+rows+cols conforme modo) e antes do check protocol/
+server_id (reply_pk ainda paga scan ML-KEM); cliente
+decodifica answer gigante antes do check record_bytes.
+Payload ja autenticado (HMAC/hibrido/TLS), mas peer
+autenticado/hostil-replica forca decode frame-sized por
+request antes de rejeitar. Desenho: _decode_b64_sized
+confere comprimento codificado exato antes do decode
+(mesmas mensagens de erro), check pos-decode fica;
+servidor confere protocol/server_id e modo threshold
+antes de qualquer decode/scan. Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: reply_pk/session/nonce/
+query gigantes e answer gigante rejeitados c/
+_decode_b64_calls=0 (helper) e sem queimar nonce/token;
+query de tamanho errado nos 3 modos idem; forma certa
+nao-canonica segue rejeitando no decode; request/response
+honestos identicos (2-server e threshold); mediana
+rejeicao de campo gigante <=0,05ms/30 runs em probe do
+helper (baseline decode 3,04ms); regressao RPC verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 86 (2026-12-14, local): APROVADO —
+_decode_b64_sized nos 5 campos deterministicos
+(reply_pk/session/nonce/query/answer), protocol/modo
+antes de decode/scan. Medido: session/nonce/query de
+1.400.000 chars rejeitados sem decodificar o campo
+(_decode_b64 por campo ausente), nonce nao queimado
+(honesto c/ mesmo nonce aceito); helper rejeita gigante
+mediana 0,0009ms/30 runs (baseline decode 3,04ms, limiar
+<=0,05ms; decode no mesmo probe 2,59ms); forma certa
+padding-curto/nao-canonica e nao-str seguem rejeitando;
+honesto 2-server/threshold identico na regressao.
+Regressao: direcionados 3/3; test_pir_rpc+
+remote_fail_closed+two_server+rpc_tls 150/150.
+Residuais: parse JSON do payload segue O(n) antes dos
+checks de campo; reply_pk de forma certa ainda paga scan
+ML-KEM (ciclo 65); TLS-unsigned segue encoding nao-
+canonico (ciclo 85). Sem claim privacidade/ZK. So local,
+sem push/merge/deploy.

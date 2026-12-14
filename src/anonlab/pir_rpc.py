@@ -107,7 +107,7 @@ def _reject_json_constant(name: str) -> object:
     raise PirRpcProtocolError("message contains a non-JSON constant")
 
 
-def _parse_envelope_json(raw: bytes) -> object:
+def _check_envelope_raw(raw: bytes) -> None:
     # Cycle 76: the wire always delivers bytes (_read_frame);
     # anything else is a caller/protocol error, not json.loads
     # leniency -- str opened the unsigned TLS envelope,
@@ -127,6 +127,10 @@ def _parse_envelope_json(raw: bytes) -> object:
     # rejected on frame length.
     if len(raw) > MAX_FRAME_BYTES:
         raise PirRpcProtocolError("message exceeds frame limit")
+
+
+def _parse_envelope_json(raw: bytes) -> object:
+    _check_envelope_raw(raw)
     try:
         return json.loads(raw, object_pairs_hook=_strict_json_object,
                           parse_constant=_reject_json_constant)
@@ -143,25 +147,59 @@ def _parse_envelope_json(raw: bytes) -> object:
         raise PirRpcProtocolError("message is not valid JSON") from exc
 
 
+# Cycle 85: the signed envelope _signed_envelope emits is a
+# fixed template around the canonical payload.
+_SIGNED_ENVELOPE_PREFIX = b'{"mac":"'
+_SIGNED_ENVELOPE_MIDDLE = b'","payload":'
+
+
 def _verify_envelope(raw: bytes, key: bytes, domain: bytes) -> dict[str, object]:
-    envelope = _parse_envelope_json(raw)
-    if not isinstance(envelope, dict) or set(envelope) != {"payload", "mac"}:
+    # Cycle 85: one wire encoding, as for the hybrid envelope
+    # (cycles 68/69). The old verify parsed the whole frame
+    # and re-dumped the payload canonically to compute the
+    # MAC, so an unauthenticated peer forced a frame-sized
+    # dump pre-authentication, and reordered/whitespace/
+    # escaped encodings of a signed payload all verified.
+    # Now the template is checked on the raw bytes, only the
+    # payload substring is parsed, and the MAC is computed
+    # over that substring; the canonical re-dump runs only
+    # after a valid MAC, preserving rejection of a
+    # non-canonical inner payload. Honest frames (the only
+    # form _signed_envelope emits) are byte-identical.
+    _check_envelope_raw(raw)
+    prefix = _SIGNED_ENVELOPE_PREFIX
+    middle = _SIGNED_ENVELOPE_MIDDLE
+    mac_start = len(prefix)
+    payload_start = mac_start + 64 + len(middle)
+    if len(raw) <= payload_start or not raw.startswith(prefix) \
+            or raw[mac_start + 64:payload_start] != middle \
+            or not raw.endswith(b"}"):
         raise PirRpcProtocolError("invalid message envelope")
-    payload, supplied_mac = envelope["payload"], envelope["mac"]
-    if not isinstance(payload, dict) or not isinstance(supplied_mac, str):
+    supplied_mac = raw[mac_start:mac_start + 64]
+    # A real MAC is lowercase hexdigest text; anything else
+    # (including non-ASCII) is simply an authentication
+    # failure, never a crash escaping the client path.
+    if any(byte not in b"0123456789abcdef"
+           for byte in supplied_mac):
+        raise PirRpcProtocolError("message authentication failed")
+    payload_raw = raw[payload_start:-1]
+    payload = _parse_envelope_json(payload_raw)
+    if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid message envelope fields")
+    expected_mac = hmac.new(
+        key, domain + payload_raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(
+            supplied_mac.decode("ascii"), expected_mac):
+        raise PirRpcProtocolError("message authentication failed")
     try:
-        expected_mac = _mac(payload, key, domain)
+        canonical = _canonical_json(payload)
     except RecursionError as exc:
-        # A payload nested just under the parser limit can still exhaust
-        # recursion when canonicalized for the MAC; fail closed the same way.
-        raise PirRpcProtocolError("message JSON nesting is too deep") from exc
-    # A real MAC is lowercase hexdigest text; anything else (including
-    # non-ASCII, which compare_digest rejects with TypeError) is simply
-    # an authentication failure, never a crash escaping the client path.
-    if len(supplied_mac) != 64 or any(
-        ch not in "0123456789abcdef" for ch in supplied_mac
-    ) or not hmac.compare_digest(supplied_mac, expected_mac):
+        # A payload nested just under the parser limit can
+        # still exhaust recursion when canonicalized; fail
+        # closed the same way as the parser.
+        raise PirRpcProtocolError(
+            "message JSON nesting is too deep") from exc
+    if canonical != payload_raw:
         raise PirRpcProtocolError("message authentication failed")
     return payload
 
@@ -625,32 +663,49 @@ def _parse_hybrid_envelope(raw: bytes):
                 or (decoded_len - 16) % _HYBRID_PAD_BUCKET:
             raise PirRpcProtocolError(
                 "invalid hybrid envelope fields")
-    kem_ct = _decode_b64(envelope["kem_ct"], "kem_ct")
-    ephemeral_pk = _decode_b64(envelope["eph_pk"], "eph_pk")
-    nonce = _decode_b64(envelope["nonce"], "nonce")
-    ciphertext = _decode_b64(envelope["ct"], "ct")
+    for field in ("kem_ct", "eph_pk", "nonce", "ct"):
+        if not isinstance(envelope[field], str):
+            _decode_b64(envelope[field], field)  # raises
     # Cycle 68: one wire encoding per envelope. Field base64
     # was already canonical, but the JSON was not: whitespace,
     # key order, \u escapes, "v":true and "v":1.0 all opened
     # the same envelope (encoding malleability / parser
     # differentials). Seal emits canonical JSON, so honest
     # frames are unchanged; reject before decapsulation.
-    # Cycle 80: v/alg are exact constants above and the four
-    # fields just passed canonical-base64 validation, so no
-    # field can need a JSON escape and the canonical form is
-    # this fixed template; concatenating it avoids re-dumping
-    # a frame-sized envelope pre-authentication. A non-base64
-    # field now rejects in _decode_b64 first, with the same
-    # protocol error.
+    # Cycle 80: v/alg are exact constants above, so the
+    # canonical form is this fixed template around the four
+    # fields; checking it avoids re-dumping a frame-sized
+    # envelope pre-authentication.
+    # Cycle 84: check the template by offsets in raw BEFORE
+    # decoding, and decode the raw slices in place. Exact
+    # total length plus separators at the parsed field
+    # lengths imply each slice is the field text itself: a
+    # JSON escape or multibyte char would make the slice
+    # longer than the parsed field. A non-canonical frame
+    # now rejects without base64-decoding a frame-sized ct
+    # pre-authentication, and the honest path copies neither
+    # the encoded fields nor a joined template.
     parts = _HYBRID_ENVELOPE_PARTS
-    if raw != b"".join((
-            parts[0], envelope["ct"].encode("ascii"),
-            parts[1], envelope["eph_pk"].encode("ascii"),
-            parts[2], envelope["kem_ct"].encode("ascii"),
-            parts[3], envelope["nonce"].encode("ascii"),
-            parts[4])):
+    field_lens = [len(envelope[field]) for field in
+                  ("ct", "eph_pk", "kem_ct", "nonce")]
+    if len(raw) != sum(len(part) for part in parts) \
+            + sum(field_lens):
         raise PirRpcProtocolError(
             "hybrid envelope is not canonical JSON")
+    view = memoryview(raw)
+    slices = []
+    pos = 0
+    for part, field_len in zip(parts, field_lens + [0]):
+        if view[pos:pos + len(part)] != part:
+            raise PirRpcProtocolError(
+                "hybrid envelope is not canonical JSON")
+        pos += len(part)
+        slices.append(view[pos:pos + field_len])
+        pos += field_len
+    ciphertext = _decode_b64_bytes(slices[0], "ct")
+    ephemeral_pk = _decode_b64_bytes(slices[1], "eph_pk")
+    kem_ct = _decode_b64_bytes(slices[2], "kem_ct")
+    nonce = _decode_b64_bytes(slices[3], "nonce")
     if len(kem_ct) != 1088 or len(ephemeral_pk) != 32 \
             or len(nonce) != 12 or len(ciphertext) < 16 + 4:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
@@ -833,6 +888,15 @@ _B64_ALPHABET = (
 def _decode_b64(value: object, field_name: str) -> bytes:
     if not isinstance(value, str):
         raise PirRpcProtocolError(f"{field_name} must be base64 text")
+    return _decode_b64_bytes(value, field_name)
+
+
+def _decode_b64_bytes(value, field_name: str) -> bytes:
+    """Canonical-base64 decode of str/bytes/memoryview text.
+
+    Cycle 84: the hybrid parser decodes raw envelope slices
+    in place; the str wrapper above keeps rejecting bytes
+    for JSON payload fields (cycle 78)."""
     try:
         decoded = base64.b64decode(value, validate=True)
     except ValueError as exc:
@@ -843,12 +907,41 @@ def _decode_b64(value: object, field_name: str) -> bytes:
     # discarded pad bits in the final group; checking them
     # directly avoids re-encoding (and copying) a potentially
     # frame-sized field pre-authentication just to compare.
+    tail = value[-2:] if len(value) >= 2 else value
+    if isinstance(tail, memoryview):
+        tail = tail.tobytes()
+    if isinstance(tail, str):
+        tail = tail.encode("ascii", "replace")
+    def char_at(index):
+        char = value[index]
+        return char if isinstance(char, str) else chr(char)
+
     if len(value) % 4 or (
-            value.endswith("==")
-            and _B64_ALPHABET.index(value[-3]) & 0xF) or (
-            value.endswith("=") and not value.endswith("==")
-            and _B64_ALPHABET.index(value[-2]) & 0x3):
+            tail == b"=="
+            and _B64_ALPHABET.index(char_at(-3)) & 0xF) or (
+            tail[1:] == b"=" and tail != b"=="
+            and _B64_ALPHABET.index(char_at(-2)) & 0x3):
         raise PirRpcProtocolError(f"{field_name} is not canonical base64")
+    return decoded
+
+
+def _decode_b64_sized(value: object, field_name: str,
+                      expected_len: int, message: str) -> bytes:
+    """Decode a field whose decoded size is deterministic.
+
+    Cycle 86: reply_pk/session/nonce/query/answer sizes are
+    fixed by the protocol/database shape, so an impossible
+    encoded length rejects from the string length alone
+    instead of base64-decoding up to a frame-sized field
+    just to fail the size check (cf. cycle 82). The
+    post-decode length check stays: exact encoded length
+    with extra padding still decodes short."""
+    if isinstance(value, str) \
+            and len(value) != 4 * -(-expected_len // 3):
+        raise PirRpcProtocolError(message)
+    decoded = _decode_b64(value, field_name)
+    if len(decoded) != expected_len:
+        raise PirRpcProtocolError(message)
     return decoded
 
 
@@ -1399,39 +1492,15 @@ class AuthenticatedPirRpcServer:
                 base_fields | {"session", "query_mode", "share_x"},
             ):
                 raise PirRpcProtocolError("request fields do not match the protocol")
-            reply_pk = None
-            if self._hybrid_prepared is not None:
-                reply_pk = _decode_b64(payload["reply_pk"],
-                                       "reply_pk")
-                if len(reply_pk) != HYBRID_PUBLIC_KEY_BYTES:
-                    raise PirRpcProtocolError(
-                        "reply_pk has an invalid size")
-                # Cycle 65: an unusable reply_pk must fail
-                # here, before nonce/answer work, not at
-                # response-seal time after burning the nonce.
-                try:
-                    _validate_hybrid_public_key(
-                        reply_pk, "reply_pk")
-                except ValueError as exc:
-                    raise PirRpcProtocolError(str(exc)) from exc
-            session_text = payload.get("session")
-            if session_text is not None and len(_decode_b64(session_text, "session")) != NONCE_BYTES:
-                raise PirRpcProtocolError("session has an invalid size")
+            # Cycle 86: cheap identity/mode checks first, and
+            # every field's encoded length is checked before
+            # its decode (_decode_b64_sized), so a giant
+            # reply_pk/session/nonce/query rejects from its
+            # string length instead of after a frame-sized
+            # decode (and, for reply_pk, the ML-KEM scan).
             if payload["protocol"] != PROTOCOL or payload["server_id"] != self.server_id:
                 raise PirRpcProtocolError("wrong protocol or server identity")
-            nonce = _decode_b64(payload["nonce"], "nonce")
-            if len(nonce) != NONCE_BYTES:
-                raise PirRpcProtocolError("nonce has an invalid size")
-            issued_at = payload["issued_at"]
-            if not isinstance(issued_at, int) or isinstance(issued_at, bool):
-                raise PirRpcProtocolError("issued_at must be an integer Unix timestamp")
-            nonce_text = payload["nonce"]
-            query = _decode_b64(payload["query"], "query")
-            # Issue #18: validate the full query-mask shape (length and
-            # unused trailing bits) before admission, so a malformed query
-            # cannot consume a rate token or reserve a replay-cache entry.
-            # Previously only the length was checked here and trailing-bit
-            # validation happened inside answer(), after both were burned.
+            session_text = payload.get("session")
             threshold_x = None
             threshold_mode = "gf256-shamir-v1"
             if "query_mode" in payload:
@@ -1446,6 +1515,48 @@ class AuthenticatedPirRpcServer:
                     raise PirRpcProtocolError("threshold query not accepted")
                 threshold_x = payload["share_x"]
                 threshold_mode = payload["query_mode"]
+            reply_pk = None
+            if self._hybrid_prepared is not None:
+                reply_pk = _decode_b64_sized(
+                    payload["reply_pk"], "reply_pk",
+                    HYBRID_PUBLIC_KEY_BYTES,
+                    "reply_pk has an invalid size")
+                # Cycle 65: an unusable reply_pk must fail
+                # here, before nonce/answer work, not at
+                # response-seal time after burning the nonce.
+                try:
+                    _validate_hybrid_public_key(
+                        reply_pk, "reply_pk")
+                except ValueError as exc:
+                    raise PirRpcProtocolError(str(exc)) from exc
+            if session_text is not None:
+                _decode_b64_sized(
+                    session_text, "session", NONCE_BYTES,
+                    "session has an invalid size")
+            nonce = _decode_b64_sized(
+                payload["nonce"], "nonce", NONCE_BYTES,
+                "nonce has an invalid size")
+            issued_at = payload["issued_at"]
+            if not isinstance(issued_at, int) or isinstance(issued_at, bool):
+                raise PirRpcProtocolError("issued_at must be an integer Unix timestamp")
+            nonce_text = payload["nonce"]
+            if threshold_x is None:
+                query_len = self._reference.query_bytes
+            elif threshold_mode == "gf256-shamir-2d-v1":
+                rows, cols = self._reference \
+                    .threshold_2d_dimensions(
+                        self._reference.item_count)
+                query_len = rows + cols
+            else:
+                query_len = self._reference.item_count
+            query = _decode_b64_sized(
+                payload["query"], "query", query_len,
+                "query mask is malformed")
+            # Issue #18: validate the full query-mask shape (length and
+            # unused trailing bits) before admission, so a malformed query
+            # cannot consume a rate token or reserve a replay-cache entry.
+            # Previously only the length was checked here and trailing-bit
+            # validation happened inside answer(), after both were burned.
             try:
                 if threshold_x is None:
                     self._reference.validate_query_mask(query)
@@ -1692,9 +1803,9 @@ async def _query_endpoint(
     snapshot_sha256 = response["snapshot_sha256"]
     if not isinstance(snapshot_sha256, str) or len(snapshot_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in snapshot_sha256):
         raise PirRpcProtocolError("replica snapshot fingerprint is malformed")
-    answer = _decode_b64(response["answer"], "answer")
-    if len(answer) != expected_record_bytes:
-        raise PirRpcProtocolError("response has an unexpected record size")
+    answer = _decode_b64_sized(
+        response["answer"], "answer", expected_record_bytes,
+        "response has an unexpected record size")
     return answer, snapshot_sha256
 
 

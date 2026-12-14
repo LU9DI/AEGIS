@@ -495,6 +495,155 @@ class ReplayHardeningTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PirRpcProtocolError):
             _verify_envelope(raw, key, _REQUEST_DOMAIN)
 
+    def test_signed_envelope_strict_template_no_predump(self):
+        # Cycle 85: invalid MAC / non-template encodings
+        # reject without a canonical re-dump of the payload;
+        # honest frames verify identically and a
+        # non-canonical inner payload still rejects after a
+        # valid MAC over its raw substring.
+        import hashlib
+        import hmac as hmac_module
+        from unittest import mock
+        key = secrets.token_bytes(32)
+        payload = {"q": "A" * 700000}
+        raw = _signed_envelope(payload, key, _REQUEST_DOMAIN)[4:]
+        self.assertEqual(
+            _verify_envelope(raw, key, _REQUEST_DOMAIN), payload)
+        small = _signed_envelope({"a": 1}, key, _REQUEST_DOMAIN)[4:]
+        self.assertEqual(
+            _verify_envelope(small, key, _REQUEST_DOMAIN),
+            {"a": 1})
+        envelope = json.loads(raw)
+        reordered = json.dumps(
+            {"payload": envelope["payload"],
+             "mac": envelope["mac"]},
+            separators=(",", ":")).encode()
+        bad_mac = bytearray(raw)
+        bad_mac[8] = ord("0") if bad_mac[8] != ord("0") else ord("1")
+        variants = (
+            bytes(bad_mac),
+            reordered,
+            raw.replace(b'"payload":', b'"payload": ', 1),
+            raw.replace(b'"mac"', b'"\\u006dac"', 1),
+            raw + b" ",
+            b" " + raw,
+        )
+        calls = 0
+        real_canonical = pir_rpc._canonical_json
+
+        def counting_canonical(value):
+            nonlocal calls
+            calls += 1
+            return real_canonical(value)
+
+        with mock.patch.object(pir_rpc, "_canonical_json",
+                               counting_canonical):
+            for variant in variants:
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    _verify_envelope(variant, key, _REQUEST_DOMAIN)
+                self.assertEqual(calls, 0)
+        # Inner payload non-canonical, MAC over the raw
+        # substring: only the key holder can craft this, and
+        # the post-MAC canonical check still rejects it.
+        inner = b'{ "a": 1 }'
+        mac = hmac_module.new(
+            key, _REQUEST_DOMAIN + inner,
+            hashlib.sha256).hexdigest()
+        crafted = (b'{"mac":"' + mac.encode()
+                   + b'","payload":' + inner + b"}")
+        with self.assertRaises(PirRpcProtocolError):
+            _verify_envelope(crafted, key, _REQUEST_DOMAIN)
+        # Duplicate inner keys and non-dict payload reject.
+        for inner in (b'{"a":1,"a":2}', b'[1]', b'"x"'):
+            mac = hmac_module.new(
+                key, _REQUEST_DOMAIN + inner,
+                hashlib.sha256).hexdigest()
+            crafted = (b'{"mac":"' + mac.encode()
+                       + b'","payload":' + inner + b"}")
+            with self.assertRaises(PirRpcProtocolError):
+                _verify_envelope(crafted, key, _REQUEST_DOMAIN)
+
+    async def test_rpc_field_encoded_shape_before_decode(self):
+        # Cycle 86: giant session/nonce/query fields reject
+        # from encoded length without decoding that field,
+        # burn no nonce, and honest requests still succeed.
+        from unittest import mock
+        giant = "A" * 1_400_000
+        nonce_text = base64.b64encode(
+            secrets.token_bytes(32)).decode("ascii")
+        base = {
+            "protocol": "AEGIS-PIR-RPC-v1",
+            "server_id": "replica-a",
+            "nonce": nonce_text,
+            "issued_at": int(time.time()),
+            "query": base64.b64encode(b"\x00" * 4).decode("ascii"),
+        }
+        variants = []
+        for field in ("session", "nonce", "query"):
+            payload = dict(base)
+            payload[field] = giant
+            variants.append((field, payload))
+        decoded_fields = []
+        real_decode = pir_rpc._decode_b64
+
+        def counting_decode(value, field):
+            decoded_fields.append(field)
+            return real_decode(value, field)
+
+        key = secrets.token_bytes(32)
+        records = tuple(bytes([i]) * 4 for i in range(32))
+        server = await AuthenticatedPirRpcServer(
+            records, server_id="replica-a",
+            shared_key=key).start()
+
+        async def submit(payload):
+            frame = _signed_envelope(
+                payload, key, _REQUEST_DOMAIN)
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", server.port)
+            try:
+                writer.write(frame)
+                await writer.drain()
+                return await asyncio.wait_for(
+                    reader.read(1024), timeout=2)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        try:
+            with mock.patch.object(pir_rpc, "_decode_b64",
+                                   counting_decode):
+                for field, payload in variants:
+                    decoded_fields.clear()
+                    self.assertEqual(await submit(payload), b"")
+                    self.assertNotIn(field, decoded_fields)
+            # The giant-query attempt burned no nonce: the
+            # same nonce on an honest query is accepted.
+            self.assertTrue(await submit(base))
+        finally:
+            await server.close()
+        # Helper: exact encoded length, padding-short and
+        # non-canonical forms still reject; answer/reply_pk
+        # sizes are the same deterministic check.
+        for expected in (4, 32, 1216):
+            good = base64.b64encode(
+                secrets.token_bytes(expected)).decode("ascii")
+            self.assertEqual(
+                len(pir_rpc._decode_b64_sized(
+                    good, "field", expected, "bad size")),
+                expected)
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._decode_b64_sized(
+                    giant, "field", expected, "bad size")
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._decode_b64_sized(
+                    good[:-4] + "AB==", "field", expected,
+                    "bad size")
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._decode_b64_sized(
+                None, "field", 32, "bad size")
+
     def test_deeply_nested_json_envelope_fails_closed_not_recursion_error(self):
         # The envelope is parsed before its MAC is checked, and the frame
         # limit (2 MB) admits ~100k nesting levels: far beyond the JSON
@@ -3952,7 +4101,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             variant["ct"] = ct
             variants.append(variant)
         decode_calls = 0
-        real_decode = pir_rpc._decode_b64
+        real_decode = pir_rpc._decode_b64_bytes
 
         def counting_decode(*args):
             nonlocal decode_calls
@@ -3967,7 +4116,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             derive_calls += 1
             return real_derive(*args)
 
-        with mock.patch.object(pir_rpc, "_decode_b64",
+        with mock.patch.object(pir_rpc, "_decode_b64_bytes",
                                counting_decode), \
                 mock.patch.object(pir_rpc, "_hybrid_derive",
                                   counting_derive):
@@ -4038,3 +4187,78 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             calls = 0
             pir_rpc._parse_hybrid_envelope(frame[4:])
             self.assertEqual(calls, 0)
+
+    def test_hybrid_template_offsets_before_decode(self):
+        # Cycle 84: non-canonical encodings reject by raw
+        # template offsets before any base64 decode; honest
+        # parse/open/rotation are identical, and a
+        # shape-correct non-base64 field still rejects in
+        # the decode.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(
+            pk, {"q": "A" * 262144}, _REQUEST_DOMAIN)
+        raw = frame[4:]
+        envelope = json.loads(raw)
+        reordered = json.dumps(
+            {"v": 1, "alg": envelope["alg"],
+             "kem_ct": envelope["kem_ct"],
+             "eph_pk": envelope["eph_pk"],
+             "nonce": envelope["nonce"],
+             "ct": envelope["ct"]},
+            separators=(",", ":")).encode()
+        variants = (
+            raw.replace(b'"v":1', b'"v": 1'),
+            reordered,
+            raw.replace(b"MLKEM768", b"\\u004dLKEM768"),
+            raw.replace(b'"v":1', b'"v":1.0'),
+            raw.replace(b'"v":1', b'"v":true'),
+            b" " + raw,
+            raw + b" ",
+        )
+        decode_calls = 0
+        derive_calls = 0
+        real_decode = pir_rpc._decode_b64_bytes
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_decode(value, field):
+            nonlocal decode_calls
+            decode_calls += 1
+            return real_decode(value, field)
+
+        def counting_derive(*args):
+            nonlocal derive_calls
+            derive_calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_decode_b64_bytes",
+                               counting_decode), \
+                mock.patch.object(pir_rpc, "_hybrid_derive",
+                                  counting_derive):
+            for variant in variants:
+                decode_calls = derive_calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(
+                        sk, variant, _REQUEST_DOMAIN)
+                self.assertEqual(decode_calls, 0)
+                self.assertEqual(derive_calls, 0)
+            # Shape-correct but not base64: reaches decode.
+            bad = bytearray(raw)
+            ct_start = raw.index(b'"ct":"') + 6
+            bad[ct_start] = ord("!")
+            decode_calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                pir_rpc._parse_hybrid_envelope(bytes(bad))
+            self.assertGreaterEqual(decode_calls, 1)
+        parsed = pir_rpc._parse_hybrid_envelope(raw)
+        self.assertEqual(
+            [len(part) for part in parsed],
+            [1088, 32, 12, 263168 + 16])
+        self.assertEqual(
+            hybrid_kem_open(sk, raw, _REQUEST_DOMAIN),
+            {"q": "A" * 262144})
+        prepared = (pir_rpc._prepare_hybrid_private_key(sk),)
+        self.assertEqual(
+            pir_rpc._hybrid_kem_open_any(
+                prepared, raw, _REQUEST_DOMAIN),
+            {"q": "A" * 262144})
