@@ -4502,3 +4502,77 @@ pre-existentes (cryptography ausente; tempfile sem
 diretorio utilizavel). 43/29. AGPL provavel nao
 aplicada. Sem claim privacidade/ZK/PQ. So local,
 sem push/merge/deploy.
+
+## Ciclos 158-162: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+158 superficie: historico do EmbeddedAurix limitado
+a 256 itens (abrir 300 mantem 256, current e o
+ultimo, back funciona); navegacao legitima inalterada.
+159 offline: teto de 256 drafts (257o ref nova
+recusado sem gravar); sobrescrever draft existente
+no teto funciona.
+160 namespace: marca/reservado com transposicao
+adjacente (googel, facbeook, aplpe, admni, meu-googel)
+recusado em normalize/status/register e claim nao
+verifica; alias legitimo (loja, metodo) ok.
+161 overlay: segredos recusados em paste e
+confirmacao (ya29., whsec_, rk_live, ASIA...,
+token de bot Telegram); texto legitimo passa.
+162 PQ (sem claim PQ): ml-kem-512+x448 (856) e
+ml-kem-1024+x448 (1624) validam, componente zero
+recusado, dominios distintos dos +x25519, minimum
+1024+x448 recusa 1024+x25519, minimum 512+x448
+recusa 512+x25519; ordem anterior preservada.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 163-167: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+163 superficie: fechar space poda suas confirmacoes
+pendentes (64 pendentes + fechar + reabrir permite
+emitir; confirmacao antiga nao executa).
+164 offline: import_cache com entrada nao-bytes ou
+blob acima do teto recusado com ValueError antes de
+decodificar; roundtrip legitimo ok.
+165 namespace: marca/reservado curto soletrado com
+hifen (m-e-t-a, r-o-o-t, m-a-i-l, a-p-i) recusado em
+normalize/status/register e claim nao verifica;
+metodo/mailbox legitimos ok.
+166 overlay: segredos recusados em paste e
+confirmacao (Authorization: Token ..., Cookie/
+Set-Cookie com sessao, aws_secret_access_key=);
+texto legitimo sobre cookie sem valor passa.
+167 PQ (sem claim PQ): componente x25519 de ordem
+pequena u=0/u=1 recusado puro e em hibrido; x25519
+legitimo e hibrido legitimo validam.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 158-162 (2026-12-14): 5/5 aprovados nos
+limiares. 158 historico EmbeddedAurix teto 256
+(300 aberturas, current/back ok). 159 teto 256
+drafts, 257a ref recusada, sobrescrever no teto ok.
+160 transposicao googel/facbeook/aplpe/admni/
+meu-googel recusada normalize/status/register/claim;
+loja/metodo ok. 161 ya29./whsec_/rk_live/ASIA/bot
+Telegram recusados paste+confirmacao; legitimo
+passa. 162 ml-kem-512+x448 856 e 1024+x448 1624
+validam, componente zero recusado, dominio !=
++x25519, minimums recusam +x25519, ordem anterior
+preservada. 43/29. AGPL provavel nao aplicada.
+Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.
+
+Veredito 163-167 (2026-12-14): 5/5 aprovados nos
+limiares. 163 fechar space poda 64 confirmacoes,
+reabrir emite, antiga nao executa. 164 import
+nao-bytes/blob>teto ValueError antes de decodificar,
+roundtrip ok. 165 m-e-t-a/r-o-o-t/m-a-i-l/a-p-i
+recusados normalize/status/register/claim;
+metodo/mailbox ok. 166 Authorization Token/Cookie/
+Set-Cookie/aws_secret_access_key recusados paste+
+confirmacao; legitimo passa. 167 x25519 u=0/u=1
+recusado puro e em hibrido; legitimos validam.
+Testes: ciclos 158-167 10/10; test_simulator
+73/74, 1 erro ambiente pre-existente (cryptography
+ausente). 43/29. AGPL provavel nao aplicada. Sem
+claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.

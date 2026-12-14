@@ -1582,3 +1582,177 @@ class Cycles120To124Tests(unittest.TestCase):
                  "ml-kem-768+x25519", "ml-kem-1024+x25519"]
         ranks = [KEY_ALGORITHM_STRENGTH[a] for a in prior]
         self.assertEqual(ranks, sorted(ranks))  # order preserved
+
+    def test_158_surface_history_cap(self) -> None:
+        from anonlab.model import (ContentItem, EmbeddedAurix,
+                                   LocalAurixStub, SingleSurface)
+        items = [ContentItem(f"aurix:i{i}", f"T{i}", "corpo", ())
+                 for i in range(300)]
+        ax = EmbeddedAurix(SingleSurface(), LocalAurixStub(items))
+        for i in range(300):
+            ax.open(f"aurix:i{i}")
+        self.assertEqual(len(ax._history), 256)
+        self.assertEqual(ax.current.ref, "aurix:i299")
+        self.assertEqual(ax.back().ref, "aurix:i298")
+
+    def test_159_offline_draft_cap(self) -> None:
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        for i in range(256):
+            e.save_draft(f"aurix:d{i}", "rascunho")
+        with self.assertRaises(ValueError):  # 257th new ref
+            e.save_draft("aurix:extra", "rascunho")
+        self.assertIsNone(e.draft("aurix:extra"))
+        e.save_draft("aurix:d0", "novo")  # overwrite at cap
+        self.assertEqual(e.draft("aurix:d0"), "novo")
+
+    def test_160_namespace_transposed_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("googel", "facbeook", "aplpe", "admni",
+                    "meu-googel"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("loja"), "loja")
+        self.assertEqual(normalize_alias("metodo"), "metodo")
+
+    def test_161_overlay_more_secret_formats(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("ya29." + "A" * 20,
+                    "whsec_" + "A" * 32,
+                    "rk_live_" + "A" * 24,
+                    "ASIA" + "A" * 16,
+                    "123456789:AA" + "A" * 33):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "o token do bot foi revogado"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_162_pq_x448_matrix(self) -> None:
+        from anonlab.model import (KEY_ALGORITHM_STRENGTH,
+                                   KeyRecord, key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        small = KeyRecord("ml-kem-512+x448", bytes([7]) * 856)
+        big = KeyRecord("ml-kem-1024+x448", bytes([7]) * 1624)
+        validate_key_record(small)
+        validate_key_record(big)
+        for alg, key in (("ml-kem-512+x448",
+                          bytes(800) + bytes([7]) * 56),
+                         ("ml-kem-512+x448",
+                          bytes([7]) * 800 + bytes(56)),
+                         ("ml-kem-1024+x448",
+                          bytes(1568) + bytes([7]) * 56),
+                         ("ml-kem-1024+x448",
+                          bytes([7]) * 1568 + bytes(56))):
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(alg, key))
+        weaker = KeyRecord("ml-kem-1024+x25519", bytes([7]) * 1600)
+        self.assertNotEqual(key_record_domain(big),
+                            key_record_domain(weaker))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(weaker), weaker,
+            minimum="ml-kem-1024+x448"))
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(big), big,
+            minimum="ml-kem-1024+x448"))
+        weak_small = KeyRecord("ml-kem-512+x25519",
+                               bytes([7]) * 832)
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(weak_small), weak_small,
+            minimum="ml-kem-512+x448"))
+        prior = ["x25519", "x448", "ml-kem-512",
+                 "ml-kem-512+x25519", "ml-kem-768",
+                 "ml-kem-1024", "ml-kem-768+x25519",
+                 "ml-kem-768+x448", "ml-kem-1024+x25519"]
+        ranks = [KEY_ALGORITHM_STRENGTH[a] for a in prior]
+        self.assertEqual(ranks, sorted(ranks))  # order preserved
+
+    def test_163_surface_close_prunes_confirmations(self) -> None:
+        from anonlab.model import (MAX_PENDING_CONFIRMATIONS,
+                                   Instruction, SingleSurface)
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 99_999)
+        confs = [s.issue_overlay_confirmation(
+            a, Instruction(f"texto {i}", "user"),
+            now=1_000, ttl=60)
+            for i in range(MAX_PENDING_CONFIRMATIONS)]
+        s.close_space(a)  # prunes its 64 pendings
+        b = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 99_999)
+        s.issue_overlay_confirmation(  # cap free again
+            b, Instruction("novo", "user"), now=1_001, ttl=60)
+        with self.assertRaises(PermissionError):
+            s.execute_overlay_confirmation(
+                b, confs[0], "texto 0", now=1_001)
+
+    def test_164_offline_import_input_guard(self) -> None:
+        from anonlab.model import (MAX_SNAPSHOT_PAYLOAD_BYTES,
+                                   ContentItem, OfflineFirstEngine)
+        legit = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo", ())])
+        back = OfflineFirstEngine.import_cache(legit.export_cache())
+        self.assertEqual(back.refs(), ("aurix:a",))
+        for bad in (None, "texto", 123,
+                    b"x" * (MAX_SNAPSHOT_PAYLOAD_BYTES + 1025)):
+            with self.assertRaises(ValueError):
+                OfflineFirstEngine.import_cache(bad)
+
+    def test_165_namespace_spelled_short_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("m-e-t-a", "r-o-o-t", "m-a-i-l", "a-p-i"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("metodo"), "metodo")
+        self.assertEqual(normalize_alias("mailbox"), "mailbox")
+
+    def test_166_overlay_cookie_and_auth_schemes(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("Authorization: Token abc123def456",
+                    "Cookie: session=abc123def456",
+                    "Set-Cookie: sid=abc123; HttpOnly",
+                    "aws_secret_access_key = abc123def456"):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        ok = "o cookie de chocolate acabou"
+        self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_167_pq_x25519_small_order(self) -> None:
+        from anonlab.model import (KeyRecord, validate_key_record)
+        for key in (bytes(32), b"\x01" + bytes(31)):
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord("x25519", key))
+            with self.assertRaises(ValueError):
+                validate_key_record(KeyRecord(
+                    "ml-kem-768+x25519", bytes([7]) * 1184 + key))
+        validate_key_record(KeyRecord("x25519", bytes([7]) * 32))
+        validate_key_record(KeyRecord(
+            "ml-kem-768+x25519", bytes([7]) * 1216))

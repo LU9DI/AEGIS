@@ -302,11 +302,21 @@ def normalize_alias(alias: object) -> str:
     collapsed = {_collapse(n) for n in
                  _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
                  if len(n) >= 4}  # www->w would block segment w
+    # Cycle 160: adjacent-transposition typo-squat (googel,
+    # admni) of a >=5 name is the same impersonation.
+    def _transposed(t: str) -> bool:
+        return len(t) >= 5 and any(
+            t[:i] + t[i + 1] + t[i] + t[i + 2:] in
+            _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
+            for i in range(len(t) - 1))
     if not _ALIAS_RE.match(folded) or any(
             variant in _RESERVED_ALIASES
             or variant in _OBVIOUS_BRAND_ALIASES
             or _collapse(variant) in collapsed
+            or _transposed(variant)
             for seg in folded.split("-") for variant in _leet(seg)) \
+            or compact in _RESERVED_ALIASES \
+            or compact in _OBVIOUS_BRAND_ALIASES \
             or any(name in variant for variant in _leet(compact)
                    for name in long_names):
         raise ValueError(f"invalid or reserved alias: {alias!r}")
@@ -487,7 +497,19 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
     r"|https://hooks\.slack\.com/services/[A-Za-z0-9/]+"
     r"|https://discord(?:app)?\.com/api/webhooks/\d+/"
-    r"[A-Za-z0-9_-]+)")
+    r"[A-Za-z0-9_-]+"
+    # Cycle 161: Google OAuth, Stripe webhook/restricted,
+    # AWS temporary key id, Telegram bot token.
+    r"|\bya29\.[A-Za-z0-9_-]{10,}"
+    r"|\bwhsec_[A-Za-z0-9]{16,}"
+    r"|\brk_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|\bASIA[0-9A-Z]{16}\b"
+    r"|\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+    # Cycle 166: other Authorization schemes, cookie
+    # headers carrying a session, labelled AWS secret.
+    r"|\bauthorization\s*:\s*(?:token|apikey)\s+\S+"
+    r"|\b(?:set-)?cookie\s*:\s*[^\s=;]+=\S+"
+    r"|\baws_secret_access_key\s*[:=]\s*\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -584,6 +606,11 @@ class TabWorkspace:
             self._grants = [g for g in self._grants
                             if origin not in (g.source_origin,
                                               g.target_origin)]
+        # Cycle 163: pending confirmations of a closed tab
+        # are dead; prune so they cannot hold the cap.
+        self._confirmations = {
+            t: c for t, c in self._confirmations.items()
+            if c.space_id != tab_id}
         if self.active_tab == tab_id:
             self.active_tab = next(iter(self._tabs), None)
 
@@ -981,6 +1008,9 @@ class EmbeddedAurix:
         if item.ref != ref:
             raise ValueError("engine returned mismatched content")
         self._history.append(item)
+        # Cycle 158: bounded history (unbounded = memory DoS
+        # by navigation); oldest entries drop, back still works.
+        del self._history[:-256]
         return item
 
     def follow(self, ref: str) -> ContentItem:
@@ -1210,7 +1240,12 @@ class OfflineFirstEngine:
     # Offline work: drafts + queued actions, flushed in order.
     def save_draft(self, ref: str, text: str) -> None:
         _check_local_ref(ref)
-        self._drafts[ref] = TabWorkspace._check_payload(text)
+        checked = TabWorkspace._check_payload(text)
+        # Cycle 159: bounded draft count; overwriting an
+        # existing draft at the cap still works.
+        if ref not in self._drafts and len(self._drafts) >= 256:
+            raise ValueError("draft cap reached")
+        self._drafts[ref] = checked
 
     def draft(self, ref: str) -> str | None:
         return self._drafts.get(ref)
@@ -1270,6 +1305,11 @@ class OfflineFirstEngine:
                      max_items: int = 10_000) -> "OfflineFirstEngine":
         import json as _json
         engine = cls(codec=codec, max_items=max_items)
+        # Cycle 164: non-bytes / oversize blob fails closed
+        # with ValueError before any decode work.
+        if not isinstance(data, bytes) or len(data) > \
+                MAX_SNAPSHOT_PAYLOAD_BYTES + 1024:
+            raise ValueError("invalid cache snapshot: type/size")
         try:
             digest, blob = data.split(b"\n", 1)
             payload = engine._codec.decode(blob)
@@ -1400,10 +1440,12 @@ KEY_ALGORITHM_SIZES = _MappingProxyType({
     "ml-kem-768+x448": 1184 + 56,
     "ml-kem-512": 800,  # cycle 152
     "ml-kem-512+x25519": 800 + 32,
+    "ml-kem-512+x448": 800 + 56,  # cycle 162
     "ml-kem-768": 1184,
     "ml-kem-768+x25519": 1184 + 32,
     "ml-kem-1024": 1568,
     "ml-kem-1024+x25519": 1568 + 32,
+    "ml-kem-1024+x448": 1568 + 56,  # cycle 162
 })
 
 
@@ -1411,6 +1453,10 @@ KEY_ALGORITHM_SIZES = _MappingProxyType({
 class KeyRecord:
     algorithm: str
     public_key: bytes
+
+
+_X25519_SMALL_ORDER = frozenset(
+    {bytes(32), b"\x01" + bytes(31)})  # cycle 167: u=0/u=1
 
 
 def validate_key_record(record: object) -> KeyRecord:
@@ -1427,7 +1473,12 @@ def validate_key_record(record: object) -> KeyRecord:
                             record.algorithm.rsplit("+", 1)[1]]])
                      or not any(record.public_key[
                         -KEY_ALGORITHM_SIZES[
-                            record.algorithm.rsplit("+", 1)[1]]:]))):
+                            record.algorithm.rsplit("+", 1)[1]]:]))
+            or (record.algorithm == "x25519"
+                and record.public_key in _X25519_SMALL_ORDER)
+            or (record.algorithm.endswith("+x25519")
+                and record.public_key[-32:]
+                in _X25519_SMALL_ORDER)):
         # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record
@@ -1447,11 +1498,14 @@ def key_record_domain(record: KeyRecord) -> str:
 # order of the existing algorithms is preserved.
 # Cycle 157: x448 above x25519, hybrid-768+x448 above
 # hybrid-768+x25519; prior relative order preserved.
+# Cycle 162: 512+x448 / 1024+x448 inserted; prior
+# relative order preserved (ranks renumbered).
 KEY_ALGORITHM_STRENGTH = _MappingProxyType({
     "x25519": 1, "x448": 2, "ml-kem-512": 3,
-    "ml-kem-512+x25519": 4, "ml-kem-768": 5,
-    "ml-kem-1024": 6, "ml-kem-768+x25519": 7,
-    "ml-kem-768+x448": 8, "ml-kem-1024+x25519": 9})
+    "ml-kem-512+x25519": 4, "ml-kem-512+x448": 5,
+    "ml-kem-768": 6, "ml-kem-1024": 7,
+    "ml-kem-768+x25519": 8, "ml-kem-768+x448": 9,
+    "ml-kem-1024+x25519": 10, "ml-kem-1024+x448": 11})
 
 
 def verify_key_record_domain(domain: object, record: object,
