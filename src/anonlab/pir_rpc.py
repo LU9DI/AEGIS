@@ -21,6 +21,7 @@ import fcntl
 import hashlib
 import hmac
 import ipaddress
+import itertools
 import json
 import math
 import os
@@ -31,7 +32,10 @@ import tempfile
 import time
 from typing import Sequence
 
-from .pir_two_server import MAX_DATABASE_BYTES, MAX_RECORDS, MAX_RECORD_BYTES, make_query_pair
+from .pir_two_server import (MAX_DATABASE_BYTES, MAX_RECORDS,
+    MAX_RECORD_BYTES, MAX_THRESHOLD_WORK_BYTES, gf256_div, gf256_mul,
+    gf256_table,
+    make_query_pair)
 
 PROTOCOL = "AEGIS-PIR-RPC-v1"
 MAX_FRAME_BYTES = 2_000_000
@@ -148,6 +152,26 @@ def _verify_transport_envelope(raw: bytes, key: bytes | None, domain: bytes) -> 
     if not isinstance(payload, dict):
         raise PirRpcProtocolError("invalid TLS message payload")
     return payload
+
+
+def _query_digest(query: bytes, item_count: int, record_bytes: int) -> str:
+    """Bind an authenticated response to the exact mask and dimensions."""
+    return hashlib.sha256(
+        b"AEGIS-PIR-RPC-v1/query-digest\x00"
+        + len(query).to_bytes(8, "big") + query
+        + item_count.to_bytes(8, "big") + record_bytes.to_bytes(8, "big")
+    ).hexdigest()
+
+
+THRESHOLD_MODES = ("gf256-shamir-v1", "gf256-shamir-2d-v1")
+
+
+def _threshold_digest_input(query: bytes, share_x: int | None,
+                            mode: str = "gf256-shamir-v1") -> bytes:
+    """Bind mode+share coordinate into the response query digest."""
+    if share_x is None:
+        return query
+    return mode.encode("ascii") + b"\x00" + bytes([share_x]) + query
 
 
 def _validate_client_tls_context(context: ssl.SSLContext) -> None:
@@ -383,8 +407,12 @@ class AuthenticatedPirRpcServer:
         request_burst: int = DEFAULT_REQUEST_BURST,
         replay_state_path: str | Path | None = None,
         snapshot_merkle_root: bytes | None = None,
+        allow_threshold_queries: bool = False,
     ) -> None:
         _validate_server_id(server_id)
+        if not isinstance(allow_threshold_queries, bool):
+            raise ValueError("allow_threshold_queries must be a bool")
+        self._allow_threshold_queries = allow_threshold_queries
         if shared_key is not None:
             _validate_key(shared_key)
         if ssl_context is not None:
@@ -652,8 +680,16 @@ class AuthenticatedPirRpcServer:
         try:
             raw = await asyncio.wait_for(_read_frame(reader), timeout=self._request_timeout_seconds)
             payload = _verify_transport_envelope(raw, self._key, _REQUEST_DOMAIN)
-            if set(payload) != {"protocol", "server_id", "nonce", "issued_at", "query"}:
+            if set(payload) not in (
+                {"protocol", "server_id", "nonce", "issued_at", "query"},
+                {"protocol", "server_id", "nonce", "issued_at", "query", "session"},
+                {"protocol", "server_id", "nonce", "issued_at", "query",
+                 "session", "query_mode", "share_x"},
+            ):
                 raise PirRpcProtocolError("request fields do not match the protocol")
+            session_text = payload.get("session")
+            if session_text is not None and len(_decode_b64(session_text, "session")) != NONCE_BYTES:
+                raise PirRpcProtocolError("session has an invalid size")
             if payload["protocol"] != PROTOCOL or payload["server_id"] != self.server_id:
                 raise PirRpcProtocolError("wrong protocol or server identity")
             nonce = _decode_b64(payload["nonce"], "nonce")
@@ -669,8 +705,27 @@ class AuthenticatedPirRpcServer:
             # cannot consume a rate token or reserve a replay-cache entry.
             # Previously only the length was checked here and trailing-bit
             # validation happened inside answer(), after both were burned.
+            threshold_x = None
+            threshold_mode = "gf256-shamir-v1"
+            if "query_mode" in payload:
+                # Opt-in k-of-N Shamir mode; fail closed unless this
+                # replica explicitly enabled it, bound to a session.
+                if (not self._allow_threshold_queries
+                        or payload["query_mode"] not in THRESHOLD_MODES
+                        or session_text is None
+                        or not isinstance(payload["share_x"], int)
+                        or isinstance(payload["share_x"], bool)
+                        or not 1 <= payload["share_x"] <= 255):
+                    raise PirRpcProtocolError("threshold query not accepted")
+                threshold_x = payload["share_x"]
+                threshold_mode = payload["query_mode"]
             try:
-                self._reference.validate_query_mask(query)
+                if threshold_x is None:
+                    self._reference.validate_query_mask(query)
+                elif threshold_mode == "gf256-shamir-2d-v1":
+                    self._reference.validate_gf256_2d_query(query)
+                else:
+                    self._reference.validate_gf256_query(query)
             except ValueError as exc:
                 raise PirRpcProtocolError("query mask is malformed") from exc
             # An aggregate token bucket limits total endpoint work without storing
@@ -681,7 +736,12 @@ class AuthenticatedPirRpcServer:
                 self._requests_rate_limited += 1
                 return
             self._accept_nonce(nonce, issued_at)
-            answer = self._reference.answer(query)
+            if threshold_x is None:
+                answer = self._reference.answer(query)
+            elif threshold_mode == "gf256-shamir-2d-v1":
+                answer = self._reference.answer_gf256_2d(query)
+            else:
+                answer = self._reference.answer_gf256(query)
             self._requests_accepted += 1
             response = {
                 "protocol": PROTOCOL,
@@ -692,6 +752,14 @@ class AuthenticatedPirRpcServer:
                 "record_bytes": self._reference.record_bytes,
                 "snapshot_sha256": self.snapshot_sha256,
             }
+            if session_text is not None:
+                # Authenticated-transport binding: echo the fresh session
+                # and digest of the exact query answered, inside the MAC.
+                response["session"] = session_text
+                response["query_sha256"] = _query_digest(
+                    _threshold_digest_input(query, threshold_x, threshold_mode),
+                    self._reference.item_count,
+                    self._reference.record_bytes)
             if self.snapshot_merkle_root is not None:
                 response["merkle_root"] = self.snapshot_merkle_root
             _write_frame(writer, _pack_transport_envelope(response, self._key, _RESPONSE_DOMAIN))
@@ -777,6 +845,9 @@ async def _query_endpoint(
     *,
     timeout_seconds: float,
     expected_merkle_root: str | None = None,
+    session: bytes | None = None,
+    threshold_share_x: int | None = None,
+    threshold_mode: str = "gf256-shamir-v1",
 ) -> tuple[bytes, str]:
     nonce_text = base64.b64encode(secrets.token_bytes(NONCE_BYTES)).decode("ascii")
     payload: dict[str, object] = {
@@ -786,6 +857,13 @@ async def _query_endpoint(
         "issued_at": int(time.time()),
         "query": base64.b64encode(query).decode("ascii"),
     }
+    session_text = None
+    if session is not None:
+        session_text = base64.b64encode(session).decode("ascii")
+        payload["session"] = session_text
+    if threshold_share_x is not None:
+        payload["query_mode"] = threshold_mode
+        payload["share_x"] = threshold_share_x
     frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
     try:
@@ -818,6 +896,8 @@ async def _query_endpoint(
     expected_fields = {"protocol", "server_id", "nonce", "answer", "item_count", "record_bytes", "snapshot_sha256"}
     if expected_merkle_root is not None:
         expected_fields.add("merkle_root")
+    if session_text is not None:
+        expected_fields.update({"session", "query_sha256"})
     if set(response) != expected_fields:
         raise PirRpcProtocolError("response fields do not match the protocol")
     if expected_merkle_root is not None and (
@@ -829,6 +909,17 @@ async def _query_endpoint(
         raise PirRpcProtocolError("response identity or protocol mismatch")
     if response["nonce"] != nonce_text:
         raise PirRpcProtocolError("response nonce does not match the request")
+    if session_text is not None and (
+        response["session"] != session_text
+        or not isinstance(response["query_sha256"], str)
+        or not hmac.compare_digest(
+            response["query_sha256"],
+            _query_digest(_threshold_digest_input(
+                              query, threshold_share_x, threshold_mode),
+                          expected_item_count, expected_record_bytes))
+    ):
+        raise PirRpcProtocolError(
+            "response is not bound to this session and query")
     if response["item_count"] != expected_item_count or response["record_bytes"] != expected_record_bytes:
         raise PirRpcProtocolError("replica database dimensions do not match the client manifest")
     snapshot_sha256 = response["snapshot_sha256"]
@@ -1102,6 +1193,68 @@ def _validate_experimental_epoch(epoch: int) -> None:
         raise ValueError("epoch must be an integer in [0, 2**64)")
 
 
+def _validate_experimental_retrieval(
+    endpoints: Sequence[PirRpcEndpoint], item_count: int, target_index: int,
+    *, epoch: int, authority_key: bytes, data_bytes: int,
+    expected_snapshot_sha256: str, timeout_seconds: float,
+    endpoint_counts: range,
+) -> None:
+    """Single local validation for multi-replica experimental retrievals.
+
+    Runs entirely before any query is sent, so a misconfigured call leaks
+    no mask to any replica. Shared by the redundant and shared-mask paths
+    so their checks cannot diverge.
+    """
+    _validate_experimental_epoch(epoch)
+    _validate_experimental_authority_key(authority_key)
+    if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
+            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
+        raise ValueError("data_bytes is outside the supported range")
+    if not isinstance(expected_snapshot_sha256, str) \
+            or len(expected_snapshot_sha256) != 64 \
+            or any(c not in "0123456789abcdef" for c in expected_snapshot_sha256):
+        raise ValueError(
+            "expected_snapshot_sha256 (caller-pinned) is mandatory and must "
+            "be a lowercase SHA-256 hex digest")
+    if not isinstance(item_count, int) or isinstance(item_count, bool) \
+            or not 1 <= item_count <= MAX_RECORDS:
+        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
+    if not isinstance(target_index, int) or isinstance(target_index, bool) \
+            or not 0 <= target_index < item_count:
+        raise ValueError("target_index is outside the database")
+    if not isinstance(timeout_seconds, (int, float)) \
+            or isinstance(timeout_seconds, bool) \
+            or not 0.05 <= timeout_seconds <= 60:
+        raise ValueError("timeout_seconds must be within 0.05..60")
+    if not isinstance(endpoints, (tuple, list)) \
+            or len(endpoints) not in endpoint_counts \
+            or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
+        raise ValueError(
+            "PirRpcEndpoint count must be within "
+            f"{endpoint_counts.start}..{endpoint_counts.stop - 1}")
+    if len({e.server_id for e in endpoints}) != len(endpoints):
+        raise ValueError("all PIR endpoints must have distinct server IDs")
+    if len({_canonical_endpoint_address(e) for e in endpoints}) != len(endpoints):
+        raise ValueError("all PIR endpoints must use distinct host/port pairs")
+    if len({e.shared_key is None for e in endpoints}) != 1 \
+            or len({e.ssl_context is None for e in endpoints}) != 1:
+        raise ValueError("all PIR endpoints must use the same transport mode")
+    keys = [e.shared_key for e in endpoints if e.shared_key is not None]
+    if len(keys) != len(set(keys)):
+        raise ValueError("all PIR endpoints must use distinct pre-shared keys")
+    for endpoint in endpoints:
+        if endpoint.shared_key is not None and hmac.compare_digest(
+                endpoint.shared_key, authority_key):
+            raise ValueError(
+                "authority_key must differ from endpoint transport keys: "
+                "replicas must never hold it")
+        if not _is_loopback_host(endpoint.host):
+            raise PirRpcProtocolError(
+                "remote PIR computation is disabled: TLS and snapshot "
+                "fingerprints do not prove correct computation; "
+                "no unverified-remote override is permitted")
+
+
 def _experimental_tag(authority_key: bytes, epoch: int, index: int, data: bytes) -> bytes:
     msg = (_EXPERIMENTAL_TAG_DOMAIN + epoch.to_bytes(8, "big") + index.to_bytes(8, "big")
            + len(data).to_bytes(8, "big") + data)
@@ -1127,8 +1280,21 @@ def augment_records_experimental(
     if len(records[0]) + EXPERIMENTAL_TAG_BYTES > MAX_RECORD_BYTES \
             or len(records) * (len(records[0]) + EXPERIMENTAL_TAG_BYTES) > MAX_DATABASE_BYTES:
         raise ValueError("augmented database exceeds PIR size limits")
-    return tuple(r + _experimental_tag(authority_key, epoch, i, r)
-                 for i, r in enumerate(records))
+    # One stdlib HMAC pre-fed with domain+epoch, copied per record
+    # (same primitive and tag bytes as _experimental_tag, without
+    # re-keying/re-hashing the fixed prefix 4096 times).
+    base = hmac.new(authority_key,
+                    _EXPERIMENTAL_TAG_DOMAIN + epoch.to_bytes(8, "big"),
+                    hashlib.sha256)
+    length = len(records[0]).to_bytes(8, "big")
+    augmented = []
+    for i, r in enumerate(records):
+        tagger = base.copy()
+        tagger.update(i.to_bytes(8, "big"))
+        tagger.update(length)
+        tagger.update(r)
+        augmented.append(r + tagger.digest()[:EXPERIMENTAL_TAG_BYTES])
+    return tuple(augmented)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1239,51 +1405,11 @@ async def retrieve_experimental_pir_redundant(
     """Retrieve via two independent experimental pairs; abort if neither
     pair's tag verifies. All local validation for all four endpoints runs
     before any query is sent, so a misconfigured call leaks no mask."""
-    _validate_experimental_epoch(epoch)
-    _validate_experimental_authority_key(authority_key)
-    if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
-            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
-        raise ValueError("data_bytes is outside the supported range")
-    if not isinstance(expected_snapshot_sha256, str) \
-            or len(expected_snapshot_sha256) != 64 \
-            or any(c not in "0123456789abcdef" for c in expected_snapshot_sha256):
-        raise ValueError(
-            "expected_snapshot_sha256 (caller-pinned) is mandatory and must "
-            "be a lowercase SHA-256 hex digest")
-    if not isinstance(item_count, int) or isinstance(item_count, bool) \
-            or not 1 <= item_count <= MAX_RECORDS:
-        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
-    if not isinstance(target_index, int) or isinstance(target_index, bool) \
-            or not 0 <= target_index < item_count:
-        raise ValueError("target_index is outside the database")
-    if not isinstance(timeout_seconds, (int, float)) \
-            or isinstance(timeout_seconds, bool) \
-            or not 0.05 <= timeout_seconds <= 60:
-        raise ValueError("timeout_seconds must be within 0.05..60")
-    if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 4 \
-            or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
-        raise ValueError("exactly four PirRpcEndpoint entries are required")
-    if len({e.server_id for e in endpoints}) != 4:
-        raise ValueError("all four PIR endpoints must have distinct server IDs")
-    if len({_canonical_endpoint_address(e) for e in endpoints}) != 4:
-        raise ValueError("all four PIR endpoints must use distinct host/port pairs")
-    if len({e.shared_key is None for e in endpoints}) != 1 \
-            or len({e.ssl_context is None for e in endpoints}) != 1:
-        raise ValueError("all four PIR endpoints must use the same transport mode")
-    keys = [e.shared_key for e in endpoints if e.shared_key is not None]
-    if len(keys) != len(set(keys)):
-        raise ValueError("all PIR endpoints must use distinct pre-shared keys")
-    for endpoint in endpoints:
-        if endpoint.shared_key is not None and hmac.compare_digest(
-                endpoint.shared_key, authority_key):
-            raise ValueError(
-                "authority_key must differ from endpoint transport keys: "
-                "replicas must never hold it")
-        if not _is_loopback_host(endpoint.host):
-            raise PirRpcProtocolError(
-                "remote PIR computation is disabled: TLS and snapshot "
-                "fingerprints do not prove correct computation; "
-                "no unverified-remote override is permitted")
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(4, 5))
     kw = dict(epoch=epoch, authority_key=authority_key, data_bytes=data_bytes,
               expected_snapshot_sha256=expected_snapshot_sha256,
               timeout_seconds=timeout_seconds)
@@ -1360,16 +1486,17 @@ def make_experimental_shared_masks(
     remainder = item_count % 8
     excess = ~((1 << remainder) - 1) & 0xFF if remainder else 0
     masks: list[bytes] = []
-    last = bytearray(mask_size)
-    last[target_index // 8] |= 1 << (target_index % 8)
+    # Derive the last mask as a little-endian int XOR (C speed)
+    # instead of a per-byte Python loop; same uniform distribution,
+    # excess bits stay zero in every mask including the derived one.
+    last = 1 << target_index
     for _ in range(server_count - 1):
         mask = bytearray(secrets.token_bytes(mask_size))
         if excess:
             mask[-1] &= ~excess
         masks.append(bytes(mask))
-        for i, value in enumerate(mask):
-            last[i] ^= value
-    masks.append(bytes(last))
+        last ^= int.from_bytes(mask, "little")
+    masks.append(last.to_bytes(mask_size, "little"))
     return tuple(masks)
 
 
@@ -1377,13 +1504,100 @@ def make_experimental_shared_masks(
 class ExperimentalSharedPirTransfer:
     record: bytes
     epoch: int
-    server_ids: tuple[str, str, str, str]
+    server_ids: tuple[str, ...]
     snapshot_sha256: str
     query_bytes_per_server: int
     response_bytes_per_server: int  # includes EXPERIMENTAL_TAG_BYTES
-    collusion_threshold: int = 3  # <=3 of 4 mask XORs reveal no index
+    collusion_threshold: int = 3  # N-1: subset XORs reveal no index
+    authenticated_messages: int = 0  # 2N on the authenticated entry point
+    transport: str = "per-endpoint transport as configured (not asserted)"
     experimental: bool = True
     is_production_secure: bool = False
+
+
+async def retrieve_experimental_pir_shared_mask(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalSharedPirTransfer:
+    """Retrieve via N=3..8 shared-mask replicas; abort with no record on
+    any integrity/snapshot failure. All local validation for every
+    endpoint runs before any query is sent, so a misconfigured call leaks
+    no mask to any replica. Collusion of up to N-1 replicas does not
+    recover the index by mask XOR; N/N collusion and metadata are out of
+    scope. No privacy/ZK/maturity claim."""
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(3, 9))
+    return await _shared_mask_retrieve(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, session=None)
+
+
+async def _shared_mask_retrieve(
+    endpoints, item_count, target_index, *, epoch, authority_key,
+    data_bytes, expected_snapshot_sha256, timeout_seconds, session,
+    encrypted=False,
+) -> ExperimentalSharedPirTransfer:
+    masks = make_experimental_shared_masks(
+        item_count, target_index, server_count=len(endpoints))
+    record_bytes = data_bytes + EXPERIMENTAL_TAG_BYTES
+    results = await asyncio.gather(*(
+        _query_endpoint(endpoint, mask, item_count, record_bytes,
+                        timeout_seconds=float(timeout_seconds),
+                        session=session)
+        for endpoint, mask in zip(endpoints, masks, strict=True)))
+    snapshots = {snapshot for _, snapshot in results}
+    if len(snapshots) != 1 or not hmac.compare_digest(
+            results[0][1], expected_snapshot_sha256):
+        raise ExperimentalPirAbort(
+            "replica snapshot does not match the caller-pinned fingerprint; "
+            "retrieval aborted, no record returned")
+    combined = 0
+    for answer, _ in results:
+        if len(answer) != record_bytes:
+            raise ExperimentalPirAbort(
+                "replica answer has the wrong length; retrieval aborted, "
+                "no record returned")
+        combined ^= int.from_bytes(answer, "little")
+    blob = combined.to_bytes(record_bytes, "little")
+    data = blob[:data_bytes]
+    tag = blob[data_bytes:]
+    if not hmac.compare_digest(
+            tag, _experimental_tag(authority_key, epoch, target_index, data)):
+        raise ExperimentalPirAbort(
+            "PIR answer integrity check failed; retrieval aborted, "
+            "no record returned")
+    return ExperimentalSharedPirTransfer(
+        record=data,
+        epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),
+        snapshot_sha256=results[0][1],
+        query_bytes_per_server=len(masks[0]),
+        response_bytes_per_server=record_bytes,
+        collusion_threshold=len(endpoints) - 1,
+        authenticated_messages=2 * len(endpoints) if session else 0,
+        transport=(
+            "loopback TLS (verified CA+hostname, TLS 1.2+) + per-replica "
+            "HMAC-SHA256 PSK, fresh session + query-digest-bound "
+            "responses, nonce replay cache; authenticated and encrypted"
+            if encrypted else
+            "loopback TCP, per-replica HMAC-SHA256 PSK, fresh session + "
+            "query-digest-bound responses, nonce replay cache; "
+            "authenticated, not encrypted"
+            if session else
+            "per-endpoint transport as configured (not asserted)"),
+    )
 
 
 async def retrieve_experimental_pir_shared(
@@ -1397,87 +1611,450 @@ async def retrieve_experimental_pir_shared(
     expected_snapshot_sha256: str,
     timeout_seconds: float = 5.0,
 ) -> ExperimentalSharedPirTransfer:
-    """Retrieve via 4 shared-mask replicas; abort with no record on any
-    integrity/snapshot failure. All local validation for all four
-    endpoints runs before any query is sent, so a misconfigured call
-    leaks no mask to any replica."""
-    _validate_experimental_epoch(epoch)
-    _validate_experimental_authority_key(authority_key)
-    if not isinstance(data_bytes, int) or isinstance(data_bytes, bool) \
-            or not 1 <= data_bytes <= MAX_RECORD_BYTES - EXPERIMENTAL_TAG_BYTES:
-        raise ValueError("data_bytes is outside the supported range")
-    if not isinstance(expected_snapshot_sha256, str) \
-            or len(expected_snapshot_sha256) != 64 \
-            or any(c not in "0123456789abcdef" for c in expected_snapshot_sha256):
+    """Four-replica shared-mask retrieval (#154 API), delegating to the
+    generic N-replica component; exactly four endpoints are required."""
+    if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 4:
+        raise ValueError("exactly four PirRpcEndpoint entries are required")
+    return await retrieve_experimental_pir_shared_mask(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds)
+
+
+async def retrieve_experimental_pir_shared_mask_authenticated(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalSharedPirTransfer:
+    """Shared-mask retrieval over an explicitly authenticated transport.
+
+    Every replica must hold a distinct HMAC pre-shared key (anonymous
+    TLS-only endpoints are rejected before any query is sent); each
+    request carries a fresh nonce (server replay cache) and all N
+    requests share one fresh session id, which every response must echo
+    together with the digest of the exact query it answered, inside the
+    response MAC. Any authentication, integrity, replay, session or
+    snapshot failure aborts with no record returned. HMAC authenticates
+    but does not encrypt: masks/answers are visible to a passive
+    observer, a replica holding its own key can still lie about its
+    answer (caught only by the epoch+index tag), and N/N collusion and
+    metadata are out of scope. No privacy/ZK/maturity claim. Threshold
+    pre-registered in experiments/IDEAS-INVENTORY-2026-12-11.md."""
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(3, 9))
+    if any(e.shared_key is None for e in endpoints):
         raise ValueError(
-            "expected_snapshot_sha256 (caller-pinned) is mandatory and must "
-            "be a lowercase SHA-256 hex digest")
+            "authenticated transport requires a distinct pre-shared key "
+            "per replica; anonymous TLS-only endpoints are not accepted")
+    try:
+        return await _shared_mask_retrieve(
+            endpoints, item_count, target_index, epoch=epoch,
+            authority_key=authority_key, data_bytes=data_bytes,
+            expected_snapshot_sha256=expected_snapshot_sha256,
+            timeout_seconds=timeout_seconds,
+            session=secrets.token_bytes(NONCE_BYTES))
+    except ExperimentalPirAbort:
+        raise
+    except PirRpcError as exc:
+        raise ExperimentalPirAbort(
+            "authenticated transport verification failed; retrieval "
+            "aborted, no record returned") from exc
+
+
+async def retrieve_experimental_pir_shared_mask_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalSharedPirTransfer:
+    """Shared-mask retrieval over authenticated AND encrypted transport.
+
+    The HMAC-only entry point leaves every mask readable to a passive
+    observer of all N flows, whose XOR is the target index -- N/N
+    collusion via the network. This entry point additionally requires,
+    per replica, a verified TLS context (CA + hostname, TLS 1.2+;
+    enforced by PirRpcEndpoint), a distinct HMAC pre-shared key, and an
+    explicit distinct server_hostname, so one replica's certificate
+    cannot silently stand in for another. Session/query-digest binding,
+    replay cache and abort-with-no-record semantics match the
+    authenticated entry point. Metadata (sizes, timing, endpoints), a
+    replica lying with its own key (caught only by the epoch+index
+    tag) and replica N/N collusion remain out of scope. No
+    privacy/ZK/maturity claim. Threshold pre-registered in
+    experiments/IDEAS-INVENTORY-2026-12-11.md."""
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(3, 9))
+    if any(e.shared_key is None or e.ssl_context is None for e in endpoints):
+        raise ValueError(
+            "authenticated+encrypted transport requires verified TLS and "
+            "a distinct pre-shared key per replica; neither alone is "
+            "accepted")
+    hostnames = [e.server_hostname for e in endpoints]
+    if any(not h for h in hostnames) or len(set(hostnames)) != len(hostnames):
+        raise ValueError(
+            "authenticated+encrypted transport requires an explicit "
+            "distinct server_hostname per replica")
+    try:
+        return await _shared_mask_retrieve(
+            endpoints, item_count, target_index, epoch=epoch,
+            authority_key=authority_key, data_bytes=data_bytes,
+            expected_snapshot_sha256=expected_snapshot_sha256,
+            timeout_seconds=timeout_seconds,
+            session=secrets.token_bytes(NONCE_BYTES), encrypted=True)
+    except ExperimentalPirAbort:
+        raise
+    except PirRpcError as exc:
+        raise ExperimentalPirAbort(
+            "authenticated+encrypted transport verification failed; "
+            "retrieval aborted, no record returned") from exc
+
+
+def _one_hot_shamir_shares(length, secret_index, server_count, degree):
+    """Degree-`degree` GF(256) Shamir shares (x=1..N) of one-hot(secret).
+
+    XORs scaled coefficient rows as little-endian ints (C speed) instead
+    of a per-byte Python loop; same random rows, same distribution."""
+    coeff_rows = [secrets.token_bytes(length) for _ in range(degree)]
+    shares = []
+    for x in range(1, server_count + 1):
+        acc, power = 1 << (8 * secret_index), 1
+        for row in coeff_rows:
+            power = gf256_mul(power, x)
+            scaled = row if power == 1 else row.translate(gf256_table(power))
+            acc ^= int.from_bytes(scaled, "little")
+        shares.append(acc.to_bytes(length, "little"))
+    return shares
+
+
+def make_experimental_threshold_queries(
+    item_count: int, target_index: int, *, server_count: int, threshold: int,
+) -> tuple[tuple[int, bytes], ...]:
+    """Fresh Shamir GF(256) shares (x=1..N) of the one-hot(target) vector.
+
+    Per record coordinate an independent random polynomial of degree
+    threshold-1 with secret one-hot_i; any threshold shares interpolate
+    at x=0 to the one-hot vector, any fewer are uniform and independent
+    of the target. No RNG parameter: OS randomness only."""
+    if not isinstance(server_count, int) or isinstance(server_count, bool) \
+            or not 4 <= server_count <= 8:
+        raise ValueError("server_count must be within 4..8")
+    if not isinstance(threshold, int) or isinstance(threshold, bool) \
+            or not 3 <= threshold < server_count:
+        raise ValueError("threshold must satisfy 3 <= threshold < server_count")
     if not isinstance(item_count, int) or isinstance(item_count, bool) \
             or not 1 <= item_count <= MAX_RECORDS:
         raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
     if not isinstance(target_index, int) or isinstance(target_index, bool) \
             or not 0 <= target_index < item_count:
         raise ValueError("target_index is outside the database")
-    if not isinstance(timeout_seconds, (int, float)) \
-            or isinstance(timeout_seconds, bool) \
-            or not 0.05 <= timeout_seconds <= 60:
-        raise ValueError("timeout_seconds must be within 0.05..60")
-    if not isinstance(endpoints, (tuple, list)) or len(endpoints) != 4 \
-            or not all(isinstance(e, PirRpcEndpoint) for e in endpoints):
-        raise ValueError("exactly four PirRpcEndpoint entries are required")
-    if len({e.server_id for e in endpoints}) != 4:
-        raise ValueError("all four PIR endpoints must have distinct server IDs")
-    if len({_canonical_endpoint_address(e) for e in endpoints}) != 4:
-        raise ValueError("all four PIR endpoints must use distinct host/port pairs")
-    if len({e.shared_key is None for e in endpoints}) != 1 \
-            or len({e.ssl_context is None for e in endpoints}) != 1:
-        raise ValueError("all four PIR endpoints must use the same transport mode")
-    keys = [e.shared_key for e in endpoints if e.shared_key is not None]
-    if len(keys) != len(set(keys)):
-        raise ValueError("all PIR endpoints must use distinct pre-shared keys")
-    for endpoint in endpoints:
-        if endpoint.shared_key is not None and hmac.compare_digest(
-                endpoint.shared_key, authority_key):
-            raise ValueError(
-                "authority_key must differ from endpoint transport keys: "
-                "replicas must never hold it")
-        if not _is_loopback_host(endpoint.host):
-            raise PirRpcProtocolError(
-                "remote PIR computation is disabled: TLS and snapshot "
-                "fingerprints do not prove correct computation; "
-                "no unverified-remote override is permitted")
-    masks = make_experimental_shared_masks(item_count, target_index)
+    shares = _one_hot_shamir_shares(
+        item_count, target_index, server_count, threshold - 1)
+    return tuple(enumerate(shares, 1))
+
+
+
+def make_experimental_threshold_2d_queries(
+    item_count: int, target_index: int, *, server_count: int,
+    privacy_threshold: int = 2,
+) -> tuple[tuple[int, bytes], ...]:
+    """Fresh degree-t Shamir GF(256) shares (x=1..N) of the target row
+    and column one-hots on a rows x cols grid, concatenated row||col.
+
+    Query size is rows+cols = O(sqrt(item_count)) instead of item_count.
+    Any 2t+1 answers interpolate at x=0 to the target record (the row x
+    column product is degree 2t); t shares are uniform and independent
+    of the target in the model. No RNG parameter: OS randomness only."""
+    if not isinstance(privacy_threshold, int) \
+            or isinstance(privacy_threshold, bool) or privacy_threshold < 2:
+        raise ValueError("privacy_threshold must be an integer >= 2")
+    if not isinstance(server_count, int) or isinstance(server_count, bool) \
+            or not 2 * privacy_threshold + 2 <= server_count <= 8:
+        raise ValueError(
+            "server_count must satisfy 2*privacy_threshold+2 <= N <= 8 "
+            "(reconstruction 2t+1 plus at least one fault)")
+    if not isinstance(item_count, int) or isinstance(item_count, bool) \
+            or not 1 <= item_count <= MAX_RECORDS:
+        raise ValueError(f"item_count must be within 1..{MAX_RECORDS}")
+    if not isinstance(target_index, int) or isinstance(target_index, bool) \
+            or not 0 <= target_index < item_count:
+        raise ValueError("target_index is outside the database")
+    rows = math.isqrt(item_count - 1) + 1
+    cols = (item_count + rows - 1) // rows
+    target_row, target_col = divmod(target_index, cols)
+
+    def shares(length: int, secret_index: int) -> list[bytes]:
+        return _one_hot_shamir_shares(
+            length, secret_index, server_count, privacy_threshold)
+
+    return tuple((x, row_share + col_share) for x, (row_share, col_share)
+                 in enumerate(zip(shares(rows, target_row),
+                                  shares(cols, target_col), strict=True), 1))
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentalThresholdPirTransfer:
+    record: bytes
+    epoch: int
+    server_ids: tuple[str, ...]
+    snapshot_sha256: str
+    query_bytes_per_server: int  # 1D: item_count; 2D: rows+cols
+    response_bytes_per_server: int
+    threshold: int
+    replicas_answered: int
+    collusion_threshold: int = 2  # set by the entry point
+    privacy_threshold: int = 2  # shares that reveal nothing in the model
+    authenticated_messages: int = 0
+    transport: str = ("loopback TLS (verified CA+hostname, TLS 1.2+) + "
+                      "per-replica HMAC-SHA256 PSK, fresh session + "
+                      "query-digest-bound responses, nonce replay cache; "
+                      "authenticated and encrypted, k-of-N Shamir GF(256)")
+    experimental: bool = True
+    is_production_secure: bool = False
+
+
+def _validate_threshold_transport(endpoints, item_count, data_bytes) -> None:
+    if item_count * (data_bytes + EXPERIMENTAL_TAG_BYTES) \
+            > MAX_THRESHOLD_WORK_BYTES:
+        raise ValueError("database exceeds threshold-answer work cap")
+    if any(e.shared_key is None or e.ssl_context is None for e in endpoints):
+        raise ValueError(
+            "threshold transport requires verified TLS and a distinct "
+            "pre-shared key per replica; neither alone is accepted")
+    hostnames = [e.server_hostname for e in endpoints]
+    if any(not h for h in hostnames) or len(set(hostnames)) != len(hostnames):
+        raise ValueError(
+            "threshold transport requires an explicit distinct "
+            "server_hostname per replica")
+
+
+def _lagrange_at_zero(x: int, xs: tuple[int, ...]) -> int:
+    """GF(256) Lagrange basis value at 0 for share x within xs."""
+    lagrange = 1
+    for other_x in xs:
+        if other_x != x:
+            lagrange = gf256_mul(lagrange, gf256_div(other_x, other_x ^ x))
+    return lagrange
+
+
+async def _retrieve_threshold_core(
+        endpoints, item_count, target_index, *, epoch, authority_key,
+        data_bytes, expected_snapshot_sha256, queries, mode, reconstruction,
+        timeout_seconds) -> tuple[bytes, int]:
+    """Collect answers as they arrive; accept the first unique record
+    whose epoch+index tag verifies over a reconstruction-sized subset,
+    cancelling pending replicas (quorum early-exit). Abort, no record,
+    when no such subset exists or quorum becomes impossible."""
     record_bytes = data_bytes + EXPERIMENTAL_TAG_BYTES
-    results = await asyncio.gather(*(
-        _query_endpoint(endpoint, mask, item_count, record_bytes,
-                        timeout_seconds=float(timeout_seconds))
-        for endpoint, mask in zip(endpoints, masks, strict=True)))
-    snapshots = {snapshot for _, snapshot in results}
-    if len(snapshots) != 1 or not hmac.compare_digest(
-            results[0][1], expected_snapshot_sha256):
+    session = secrets.token_bytes(NONCE_BYTES)
+
+    # Incremental verification: each batch only checks subsets
+    # containing at least one newly answered replica (their union
+    # over batches is every subset, so ambiguity/abort semantics
+    # are unchanged), with Lagrange coefficients cached per x-set
+    # and scaled answers cached per (x, lagrange) as little-endian
+    # ints. Faulty-first arrivals no longer re-verify C(m,k)
+    # subsets from scratch on every arrival.
+    found: set[bytes] = set()
+    _lagrange_cache: dict[tuple[int, ...], tuple[int, ...]] = {}
+    _scaled_cache: dict[tuple[int, int], int] = {}
+
+    def verified_records(answered, new_count):
+        if len(answered) < reconstruction or not new_count:
+            return found
+        old, fresh = answered[:-new_count], answered[-new_count:]
+        subsets = (
+            subset for take in range(1, min(new_count, reconstruction) + 1)
+            for fresh_part in itertools.combinations(fresh, take)
+            for subset in (rest + fresh_part for rest in
+                           itertools.combinations(
+                               old, reconstruction - take)))
+        for subset in subsets:
+            xs = tuple(x for x, _ in subset)
+            lagranges = _lagrange_cache.get(xs)
+            if lagranges is None:
+                lagranges = _lagrange_cache[xs] = tuple(
+                    _lagrange_at_zero(x, xs) for x in xs)
+            combined = 0
+            for (x, answer), lagrange in zip(subset, lagranges):
+                key = (x, lagrange)
+                scaled = _scaled_cache.get(key)
+                if scaled is None:
+                    scaled = _scaled_cache[key] = int.from_bytes(
+                        answer if lagrange == 1 else answer.translate(
+                            gf256_table(lagrange)), "little")
+                combined ^= scaled
+            blob = combined.to_bytes(record_bytes, "little")
+            data, tag = blob[:data_bytes], blob[data_bytes:]
+            if hmac.compare_digest(tag, _experimental_tag(
+                    authority_key, epoch, target_index, data)):
+                found.add(data)
+        return found
+
+    pending = {asyncio.ensure_future(_query_endpoint(
+        endpoint, share, item_count, record_bytes,
+        timeout_seconds=float(timeout_seconds), session=session,
+        threshold_share_x=x, threshold_mode=mode)): x
+        for endpoint, (x, share) in zip(endpoints, queries, strict=True)}
+    answered: list[tuple[int, bytes]] = []
+    record = None
+    try:
+        while pending and record is None:
+            done, _ = await asyncio.wait(
+                pending, return_when=asyncio.FIRST_COMPLETED)
+            new_count = 0
+            for task in done:
+                x = pending.pop(task)
+                if task.cancelled() or task.exception() is not None:
+                    continue
+                answer, snapshot = task.result()
+                if hmac.compare_digest(snapshot, expected_snapshot_sha256) \
+                        and len(answer) == record_bytes:
+                    answered.append((x, answer))
+                    new_count += 1
+            if len(answered) >= reconstruction:
+                found = verified_records(answered, new_count)
+                if len(found) == 1:
+                    record = next(iter(found))
+                elif len(found) > 1:
+                    break  # ambiguous tag-valid records: abort below
+            if len(answered) + len(pending) < reconstruction:
+                break  # quorum now impossible: fail fast, no record
+    finally:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+    if record is None:
         raise ExperimentalPirAbort(
-            "replica snapshot does not match the caller-pinned fingerprint; "
-            "retrieval aborted, no record returned")
-    combined = bytearray(record_bytes)
-    for answer, _ in results:
-        if len(answer) != record_bytes:
-            raise ExperimentalPirAbort(
-                "replica answer has the wrong length; retrieval aborted, "
-                "no record returned")
-        for i, value in enumerate(answer):
-            combined[i] ^= value
-    data = bytes(combined[:data_bytes])
-    tag = bytes(combined[data_bytes:])
-    if not hmac.compare_digest(
-            tag, _experimental_tag(authority_key, epoch, target_index, data)):
-        raise ExperimentalPirAbort(
-            "PIR answer integrity check failed; retrieval aborted, "
-            "no record returned")
-    return ExperimentalSharedPirTransfer(
-        record=data,
-        epoch=epoch,
-        server_ids=tuple(e.server_id for e in endpoints),  # type: ignore[arg-type]
-        snapshot_sha256=results[0][1],
-        query_bytes_per_server=len(masks[0]),
-        response_bytes_per_server=record_bytes,
-    )
+            "no unique tag-verified threshold reconstruction; retrieval "
+            "aborted, no record returned")
+    return record, len(answered)
+
+
+async def retrieve_experimental_pir_threshold_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    threshold: int = 3,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalThresholdPirTransfer:
+    """k-of-N threshold retrieval over authenticated+encrypted transport.
+
+    Any threshold of the N answers reconstructs the record; up to N-k
+    lying/down/blackhole replicas are tolerated (quorum early-exit) and
+    more abort with no record. Query is item_count bytes per replica;
+    see the 2D entry point for an O(sqrt(item_count)) query. Requires
+    per replica verified TLS, a distinct HMAC PSK and a distinct
+    explicit server_hostname, plus replicas started with
+    allow_threshold_queries=True. Collusion of >=k replicas, metadata
+    and >N-k faults are out of scope. No privacy/ZK claim."""
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(4, 9))
+    if not isinstance(threshold, int) or isinstance(threshold, bool) \
+            or not 3 <= threshold < len(endpoints):
+        raise ValueError("threshold must satisfy 3 <= threshold < N")
+    _validate_threshold_transport(endpoints, item_count, data_bytes)
+    queries = make_experimental_threshold_queries(
+        item_count, target_index, server_count=len(endpoints),
+        threshold=threshold)
+    record, answered = await _retrieve_threshold_core(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
+        mode="gf256-shamir-v1", reconstruction=threshold,
+        timeout_seconds=timeout_seconds)
+    return ExperimentalThresholdPirTransfer(
+        record=record, epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),
+        snapshot_sha256=expected_snapshot_sha256,
+        query_bytes_per_server=item_count,
+        response_bytes_per_server=data_bytes + EXPERIMENTAL_TAG_BYTES,
+        threshold=threshold, replicas_answered=answered,
+        collusion_threshold=threshold - 1,
+        privacy_threshold=threshold - 1,
+        authenticated_messages=2 * answered)
+
+
+async def retrieve_experimental_pir_threshold_2d_authenticated_encrypted(
+    endpoints: Sequence[PirRpcEndpoint],
+    item_count: int,
+    target_index: int,
+    *,
+    epoch: int,
+    authority_key: bytes,
+    data_bytes: int,
+    expected_snapshot_sha256: str,
+    privacy_threshold: int = 2,
+    timeout_seconds: float = 5.0,
+) -> ExperimentalThresholdPirTransfer:
+    """2D k-of-N threshold retrieval: O(sqrt(item_count))-byte queries.
+
+    Row/column degree-t Shamir shares (t=privacy_threshold); any 2t+1
+    of the N answers reconstruct, so with t=2, N=8 up to 3
+    lying/down/blackhole replicas are tolerated and more abort with no
+    record. Same transport requirements as the 1D entry point.
+    Collusion of >=t+1 replicas, metadata and >N-(2t+1) faults are out
+    of scope. No privacy/ZK claim."""
+    _validate_experimental_retrieval(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256,
+        timeout_seconds=timeout_seconds, endpoint_counts=range(6, 9))
+    if not isinstance(privacy_threshold, int) \
+            or isinstance(privacy_threshold, bool) \
+            or privacy_threshold < 2 \
+            or 2 * privacy_threshold + 1 >= len(endpoints):
+        raise ValueError(
+            "privacy_threshold must satisfy t >= 2 and 2t+1 < N")
+    _validate_threshold_transport(endpoints, item_count, data_bytes)
+    queries = make_experimental_threshold_2d_queries(
+        item_count, target_index, server_count=len(endpoints),
+        privacy_threshold=privacy_threshold)
+    reconstruction = 2 * privacy_threshold + 1
+    record, answered = await _retrieve_threshold_core(
+        endpoints, item_count, target_index, epoch=epoch,
+        authority_key=authority_key, data_bytes=data_bytes,
+        expected_snapshot_sha256=expected_snapshot_sha256, queries=queries,
+        mode="gf256-shamir-2d-v1", reconstruction=reconstruction,
+        timeout_seconds=timeout_seconds)
+    return ExperimentalThresholdPirTransfer(
+        record=record, epoch=epoch,
+        server_ids=tuple(e.server_id for e in endpoints),
+        snapshot_sha256=expected_snapshot_sha256,
+        query_bytes_per_server=len(queries[0][1]),
+        response_bytes_per_server=data_bytes + EXPERIMENTAL_TAG_BYTES,
+        threshold=reconstruction, replicas_answered=answered,
+        collusion_threshold=privacy_threshold,
+        privacy_threshold=privacy_threshold,
+        authenticated_messages=2 * answered,
+        transport=("loopback TLS (verified CA+hostname, TLS 1.2+) + "
+                   "per-replica HMAC-SHA256 PSK, fresh session + "
+                   "query-digest-bound responses, nonce replay cache; "
+                   "authenticated and encrypted, 2D k-of-N Shamir "
+                   "GF(256), O(sqrt(n)) query"))

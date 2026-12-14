@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from functools import reduce
+from itertools import compress, repeat
 import json
+from operator import xor
 import secrets
 from typing import Sequence
 
@@ -22,6 +25,10 @@ from . import __version__
 MAX_RECORDS = 65_536
 MAX_RECORD_BYTES = 1_048_576
 MAX_DATABASE_BYTES = 64 * 1024 * 1024
+
+# Mask byte -> its 8 selector bytes (0/1, LSB first) for compress().
+_MASK_BIT_TABLE = tuple(
+    bytes((byte >> bit) & 1 for bit in range(8)) for byte in range(256))
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,10 +115,13 @@ def _validate_records(records: Sequence[bytes]) -> int:
     if not isinstance(records, (tuple, list)) or not records:
         raise ValueError("records must be a non-empty tuple or list of bytes")
     _query_len(len(records))
-    if not all(isinstance(row, bytes) for row in records):
+    # set(map(...)) scans in C; issubclass over the few distinct
+    # types preserves isinstance semantics (bytes subclasses pass).
+    if not all(issubclass(kind, bytes) for kind in set(map(type, records))):
         raise ValueError("all database records must be bytes")
-    row_size = len(records[0])
-    if not 1 <= row_size <= MAX_RECORD_BYTES or any(len(row) != row_size for row in records):
+    lengths = set(map(len, records))
+    row_size = lengths.pop() if len(lengths) == 1 else 0
+    if not 1 <= row_size <= MAX_RECORD_BYTES:
         raise ValueError(
             f"database rows must have a common byte length in [1, {MAX_RECORD_BYTES}]"
         )
@@ -128,12 +138,15 @@ def answer_query(query: bytes, records: Sequence[bytes]) -> bytes:
         raise ValueError("query length does not match database size")
     if len(records) % 8 and query[-1] >> (len(records) % 8):
         raise ValueError("query has non-zero unused high bits")
-    answer = bytearray(row_size)
-    for idx, row in enumerate(records):
-        if query[idx >> 3] & (1 << (idx & 7)):
-            for pos, byte in enumerate(row):
-                answer[pos] ^= byte
-    return bytes(answer)
+    # Expand mask to 0/1 selector bytes (C join over a 256-entry
+    # table) and XOR selected rows as ints via compress/reduce,
+    # instead of a per-byte Python loop over every selected row.
+    bits = b"".join(map(_MASK_BIT_TABLE.__getitem__, query))
+    # map() avoids a Python generator per selected row; bytewise
+    # XOR is endian-invariant, so native "little" round-trips.
+    acc = reduce(xor, map(int.from_bytes, compress(records, bits),
+                          repeat("little")), 0)
+    return acc.to_bytes(row_size, "little")
 
 
 def recover_record(answer_a: bytes, answer_b: bytes) -> bytes:
@@ -142,7 +155,9 @@ def recover_record(answer_a: bytes, answer_b: bytes) -> bytes:
         raise ValueError(
             f"server answers must have the same byte length in [1, {MAX_RECORD_BYTES}]"
         )
-    return bytes(a ^ b for a, b in zip(answer_a, answer_b))
+    return (int.from_bytes(answer_a, "big")
+            ^ int.from_bytes(answer_b, "big")).to_bytes(
+                len(answer_a), "big")
 
 
 def retrieve_for_demo(records: Sequence[bytes], index: int) -> PIRResult:
