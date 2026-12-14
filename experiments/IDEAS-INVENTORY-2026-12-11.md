@@ -4418,3 +4418,45 @@ test_simulator 53/54, 1 erro ambiente pre-existente
 (cryptography ausente). 43/29. AGPL provavel nao
 aplicada. Sem claim privacidade/ZK/PQ. So local,
 sem push/merge/deploy.
+
+## Ciclos 148-152: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+148 superficie: teto de espacos/tabs abertos (65o
+recusado, sem criar); fechar libera vaga e reabre;
+EmbeddedAurix conta no teto e abre dentro dele.
+149 offline: snapshot importado com payload
+descomprimido acima do teto recusado (bomba de
+descompressao nao vira cache); roundtrip legitimo ok.
+150 namespace: marca longa concatenada sem hifen
+(googlelogin, meugoogle, facebookloja) recusada em
+normalize/status/register e claim nao verifica;
+alias legitimo com substring curta (metodo) ok.
+151 overlay: segredos recusados em paste e
+confirmacao (glpat-, npm_, pypi-, hf_, SG....,
+webhook Slack/Discord); texto legitimo passa.
+152 PQ (sem claim PQ): ml-kem-512 (800) e
+ml-kem-512+x25519 (832) validam, componente zero
+recusado, dominio distinto do 768, minimum
+hybrid-512 recusa 512/x25519 e minimum hybrid-768
+recusa hybrid-512; ordem anterior preservada.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 148-152 (2026-12-14): 5/5 aprovados nos
+limiares. 148 teto 64 espacos/tabs, 65o recusado sem
+criar, fechar libera, EmbeddedAurix conta/abre no
+teto. 149 payload descomprimido >8MiB recusado
+(decompressao limitada, bomba nao vira cache),
+roundtrip ok. 150 marca longa >=5 concatenada
+(googlelogin/meugoogle/facebookloja/g00glelogin)
+recusada normalize/status/register/claim; metodo ok.
+151 glpat-/npm_/pypi-/hf_/SG../webhook Slack/Discord
+recusados paste+confirmacao; legitimo passa.
+152 ml-kem-512 800 e hybrid 832 validam, zero/
+componente zero recusado, dominio != 768, minimum
+hybrid-512 recusa 512/x25519, minimum hybrid-768
+recusa hybrid-512, ordem anterior preservada.
+test_simulator 57/59, 2 erros ambiente pre-existentes
+(cryptography ausente; tempfile sem diretorio
+utilizavel). 43/29. AGPL provavel nao aplicada.
+Sem claim privacidade/ZK/PQ. So local, sem
+push/merge/deploy.

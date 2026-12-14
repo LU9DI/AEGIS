@@ -288,10 +288,18 @@ def normalize_alias(alias: object) -> str:
     def _leet(seg: str) -> tuple[str, ...]:
         base = seg.translate(str.maketrans("034578", "oeastb"))
         return (base.replace("1", "i"), base.replace("1", "l"))
+    # Cycle 150: long brand/reserved concatenated without a
+    # hyphen (googlelogin, meugoogle) is the same impersonation.
+    # Short substrings stay registrable (metodo contains meta).
+    compact = folded.replace("-", "")
+    long_names = {n for n in _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
+                  if len(n) >= 5}
     if not _ALIAS_RE.match(folded) or any(
             variant in _RESERVED_ALIASES
             or variant in _OBVIOUS_BRAND_ALIASES
-            for seg in folded.split("-") for variant in _leet(seg)):
+            for seg in folded.split("-") for variant in _leet(seg)) \
+            or any(name in variant for variant in _leet(compact)
+                   for name in long_names):
         raise ValueError(f"invalid or reserved alias: {alias!r}")
     return folded
 
@@ -433,6 +441,7 @@ def merge_alias_claims(*views):
 # user-selected text only, size-bounded, destination-bound, and
 # credential-looking text fails closed instead of leaking.
 MAX_OVERLAY_PAYLOAD_BYTES = 16 * 1024
+MAX_OPEN_SPACES = 64  # cycle 148: surface/tab cap
 TAB_GRANT_SCOPES = frozenset(
     {"read-selection", "paste-text", "open-link"})
 _CREDENTIAL_PATTERNS = _re.compile(
@@ -457,7 +466,17 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\bAIza[A-Za-z0-9_-]{35}\b"
     r"|https?://[^\s/@:]+:[^\s/@]+@"
     r'|"(?:access_token|refresh_token|client_secret|'
-    r'password|senha|api_key)"\s*:\s*"[^"]+")')
+    r'password|senha|api_key)"\s*:\s*"[^"]+"'
+    # Cycle 151: GitLab/npm/PyPI/HF/SendGrid tokens and
+    # Slack/Discord webhook URLs (the URL itself is the secret).
+    r"|\bglpat-[A-Za-z0-9_-]{20,}"
+    r"|\bnpm_[A-Za-z0-9]{20,}"
+    r"|\bpypi-[A-Za-z0-9_-]{20,}"
+    r"|\bhf_[A-Za-z0-9]{20,}"
+    r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+    r"|https://hooks\.slack\.com/services/[A-Za-z0-9/]+"
+    r"|https://discord(?:app)?\.com/api/webhooks/\d+/"
+    r"[A-Za-z0-9_-]+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,6 +541,10 @@ class TabWorkspace:
         return self._create_tab(origin)
 
     def _create_tab(self, origin: str) -> int:
+        # Cycle 148: cap open spaces/tabs (EmbeddedAurix counts
+        # too); refusal creates nothing, closing frees a slot.
+        if len(self._tabs) >= MAX_OPEN_SPACES:
+            raise ValueError("open space/tab cap reached")
         tab_id = self._next_id
         self._next_id += 1
         self._tabs[tab_id] = origin
@@ -992,6 +1015,9 @@ class CacheCodec(Protocol):
     def decode(self, data: bytes) -> bytes: ...
 
 
+MAX_SNAPSHOT_PAYLOAD_BYTES = 8 * 1024 * 1024  # cycle 149
+
+
 class ZlibCacheCodec:
     """Stdlib stub codec proving the interface."""
 
@@ -999,7 +1025,13 @@ class ZlibCacheCodec:
         return zlib.compress(data)
 
     def decode(self, data: bytes) -> bytes:
-        return zlib.decompress(data)
+        # Cycle 149: bounded decompression -- a bomb is refused
+        # without materializing the full payload.
+        out = zlib.decompressobj().decompress(
+            data, MAX_SNAPSHOT_PAYLOAD_BYTES + 1)
+        if len(out) > MAX_SNAPSHOT_PAYLOAD_BYTES:
+            raise ValueError("snapshot payload exceeds cap")
+        return out
 
 
 MAX_OFFLINE_QUEUE = 1_000
@@ -1218,6 +1250,10 @@ class OfflineFirstEngine:
         try:
             digest, blob = data.split(b"\n", 1)
             payload = engine._codec.decode(blob)
+            # Cycle 149: any codec, decompressed cap before use.
+            if not isinstance(payload, bytes) or len(payload) > \
+                    MAX_SNAPSHOT_PAYLOAD_BYTES:
+                raise ValueError("snapshot payload exceeds cap")
             if _hashlib.sha256(payload).hexdigest().encode() != digest:
                 raise ValueError("cache snapshot checksum mismatch")
             rows = _json.loads(payload.decode("utf-8"))
@@ -1332,6 +1368,8 @@ from types import MappingProxyType as _MappingProxyType
 # required key size or weaken the strength ordering.
 KEY_ALGORITHM_SIZES = _MappingProxyType({
     "x25519": 32,
+    "ml-kem-512": 800,  # cycle 152
+    "ml-kem-512+x25519": 800 + 32,
     "ml-kem-768": 1184,
     "ml-kem-768+x25519": 1184 + 32,
     "ml-kem-1024": 1568,
@@ -1371,9 +1409,12 @@ def key_record_domain(record: KeyRecord) -> str:
     return label + AEGIS_DOMAIN_SUFFIX
 
 
+# Cycle 152: 512 pair inserted below 768; prior relative
+# order of the existing algorithms is preserved.
 KEY_ALGORITHM_STRENGTH = _MappingProxyType({
-    "x25519": 1, "ml-kem-768": 2, "ml-kem-1024": 3,
-    "ml-kem-768+x25519": 4, "ml-kem-1024+x25519": 5})
+    "x25519": 1, "ml-kem-512": 2, "ml-kem-512+x25519": 3,
+    "ml-kem-768": 4, "ml-kem-1024": 5,
+    "ml-kem-768+x25519": 6, "ml-kem-1024+x25519": 7})
 
 
 def verify_key_record_domain(domain: object, record: object,

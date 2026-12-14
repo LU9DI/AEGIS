@@ -1359,3 +1359,121 @@ class Cycles120To124Tests(unittest.TestCase):
             self.assertFalse(verify_key_record_domain(
                 key_record_domain(weak), weak,
                 minimum="ml-kem-1024+x25519"))
+
+    def test_148_surface_open_cap(self) -> None:
+        from anonlab.model import (EmbeddedAurix, SingleSurface,
+                                   TabWorkspace)
+        s = SingleSurface()
+        ids = [s.open_space(f"loja{i}.aegis") for i in range(63)]
+        ax = EmbeddedAurix(s)  # 64th, counts in the cap
+        self.assertEqual(len(s.spaces()), 64)
+        with self.assertRaises(ValueError):  # 65th refused
+            s.open_space("extra.aegis")
+        with self.assertRaises(ValueError):
+            EmbeddedAurix(s)
+        self.assertEqual(len(s.spaces()), 64)  # nothing created
+        self.assertEqual(s.active_space, ax.space_id)
+        ax.close()  # closing frees a slot
+        reopened = EmbeddedAurix(s)
+        self.assertIn(reopened.space_id, s.spaces())
+        s.close_space(ids[0])
+        self.assertIn(s.open_space("extra.aegis"), s.spaces())
+        ws = TabWorkspace()
+        for i in range(64):
+            ws.open_tab(f"t{i}.aegis")
+        with self.assertRaises(ValueError):
+            ws.open_tab("extra.aegis")
+
+    def test_149_offline_snapshot_decompression_bomb(self) -> None:
+        import hashlib
+        import json
+        import zlib
+        from anonlab.model import (MAX_SNAPSHOT_PAYLOAD_BYTES,
+                                   ContentItem, OfflineFirstEngine)
+        legit = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "corpo", ())])
+        back = OfflineFirstEngine.import_cache(legit.export_cache())
+        self.assertEqual(back.refs(), ("aurix:a",))
+        payload = json.dumps([["aurix:bomba", "B",
+                               "A" * (MAX_SNAPSHOT_PAYLOAD_BYTES + 1),
+                               []]]).encode()
+        blob = zlib.compress(payload)
+        self.assertLess(len(blob), len(payload) // 100)  # bomb
+        snap = hashlib.sha256(payload).hexdigest().encode() \
+            + b"\n" + blob
+        with self.assertRaises(ValueError):
+            OfflineFirstEngine.import_cache(snap)
+
+    def test_150_namespace_concatenated_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("googlelogin", "meugoogle", "facebookloja",
+                    "g00glelogin"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("metodo"), "metodo")
+        self.assertEqual(alias_status("metodo", []), "available")
+
+    def test_151_overlay_more_secret_formats(self) -> None:
+        from anonlab.model import Instruction, SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        for bad in ("glpat-" + "A" * 20,
+                    "npm_" + "A" * 36,
+                    "pypi-" + "A" * 40,
+                    "hf_" + "A" * 34,
+                    "SG." + "A" * 22 + "." + "B" * 43,
+                    "https://hooks.slack.com/services/"
+                    "T000/B000/XXXX",
+                    "https://discord.com/api/webhooks/123/"
+                    + "A" * 30):
+            with self.assertRaises(PermissionError):
+                s.overlay_paste(a, bad, now=1_000)
+            with self.assertRaises(PermissionError):
+                s.issue_overlay_confirmation(
+                    a, Instruction(bad, "user"), now=1_000, ttl=60)
+        for ok in ("o webhook do Slack foi rotacionado",
+                   "modelo hf_publico publicado"):
+            self.assertEqual(s.overlay_paste(a, ok, now=1_000), ok)
+
+    def test_152_pq_ml_kem_512(self) -> None:
+        from anonlab.model import (KEY_ALGORITHM_STRENGTH, KeyRecord,
+                                   key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        small = KeyRecord("ml-kem-512", bytes([7]) * 800)
+        hybrid = KeyRecord("ml-kem-512+x25519", bytes([7]) * 832)
+        validate_key_record(small)
+        validate_key_record(hybrid)
+        with self.assertRaises(ValueError):
+            validate_key_record(KeyRecord("ml-kem-512", bytes(800)))
+        for key in (bytes(800) + bytes([7]) * 32,
+                    bytes([7]) * 800 + bytes(32)):
+            with self.assertRaises(ValueError):
+                validate_key_record(
+                    KeyRecord("ml-kem-512+x25519", key))
+        mid = KeyRecord("ml-kem-768", bytes([7]) * 1184)
+        self.assertNotEqual(key_record_domain(small),
+                            key_record_domain(mid))
+        for weak in (small, KeyRecord("x25519", bytes([7]) * 32)):
+            self.assertFalse(verify_key_record_domain(
+                key_record_domain(weak), weak,
+                minimum="ml-kem-512+x25519"))
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-512+x25519"))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-768+x25519"))
+        prior = ["x25519", "ml-kem-768", "ml-kem-1024",
+                 "ml-kem-768+x25519", "ml-kem-1024+x25519"]
+        ranks = [KEY_ALGORITHM_STRENGTH[a] for a in prior]
+        self.assertEqual(ranks, sorted(ranks))  # order preserved
