@@ -514,7 +514,11 @@ def normalize_alias(alias: object) -> str:
                  "cosmos",  # 670
                  "zodiaco", "zodiac",  # 675
                  "lunar",  # 680
-                 "solar")  # 685
+                 "solar",  # 685
+                 "meteorito", "meteorite",  # 690
+                 "gravidade", "gravity",  # 695
+                 "atmosfera", "atmosphere",  # 700
+                 "horizonte", "horizon")  # 705
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -894,7 +898,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:rigidez|stiffness)\s*[:=]\s*\S+"  # 671
     r"|\b(?:espasmo|spasm)\s*[:=]\s*\S+"  # 676
     r"|\b(?:edema|swelling)\s*[:=]\s*\S+"  # 681
-    r"|\b(?:hematoma|bruise)\s*[:=]\s*\S+)")  # 686
+    r"|\b(?:hematoma|bruise)\s*[:=]\s*\S+"  # 686
+    r"|\b(?:cicatriz|scar)\s*[:=]\s*\S+"  # 691
+    r"|\b(?:ferida|wound)\s*[:=]\s*\S+"  # 696
+    r"|\b(?:inflama[cç][aã]o|inflammation)\s*[:=]\s*\S+"  # 701
+    r"|\b(?:infec[cç][aã]o|infection)\s*[:=]\s*\S+)")  # 706
 
 
 @dataclass(frozen=True, slots=True)
@@ -2562,6 +2570,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 103 == 0 for c in coeffs):  # cycle 672
         return True
+    if all(c % 107 == 0 for c in coeffs):  # cycle 692
+        return True
+    if all(coeffs[i] == coeffs[i % 25]  # cycle 702 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 5)):
+        return True
     if all(coeffs[i] == coeffs[i % 24]  # cycle 682 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2671,6 +2687,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 687
             b % 17 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 697
+            b % 19 == 0 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 707
+            b % 23 == 0 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

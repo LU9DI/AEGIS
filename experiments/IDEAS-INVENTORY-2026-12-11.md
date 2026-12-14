@@ -6638,3 +6638,70 @@ recusado puro/hibrido.
 Testes: 668-687 20/20; test_simulator 594/594.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 688-707: limiares pre-fixados (2026-12-14, antes de implementar)
+688 superficie: revoke bloqueia paste
+(PermissionError); re-grant volta a passar.
+689 offline: put sobrescreve e remove token velho da
+busca; token novo encontra.
+690 namespace: curto + meteorito/meteorite
+(metameteorito, meteoritemeta) recusado; lojameteorito ok.
+691 overlay: cicatriz/scar rotulado recusado
+paste+confirmacao; texto legitimo passa.
+692 PQ (sem claim PQ): coeficientes t multiplos de 107
+recusados puro/hibrido; legitimo valida.
+693 superficie: unpin remove so a tab; space/ativo
+intactos; repin gera tab nova.
+694 offline: max_items=2, terceiro put expulsa o mais
+antigo; refs ordem e fetch expulso ValueError.
+695 namespace: curto + gravidade/gravity
+(metagravidade, gravitymeta) recusado; lojagravidade ok.
+696 overlay: ferida/wound rotulado recusado
+paste+confirmacao; texto legitimo passa.
+697 PQ (sem claim PQ): rho todos multiplos de 19
+nao-constante recusado puro/hibrido; legitimo valida.
+698 superficie: transfer com grant origem->destino
+passa; sem grant e outro par PermissionError.
+699 offline: sync sem fonte retorna 0, pending True,
+cache intacto; sync com fonte aplica e limpa pending.
+700 namespace: curto + atmosfera/atmosphere
+(metaatmosfera, atmospheremeta) recusado; lojaatmosfera ok.
+701 overlay: inflamacao/inflammation rotulado recusado
+paste+confirmacao; texto legitimo passa.
+702 PQ (sem claim PQ): coeficientes t periodo 25
+exato recusados puro/hibrido; legitimo valida.
+703 superficie: fechar space ativo foca o restante;
+fechar o ultimo deixa active None e spaces vazio.
+704 offline: queue_action retorna profundidade 1,2,3
+e pending preserva ordem/kinds.
+705 namespace: curto + horizonte/horizon
+(metahorizonte, horizonmeta) recusado; lojahorizonte ok.
+706 overlay: infeccao/infection rotulado recusado
+paste+confirmacao; texto legitimo passa.
+707 PQ (sem claim PQ): rho todos multiplos de 23
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 688-707 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 688 revoke bloqueia, re-grant
+passa. 689 put remove token velho. 690 metameteorito/
+meteoritemeta recusados; lojameteorito ok. 691 cicatriz/
+scar recusados paste+confirmacao. 692 t multiplo de
+107 recusado puro/hibrido. 693 unpin mantem space/ativo,
+repin novo. 694 eviccao do mais antigo em max_items=2.
+695 metagravidade/gravitymeta recusados; lojagravidade
+ok. 696 ferida/wound recusados. 697 rho multiplo de 19
+recusado puro/hibrido. 698 transfer so no par com grant.
+699 sync sem fonte pending, com fonte aplica/limpa.
+700 metaatmosfera/atmospheremeta recusados;
+lojaatmosfera ok. 701 inflamacao/inflammation
+recusados. 702 t periodo 25 exato recusado puro/hibrido.
+703 fechar ativo foca restante, ultimo active None.
+704 queue profundidade/ordem. 705 metahorizonte/
+horizonmeta recusados; lojahorizonte ok. 706 infeccao/
+infection recusados. 707 rho multiplo de 23 recusado
+puro/hibrido.
+Testes: 688-707 20/20; test_simulator 614/614.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
