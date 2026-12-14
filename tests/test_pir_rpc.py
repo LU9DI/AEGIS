@@ -929,6 +929,55 @@ class DurableReplayWriteAllTests(unittest.TestCase):
             _write_all(0, b"x", write=lambda fd, data: 0)
 
 
+class DurableReplayCompactionWriteTests(unittest.TestCase):
+    def test_compaction_single_write_many_live(self):
+        # Cycle 109: compaction builds the image and writes
+        # it once, however many live entries; content and
+        # replay detection unchanged.
+        import tempfile
+        from pathlib import Path
+        import anonlab.pir_rpc as rpc
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            capacity = 2000
+            live = [(i + 1).to_bytes(32, "big")
+                    for i in range(1500)]
+            lines = [f"{n.hex()} 9999999999.123456\n"
+                     for n in live]
+            size = sum(len(line) for line in lines)
+            dup = f"{(0).to_bytes(32, 'big').hex()} " \
+                "999999999.123456\n"
+            while size + len(dup) <= capacity * 96 - 10:
+                lines.append(dup)
+                size += len(dup)
+            state.write_text("".join(lines))
+            durable = _DurableReplayState(state, capacity)
+            self.assertEqual(len(durable.load()), 1501)
+            calls = []
+            original = rpc._write_all
+            rpc._write_all = lambda fd, data: (
+                calls.append(len(data)), original(fd, data))[1]
+            try:
+                fresh = (999999).to_bytes(32, "big")
+                durable.accept(fresh, 9999999999.0, 1_800_000_000.0)
+            finally:
+                rpc._write_all = original
+            self.assertEqual(len(calls), 1)
+            self.assertGreater(calls[0], 100_000)
+            self.assertLessEqual(state.stat().st_size,
+                                 capacity * 96)
+            loaded = _DurableReplayState(
+                state, capacity).load()
+            self.assertEqual(len(loaded), 1501)
+            self.assertIn(fresh, loaded)
+            self.assertIn(live[0], loaded)
+            self.assertNotIn((0).to_bytes(32, "big"), loaded)
+            with self.assertRaises(PirRpcProtocolError):
+                durable.accept(
+                    live[0], 9999999999.0, 1_800_000_000.0)
+
+
 class DurableReplayExpiryBoundTests(unittest.TestCase):
     def test_huge_expiry_rejected_before_writing(self):
         # 1e308 formatted to a ~380-byte line, exceeding the bounded
@@ -975,6 +1024,54 @@ class DurableReplayNonceValidationTests(unittest.TestCase):
             self.assertEqual(state.stat().st_size, 0)
             durable.accept(b"\x01" * 32, 2_000.0, 1_000.0)
             self.assertEqual(len(durable.load()), 1)
+
+
+class DurableReplayParseOracleTests(unittest.TestCase):
+    def test_parse_acceptance_oracle(self):
+        # Cycle 110: unhexlify acceptance identical to the
+        # fromhex+decode form, corrupt cases included.
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            durable = _DurableReplayState(state, 100)
+            nonce = bytes(range(32))
+            raw = (nonce.hex().upper() + " 2000.0\n"
+                   + nonce.hex() + " 3000.0\n").encode()
+            self.assertEqual(durable._parse_locked(raw),
+                             {nonce: 3000.0})
+            good = nonce.hex()
+            for corrupt in (
+                    "zz" + good[2:] + " 2000.0",
+                    good[:-1] + " 2000.0",
+                    good[:62] + " 2000.0",
+                    good + " notafloat",
+                    good + " 2000.0 extra",
+                    good,
+                    good + " -1.0",
+                    good + " 1e999",
+                    " " + good + " 2000.0"):
+                with self.assertRaises(ValueError, msg=corrupt):
+                    durable._parse_locked(
+                        (corrupt + "\n").encode())
+            with self.assertRaises(ValueError):
+                durable._parse_locked(
+                    b"\xff" + good[2:].encode() + b" 2000.0\n")
+            # Shape deviations fall back, never widen:
+            # no trailing newline still parses, tab/double
+            # space/blank line stay corrupt.
+            self.assertEqual(
+                durable._parse_locked(
+                    (good + " 2000.0").encode()),
+                {nonce: 2000.0})
+            for corrupt in (good + "\t2000.0",
+                            good + "  2000.0",
+                            good + " 2000.0\n\n"
+                            + good + " 3000.0"):
+                with self.assertRaises(ValueError, msg=corrupt):
+                    durable._parse_locked(
+                        (corrupt + "\n").encode())
 
 
 class DurableReplayTailParseTests(unittest.TestCase):

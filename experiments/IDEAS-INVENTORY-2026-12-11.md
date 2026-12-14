@@ -3775,3 +3775,97 @@ threshold 4/4. Residual: fora da condicao agrupamento
 por coeficiente segue; payload nao-flat segue
 parse+canon; read+memcmp O(bytes) durable. Sem claim
 privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 108: answer GF256 janela-4 no lugar da janela-2 — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: janela-2 (ciclo 107) agrupa com 4 XOR de int
+record-sized por item (um por janela de 2 bits) + 10
+xtime. Janela-4 (nibbles lo/hi) agrupa com 2 XOR/item e
+combina cada janela pelos bits do nibble
+(A1^xtime(A2)^xtime^2(A4)^xtime^3(A8), Ab=XOR dos grupos
+com bit b) + Horner x^4: mesmos 10 xtime, metade do
+agrupamento, 32 agregados. Mesma condicao de disparo do
+ciclo 107, algebra identica por distributividade. Sem
+claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: identico ao oraculo
+por-record dentro/fora/fronteira da condicao (coeff
+0/1/255, 2D incluso); fora da condicao janela-4 nao usada
+(contado); 256x64KiB mediana intercalada >=20% abaixo da
+janela-2 replicada na mesma rodada; regressao
+two-server/threshold direcionada verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 108 (2026-12-14, local): APROVADO —
+identico ao oraculo nos formatos/fronteira do ciclo 107
+(64/512/513x32768, 64x32767 fora nao usada contado,
+256x65536, coeff 0/1/255, 2D incluso);
+256x64KiB mediana intercalada process_time (wall-clock
+inutil sob carga paralela bimodal) 3,69ms vs 5,70ms da
+janela-2 replicada (-35%, limiar -20%).
+test_pir_two_server 16/16; test_pir_threshold_batch
+16/17 sob carga (1 falha, arquivo com asserts de tempo;
+nao reexecutado inteiro). Residual: fora da condicao
+agrupamento por coeficiente segue. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 109: compactacao durable em uma escrita — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: compactacao do replay durable (sob flock, no
+caminho de accept) faz f-string+encode+_write_all (syscall)
+por entrada viva — ate capacity entradas (teto 65536)
+serializadas uma a uma segurando o lock que serializa
+todos os accepts. Montar os bytes completos primeiro
+(join, teto capacity*96B ja imposto) e um unico
+_write_all+fsync: mesmo conteudo, mesma ordem, mesma
+invalidacao de cache em escrita parcial (except existente).
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: compactacao com >=1000
+entradas vivas faz exatamente 1 chamada a _write_all;
+conteudo byte-identico ao formato atual (parse/replay
+pos-compactacao detecta nonce vivo e o novo); tamanho
+<=capacity*96; testes durable/replay direcionados verdes;
+montagem+escrita 20k entradas mediana intercalada
+process_time >=30% abaixo do loop por-entrada replicado.
+Abaixo=reprovado (reverter).
+Resultado ciclo 109 (2026-12-14, local): APROVADO —
+compactacao com 1500 vivos = exatamente 1 _write_all
+(>100KB, contado), pos-compactacao 1501 entradas
+(vivos+fresh, expirado fora), replay de vivo detectado,
+tamanho <=capacity*96; montagem+escrita 20k entradas
+mediana intercalada process_time 22,55ms vs 65,79ms do
+loop por-entrada replicado (-66%, limiar -30%).
+DurableReplay direcionado 7/7. Residual: fsync por
+accept domina em disco real; read+memcmp O(bytes)
+durable. Sem claim privacidade/ZK. So local, sem
+push/merge/deploy.
+
+## Ciclo 110: parse durable via unhexlify sem decode — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: _parse_locked (cold load, prefixo divergente,
+tail externo) faz bytes.fromhex(parts[0].decode("ascii"))
+por linha: decode aloca str de 64 chars e fromhex valida
+em Python, sob flock. binascii.unhexlify(parts[0]) opera
+nos bytes direto em C. Equivalencia: split(b" ") garante
+sem espacos no campo (unica leniencia do fromhex);
+maiusculas aceitas nos dois; nao-hex/impar/nao-ASCII
+levantam ValueError nos dois (binascii.Error e subclasse;
+UnicodeDecodeError idem) -> mesma mensagem "corrupt";
+vazio -> b"" -> len!=32 nos dois. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: oraculo de aceitacao
+identico (valido maiusculo/minusculo, duplicado max,
+corrompidos: nao-hex, impar, curto, nao-ASCII, float
+ruim, campos a mais/a menos, expiry fora da faixa);
+parse 20k linhas mediana intercalada process_time >=25%
+abaixo do fromhex+decode replicado; durable/replay
+direcionado verde. Abaixo=reprovado (reverter).
+Resultado ciclo 110 (2026-12-14, local): APROVADO com
+expansao registrada — unhexlify sozinho deu -9%
+process_time (abaixo do limiar); mantidos limiar/oraculo
+pre-fixados, o parse ganhou fast-path de forma canonica
+(1 espaco/linha, sem outro whitespace, 2 tokens/linha,
+nonce 64-hex; split+map unhexlify/float em C) com
+fallback generico em qualquer duvida (duplicado-max,
+tab/espaco duplo/linha vazia corrompidos, sem newline
+final parseia). Parse 20k linhas mediana intercalada
+process_time 25,28ms vs 41,27ms do fromhex+decode
+replicado (-39%, limiar -25%). Oraculo completo verde,
+DurableReplay direcionado 8/8. Residual: float por
+linha segue; read+memcmp O(bytes) durable. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.

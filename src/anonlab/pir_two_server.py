@@ -233,22 +233,17 @@ class PirReferenceServer:
             col.translate(gf256_table(r)) for r in row)[:self.item_count]
         return self._gf256_linear_answer(coeffs)
 
-    def _gf256_linear_answer_window2(self, coeffs: bytes) -> bytes:
-        """Window-2 form of _gf256_linear_answer (cycle 107).
+    def _gf256_linear_answer_window4(self, coeffs: bytes) -> bytes:
+        """Window-4 form of _gf256_linear_answer (cycle 108).
 
-        For large records and few items the coefficient
-        grouping touches up to 256 record-sized aggregates
-        plus 29 translate/conversion scales; grouping into
-        4 windows of 2 bits keeps 16 aggregates and replaces
-        every scale with bit-sliced xtime (multiply by x in
-        GF(256) per packed byte: shift, mask the byte
-        boundary, XOR the 0x1d reduction where the high bit
-        fell off). With v_j the j-th 2-bit window of a
-        coefficient, coeff = sum_j v_j*x^(2j) and
-        sum_i v_j,i*record_i = (G1^G3) ^ xtime(G2^G3) for
-        Gv the XOR of records whose window equals v
-        (2 = x, 3 = 1+x); Horner in x^2 combines windows.
-        Identical result by distributivity."""
+        Supersedes window-2 (cycle 107): grouping by nibble
+        halves the per-item record-sized XORs (2 vs 4) at
+        the same 10 bit-sliced xtime. With v a nibble window
+        of a coefficient, sum over records with window v of
+        v*record = A1 ^ xtime(A2) ^ xtime^2(A4) ^
+        xtime^3(A8), Ab the XOR of groups whose v has bit b
+        (v = sum of its bits times powers of x); Horner in
+        x^4 combines hi/lo. Identical by distributivity."""
         masks = self._gf_xtime_masks
         if masks is None:
             masks = self._gf_xtime_masks = (
@@ -262,20 +257,28 @@ class PirReferenceServer:
             return ((value << 1) & fe_mask) ^ (
                 ((value >> 7) & one_mask) * 0x1D)
 
-        groups = [[0] * 4 for _ in range(4)]
-        g0, g1, g2, g3 = groups
+        lo_groups = [0] * 16
+        hi_groups = [0] * 16
         for coeff, record in zip(coeffs, self._record_ints):
-            g0[coeff & 3] ^= record
-            g1[(coeff >> 2) & 3] ^= record
-            g2[(coeff >> 4) & 3] ^= record
-            g3[coeff >> 6] ^= record
-        windows = [(group[1] ^ group[3])
-                   ^ xtime(group[2] ^ group[3])
-                   for group in groups]
-        acc = windows[3]
-        for window in (2, 1, 0):
-            acc = xtime(xtime(acc)) ^ windows[window]
-        return acc.to_bytes(self.record_bytes, "little")
+            lo_groups[coeff & 15] ^= record
+            hi_groups[coeff >> 4] ^= record
+
+        def combine(g: list[int]) -> int:
+            # Bit planes of the nibble, Horner in x.
+            return (g[1] ^ g[3] ^ g[5] ^ g[7] ^ g[9] ^ g[11]
+                    ^ g[13] ^ g[15]) ^ xtime(
+                (g[2] ^ g[3] ^ g[6] ^ g[7] ^ g[10] ^ g[11]
+                 ^ g[14] ^ g[15]) ^ xtime(
+                    (g[4] ^ g[5] ^ g[6] ^ g[7] ^ g[12] ^ g[13]
+                     ^ g[14] ^ g[15]) ^ xtime(
+                        g[8] ^ g[9] ^ g[10] ^ g[11] ^ g[12]
+                        ^ g[13] ^ g[14] ^ g[15])))
+
+        acc = combine(hi_groups)
+        for _ in range(4):
+            acc = xtime(acc)
+        return (acc ^ combine(lo_groups)).to_bytes(
+            self.record_bytes, "little")
 
     def _gf256_linear_answer(self, coeffs: bytes) -> bytes:
         """sum_i coeff_i*record_i, grouping records by coefficient.
@@ -284,12 +287,12 @@ class PirReferenceServer:
         coefficient records first and scale <=255 aggregates instead of
         translating every record (identical by distributivity)."""
         # Cycle 107: large-record/few-item shapes take the
-        # window-2 path; the Python grouping loop there
+        # window-4 path; the Python grouping loop there
         # loses when items are many and records small, so
         # the condition keeps this path for those shapes.
         if self.record_bytes >= 32768 \
                 and self.record_bytes >= 64 * self.item_count:
-            return self._gf256_linear_answer_window2(coeffs)
+            return self._gf256_linear_answer_window4(coeffs)
         # List indexed by coefficient: no hashing/dict.get per record.
         groups = [0] * 256
         # Branchless grouping: groups[0] accumulates coeff-0 records

@@ -249,13 +249,13 @@ class GroupedCoefficientAnswerTests(unittest.TestCase):
                                  self._naive(expanded, records), f"2D n={n}")
 
 
-    def test_window2_large_record_matches_oracle(self):
-        # Cycle 107: window-2 path only for large-record/
+    def test_window4_large_record_matches_oracle(self):
+        # Cycle 107/108: window-4 path only for large-record/
         # few-item shapes; identical to per-record scaled
         # oracle inside, at, and outside the condition.
         from anonlab.pir_two_server import gf256_table
         rng = random.Random(107)
-        for n, rb, expect_window2 in (
+        for n, rb, expect_window4 in (
                 (64, 32768, True), (512, 32768, True),
                 (513, 32768, False), (64, 32767, False),
                 (256, 65536, True)):
@@ -266,13 +266,13 @@ class GroupedCoefficientAnswerTests(unittest.TestCase):
             coeffs[1] = 1
             coeffs[2] = 255
             calls = []
-            original = server._gf256_linear_answer_window2
-            server._gf256_linear_answer_window2 = \
+            original = server._gf256_linear_answer_window4
+            server._gf256_linear_answer_window4 = \
                 lambda c: (calls.append(1), original(c))[1]
             # Direct dispatch: the 513x32768 shape is over
             # the threshold work cap answer_gf256 enforces.
             got = server._gf256_linear_answer(bytes(coeffs))
-            self.assertEqual(bool(calls), expect_window2,
+            self.assertEqual(bool(calls), expect_window4,
                              (n, rb))
             acc = 0
             for coeff, record in zip(coeffs, records):
@@ -283,8 +283,8 @@ class GroupedCoefficientAnswerTests(unittest.TestCase):
                         "little")
             self.assertEqual(got, acc.to_bytes(rb, "little"),
                              (n, rb))
-            # 2D on a window-2 shape matches expanded coeffs.
-            if expect_window2 and n == 64:
+            # 2D on a window-4 shape matches expanded coeffs.
+            if expect_window4 and n == 64:
                 rows, cols = server.threshold_2d_dimensions(n)
                 query = rng.randbytes(rows + cols)
                 expanded = bytes(

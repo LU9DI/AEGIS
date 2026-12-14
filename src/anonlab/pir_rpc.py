@@ -1661,22 +1661,59 @@ class _DurableReplayState:
         return entries
 
     def _parse_locked(self, raw: bytes) -> dict[bytes, float]:
-        entries: dict[bytes, float] = {}
+        # Cycle 110: canonical-shape fast path. Exactly one
+        # space per line, no other whitespace, two tokens
+        # per line and 64-hex nonce tokens force the same
+        # field split as the generic loop below; map() then
+        # decodes/converts in C loops instead of a Python
+        # loop per line under the flock. Any doubt (shape,
+        # duplicate nonce needing max, range, decode)
+        # falls through to the generic loop, preserving
+        # every acceptance/rejection exactly.
+        lines = raw.count(b"\n") + (
+            1 if raw and not raw.endswith(b"\n") else 0)
+        if lines and raw.count(b" ") == lines and not any(
+                byte in raw for byte in b"\t\r\x0b\x0c"):
+            tokens = raw.split()
+            if len(tokens) == 2 * lines and set(
+                    map(len, tokens[::2])) == {2 * NONCE_BYTES}:
+                try:
+                    nonces = list(map(
+                        binascii.unhexlify, tokens[::2]))
+                    expiries = list(map(float, tokens[1::2]))
+                except ValueError:
+                    pass
+                else:
+                    entries = dict(zip(nonces, expiries))
+                    if len(entries) == lines and all(map(
+                            math.isfinite, expiries)) and (
+                            0.0 <= min(expiries)
+                            and max(expiries) <= MAX_WALL_EXPIRY):
+                        if len(entries) > 2 * self._capacity:
+                            raise ValueError(
+                                "replay state exceeds "
+                                "configured capacity")
+                        return entries
+        entries = {}
         for line in raw.splitlines():
             parts = line.split(b" ")
             if len(parts) != 2:
                 raise ValueError("replay state file is corrupt")
             try:
-                nonce = bytes.fromhex(parts[0].decode("ascii"))
+                nonce = binascii.unhexlify(parts[0])
                 expiry = float(parts[1])
-            except (ValueError, UnicodeDecodeError) as exc:
-                raise ValueError("replay state file is corrupt") from exc
-            if len(nonce) != NONCE_BYTES or not math.isfinite(expiry) \
+            except ValueError as exc:
+                raise ValueError(
+                    "replay state file is corrupt") from exc
+            if len(nonce) != NONCE_BYTES \
+                    or not math.isfinite(expiry) \
                     or not 0.0 <= expiry <= MAX_WALL_EXPIRY:
                 raise ValueError("replay state file is corrupt")
-            entries[nonce] = max(expiry, entries.get(nonce, expiry))
+            entries[nonce] = max(
+                expiry, entries.get(nonce, expiry))
         if len(entries) > 2 * self._capacity:
-            raise ValueError("replay state exceeds configured capacity")
+            raise ValueError(
+                "replay state exceeds configured capacity")
         return entries
 
     def accept(self, nonce: bytes, wall_expiry: float, now: float) -> None:
@@ -1708,15 +1745,20 @@ class _DurableReplayState:
                     # bounded-load size (amortized, cycle 99).
                     live = {n: e for n, e in entries.items()
                             if e >= now}
-                    raw_new = bytearray()
+                    # Cycle 109: build the whole compacted
+                    # image first (bounded by capacity*96)
+                    # and write it in one _write_all under
+                    # the flock, instead of a syscall per
+                    # live entry serializing every accept.
+                    # Same bytes/order; a partial write still
+                    # invalidates the cache via the except.
+                    raw_new = bytearray(b"".join(
+                        f"{n.hex()} {e!r}\n".encode("ascii")
+                        for n, e in live.items()))
+                    raw_new += line
                     os.lseek(self._fd, 0, os.SEEK_SET)
                     os.ftruncate(self._fd, 0)
-                    for n, e in live.items():
-                        chunk = f"{n.hex()} {e!r}\n".encode("ascii")
-                        _write_all(self._fd, chunk)
-                        raw_new += chunk
-                    _write_all(self._fd, line)
-                    raw_new += line
+                    _write_all(self._fd, raw_new)
                     os.fsync(self._fd)
                     live[nonce] = wall_expiry
                     self._cache_entries = live
