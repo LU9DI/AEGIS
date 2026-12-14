@@ -7136,3 +7136,76 @@ puro/hibrido.
 Testes: 808-827 20/20; test_simulator 734/734 local.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 828-847: limiares pre-fixados (2026-12-14, antes de implementar)
+828 superficie: pin duplicado do mesmo space
+idempotente; mesmo tab, tabs com 1 item.
+829 offline: busca com 2 acertos devolve refs em
+ordem ordenada, nao ordem de insercao.
+830 namespace: curto + calculo/calculus
+(metacalculo, calculusmeta) recusado;
+lojacalculus ok.
+831 overlay: cistite/cystitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+832 PQ (sem claim PQ): coeficientes t multiplos de 149
+recusados puro/hibrido; legitimo valida.
+833 superficie: unpin de space sem pin recusado;
+spaces/tabs/active intactos.
+834 offline: fetch de ref ausente recusado;
+refs existentes intactos.
+835 namespace: curto + probabilidade/probability
+(metaprobabilidade, probabilitymeta) recusado;
+lojaprobability ok.
+836 overlay: tendinite/tendinitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+837 PQ (sem claim PQ): rho todos multiplos de 79
+nao-constante recusado puro/hibrido; legitimo valida.
+838 superficie: fechar space desconhecido recusado;
+spaces/tabs/active intactos.
+839 offline: sender retorna False na 1a acao:
+0 entregues, fila intacta na ordem.
+840 namespace: curto + topologia/topology
+(metatopologia, topologymeta) recusado;
+lojatopology ok.
+841 overlay: apendicite/appendicitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+842 PQ (sem claim PQ): coeficientes t periodo 33
+exato recusados puro/hibrido; legitimo valida.
+843 superficie: focus no space ja ativo idempotente;
+spaces/tabs/active intactos.
+844 offline: export/import preserva ordem das refs.
+845 namespace: curto + botanica/botany
+(metabotanica, botanymeta) recusado; lojabotany ok.
+846 overlay: meningite/meningitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+847 PQ (sem claim PQ): rho todos multiplos de 83
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 828-847 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 828 pin duplicado
+idempotente. 829 busca devolve refs ordenadas.
+830 metacalculo/calculusmeta recusados;
+lojacalculus ok. 831 cistite/cystitis recusados.
+832 t multiplo de 149 recusado puro/hibrido.
+833 unpin sem pin recusado, estado intacto.
+834 fetch ausente recusado, refs intactos.
+835 metaprobabilidade/probabilitymeta recusados;
+lojaprobability ok. 836 tendinite/tendinitis
+recusados. 837 rho multiplo de 79 recusado
+puro/hibrido. 838 fechar desconhecido recusado,
+estado intacto. 839 sender False: 0 entregues,
+fila intacta. 840 metatopologia/topologymeta
+recusados; lojatopology ok. 841 apendicite/
+appendicitis recusados. 842 t periodo 33 exato
+recusado puro/hibrido. 843 focus ja ativo
+idempotente. 844 snapshot preserva ordem das refs.
+845 metabotanica/botanymeta recusados;
+lojabotany ok. 846 meningite/meningitis recusados.
+847 rho multiplo de 83 recusado puro/hibrido.
+Testes: 828-847 20/20; test_simulator 753/754 local
+(1 erro pre-existente de ambiente: cryptography
+ausente, fora do diff).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

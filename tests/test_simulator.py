@@ -7575,3 +7575,147 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([73 * ((7 * i) % 3 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_828_surface_duplicate_pin_idempotent(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        t1 = s.pin_tab(a); t2 = s.pin_tab(a)
+        self.assertEqual(t1, t2)
+        self.assertEqual(s.tabs(), (t1,))
+
+    def test_829_offline_search_sorted_refs(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:zeta", "Guia", "comum", ()),
+            ContentItem("aurix:alfa", "Guia", "comum", ())))
+        self.assertEqual(
+            [i.ref for i in e.search("comum")],
+            ["aurix:alfa", "aurix:zeta"])
+
+    def test_830_namespace_short_calculo_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacalculo", "calculusmeta"))
+        self.assertEqual(normalize_alias("lojacalculus"),
+                         "lojacalculus")
+
+    def test_831_overlay_cystitis_labelled(self):
+        self._overlay_bad(
+            ("cistite: exemplo", "cystitis: exemplo"),
+            "a cistite do personagem esta no livro")
+
+    def test_832_pq_ml_kem_coeffs_multiple149(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [149 * ((37 * i) % 19 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_833_surface_unpin_without_pin_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.unpin_tab(b)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_834_offline_fetch_missing_keeps_refs(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia", "conteudo", ()),))
+        with self.assertRaises(ValueError):
+            e.fetch("aurix:ausente")
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_835_namespace_short_probabilidade_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaprobabilidade", "probabilitymeta"))
+        self.assertEqual(normalize_alias("lojaprobability"),
+                         "lojaprobability")
+
+    def test_836_overlay_tendinitis_labelled(self):
+        self._overlay_bad(
+            ("tendinite: exemplo", "tendinitis: exemplo"),
+            "a tendinite do personagem esta no livro")
+
+    def test_837_pq_ml_kem_rho_multiple79(self):
+        rho = bytes([79 * ((7 * i) % 3 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_838_surface_close_unknown_keeps_state(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a)
+        with self.assertRaises(ValueError):
+            s.close_space(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_839_offline_flush_false_keeps_queue(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("nota", "primeira")
+        e.queue_action("nota", "segunda")
+        self.assertEqual(e.flush_actions(lambda a: False), 0)
+        self.assertEqual(e.pending_actions,
+                         (("nota", "primeira"),
+                          ("nota", "segunda")))
+
+    def test_840_namespace_short_topologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metatopologia", "topologymeta"))
+        self.assertEqual(normalize_alias("lojatopology"),
+                         "lojatopology")
+
+    def test_841_overlay_appendicitis_labelled(self):
+        self._overlay_bad(
+            ("apendicite: exemplo", "appendicitis: exemplo"),
+            "a apendicite do personagem esta no livro")
+
+    def test_842_pq_ml_kem_coeffs_period33(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 33]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_843_surface_focus_active_idempotent(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(b); s.focus(a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_844_offline_snapshot_preserves_ref_order(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((
+            ContentItem("aurix:zeta", "Z", "um", ()),
+            ContentItem("aurix:alfa", "A", "dois", ())))
+        restored = OfflineFirstEngine.import_cache(
+            e.export_cache())
+        self.assertEqual(restored.refs(),
+                         ("aurix:zeta", "aurix:alfa"))
+
+    def test_845_namespace_short_botanica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metabotanica", "botanymeta"))
+        self.assertEqual(normalize_alias("lojabotany"),
+                         "lojabotany")
+
+    def test_846_overlay_meningitis_labelled(self):
+        self._overlay_bad(
+            ("meningite: exemplo", "meningitis: exemplo"),
+            "a meningite do personagem esta no livro")
+
+    def test_847_pq_ml_kem_rho_multiple83(self):
+        rho = bytes([83 * ((7 * i) % 3 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
