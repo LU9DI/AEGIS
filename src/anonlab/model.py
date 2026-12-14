@@ -490,11 +490,7 @@ def normalize_alias(alias: object) -> str:
                  "distrito", "district",  # cycle 550
                  "municipio", "municipality",  # 555
                  "provincia", "province",  # cycle 560
-                 "continente", "continent",  # 565
-                 "hemisferio", "hemisphere",  # 570
-                 "planeta", "planet",  # 575
-                 "galaxia", "galaxy",  # 580
-                 "universo", "universe")  # 585
+                 "continente", "continent")  # 565
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -849,12 +845,7 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:depress[a\u00e3]o|depression)"
     r"\s*[:=]\s*\S+"  # cycle 556
     r"|\b(?:ins[o\u00f4]nia|insomnia)\s*[:=]\s*\S+"  # 561
-    r"|\b(?:tontura|dizziness)\s*[:=]\s*\S+"  # 566
-    r"|\b(?:enjoo|nausea)\s*[:=]\s*\S+"  # 571
-    r"|\b(?:v[oô]mito|vomiting)\s*[:=]\s*\S+"  # 576
-    r"|\b(?:diarreia|diarrhea)\s*[:=]\s*\S+"  # 581
-    r"|\b(?:constipa[cç][aã]o|constipation)"
-    r"\s*[:=]\s*\S+)")  # 586
+    r"|\b(?:tontura|dizziness)\s*[:=]\s*\S+)")  # 566
 
 
 @dataclass(frozen=True, slots=True)
@@ -1360,7 +1351,7 @@ class TabWorkspace:
         # Cycle 518: malformed now refuses without consuming
         # the single-use confirmation.
         if not isinstance(now, int) or isinstance(now, bool) \
-                or now < 0 or now > 253_402_300_799:  # 573
+                or now < 0:
             raise PermissionError("confirmation time invalid")
         # Cycles 528/543: malformed text/space id likewise
         # refuses without consuming the confirmation.
@@ -1965,9 +1956,6 @@ class OfflineFirstEngine:
         # Cycle 214: tokenless query is not a search.
         if not tokens:
             raise ValueError("query must contain a token")
-        # Cycle 569 REPROVADO/revertido: AND quebrava os
-        # contratos 189/239 (token repetido de enchimento);
-        # busca offline segue OR, stub segue AND (509).
         hits: set[str] = set()
         for token in tokens:
             hits |= self._index.get(token, set())
@@ -2510,11 +2498,6 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 73 == 0 for c in coeffs):  # cycle 552
         return True
-    if all(c % 79 == 0 for c in coeffs):  # cycle 572
-        return True
-    if all(coeffs[i] == coeffs[i % 19]  # cycle 582 exact
-           for i in range(len(coeffs))):
-        return True
     if all(coeffs[i] == coeffs[i % 18]  # cycle 562 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2629,7 +2612,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27)):  # +517/527/537/547/557/567/577/587
+            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)):  # +517/527/537/547/557/567
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(
