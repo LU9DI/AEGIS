@@ -294,9 +294,18 @@ def normalize_alias(alias: object) -> str:
     compact = folded.replace("-", "")
     long_names = {n for n in _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
                   if len(n) >= 5}
+    # Cycle 155: repeated-letter brand (gooogle, aapple) is the
+    # same impersonation; compare letter-run-collapsed forms.
+    def _collapse(t: str) -> str:
+        return "".join(c for i, c in enumerate(t)
+                       if i == 0 or c != t[i - 1])
+    collapsed = {_collapse(n) for n in
+                 _RESERVED_ALIASES | _OBVIOUS_BRAND_ALIASES
+                 if len(n) >= 4}  # www->w would block segment w
     if not _ALIAS_RE.match(folded) or any(
             variant in _RESERVED_ALIASES
             or variant in _OBVIOUS_BRAND_ALIASES
+            or _collapse(variant) in collapsed
             for seg in folded.split("-") for variant in _leet(seg)) \
             or any(name in variant for variant in _leet(compact)
                    for name in long_names):
@@ -442,6 +451,8 @@ def merge_alias_claims(*views):
 # credential-looking text fails closed instead of leaking.
 MAX_OVERLAY_PAYLOAD_BYTES = 16 * 1024
 MAX_OPEN_SPACES = 64  # cycle 148: surface/tab cap
+MAX_GRANTS = 256  # cycle 153: grant list cap
+MAX_PENDING_CONFIRMATIONS = 64  # cycle 156
 TAB_GRANT_SCOPES = frozenset(
     {"read-selection", "paste-text", "open-link"})
 _CREDENTIAL_PATTERNS = _re.compile(
@@ -591,6 +602,12 @@ class TabWorkspace:
         grant = TabGrant(self._canonical_origin(source_origin),
                          self._canonical_origin(target_origin), scope,
                          expires_at)
+        # Cycle 153: exact duplicate is idempotent; distinct
+        # grants are capped (unbounded list = scan/memory DoS).
+        if grant in self._grants:
+            return grant
+        if len(self._grants) >= MAX_GRANTS:
+            raise ValueError("grant cap reached")
         self._grants.append(grant)
         return grant
 
@@ -645,6 +662,12 @@ class TabWorkspace:
                 or not 1 <= ttl <= 3600:
             raise ValueError("now/ttl must be integers, 1 <= ttl <= 3600")
         text = self._check_payload(instruction.text)
+        # Cycle 156: prune expired, cap pending confirmations.
+        self._confirmations = {
+            t: c for t, c in self._confirmations.items()
+            if now < c.expires_at}
+        if len(self._confirmations) >= MAX_PENDING_CONFIRMATIONS:
+            raise ValueError("pending confirmation cap reached")
         self._confirm_counter += 1
         payload_hash = _hashlib.sha256(
             text.encode("utf-8")).hexdigest()
@@ -1321,6 +1344,11 @@ def _validate_content_item(item: object) -> ContentItem:
             or not isinstance(item.body, str) \
             or not isinstance(item.links, tuple):
         raise ValueError("content item fields have wrong types")
+    # Cycle 154: bounded item (one huge item must not blow the
+    # offline cache / snapshot budget).
+    if len(item.title) > 512 or len(item.links) > 256 or \
+            len(item.body.encode("utf-8")) > 256 * 1024:
+        raise ValueError("content item exceeds size bounds")
     for link in item.links:
         _check_local_ref(link)
     return item
@@ -1368,6 +1396,8 @@ from types import MappingProxyType as _MappingProxyType
 # required key size or weaken the strength ordering.
 KEY_ALGORITHM_SIZES = _MappingProxyType({
     "x25519": 32,
+    "x448": 56,  # cycle 157
+    "ml-kem-768+x448": 1184 + 56,
     "ml-kem-512": 800,  # cycle 152
     "ml-kem-512+x25519": 800 + 32,
     "ml-kem-768": 1184,
@@ -1391,9 +1421,13 @@ def validate_key_record(record: object) -> KeyRecord:
             or len(record.public_key) != \
             KEY_ALGORITHM_SIZES[record.algorithm] \
             or not any(record.public_key) \
-            or (record.algorithm.endswith("+x25519") and (
-                not any(record.public_key[:-32])
-                or not any(record.public_key[-32:]))):
+            or (record.algorithm.endswith(("+x25519", "+x448"))
+                and (not any(record.public_key[
+                        :-KEY_ALGORITHM_SIZES[
+                            record.algorithm.rsplit("+", 1)[1]]])
+                     or not any(record.public_key[
+                        -KEY_ALGORITHM_SIZES[
+                            record.algorithm.rsplit("+", 1)[1]]:]))):
         # Cycles 132/137: all-zero key/component never real.
         raise ValueError("invalid key record (algorithm/size)")
     return record
@@ -1411,10 +1445,13 @@ def key_record_domain(record: KeyRecord) -> str:
 
 # Cycle 152: 512 pair inserted below 768; prior relative
 # order of the existing algorithms is preserved.
+# Cycle 157: x448 above x25519, hybrid-768+x448 above
+# hybrid-768+x25519; prior relative order preserved.
 KEY_ALGORITHM_STRENGTH = _MappingProxyType({
-    "x25519": 1, "ml-kem-512": 2, "ml-kem-512+x25519": 3,
-    "ml-kem-768": 4, "ml-kem-1024": 5,
-    "ml-kem-768+x25519": 6, "ml-kem-1024+x25519": 7})
+    "x25519": 1, "x448": 2, "ml-kem-512": 3,
+    "ml-kem-512+x25519": 4, "ml-kem-768": 5,
+    "ml-kem-1024": 6, "ml-kem-768+x25519": 7,
+    "ml-kem-768+x448": 8, "ml-kem-1024+x25519": 9})
 
 
 def verify_key_record_domain(domain: object, record: object,

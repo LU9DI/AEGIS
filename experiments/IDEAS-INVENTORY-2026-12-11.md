@@ -4460,3 +4460,45 @@ test_simulator 57/59, 2 erros ambiente pre-existentes
 utilizavel). 43/29. AGPL provavel nao aplicada.
 Sem claim privacidade/ZK/PQ. So local, sem
 push/merge/deploy.
+
+## Ciclos 153-157: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+153 superficie: teto de 256 grants (257o distinto
+recusado sem criar); grant exato duplicado e
+idempotente (nao consome vaga); revogar libera vaga.
+154 offline: item acima dos tetos (titulo >512,
+corpo >256KiB, links >256) recusado sem cachear;
+item exatamente no teto entra e e buscavel.
+155 namespace: marca/reservado com letra repetida
+(gooogle, faceboook, aapple, meu-gooogle) recusado
+em normalize/status/register e claim nao verifica;
+alias legitimo com repeticao (lojaaa) ok.
+156 overlay: teto de 64 confirmacoes pendentes
+(65a recusada); executar libera vaga; emitir apos
+expiracao poda expiradas e permite nova.
+157 PQ (sem claim PQ): x448 (56) e
+ml-kem-768+x448 (1240) validam, componente zero
+recusado, dominio distinto do hybrid-768+x25519,
+minimum hybrid-768+x448 recusa hybrid-768+x25519
+e minimum x448 recusa x25519; ordem anterior
+preservada.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 153-157 (2026-12-14): 5/5 aprovados nos
+limiares. 153 teto 256 grants, 257o distinto
+recusado, duplicado exato idempotente, revogar
+libera. 154 titulo>512/corpo>256KiB/links>256
+recusados sem cachear, no teto entra. 155
+gooogle/faceboook/aapple/meu-gooogle recusados
+normalize/status/register/claim; lojaaa/loja-w ok.
+156 teto 64 confirmacoes pendentes, 65a recusada,
+executar libera, emitir pos-expiracao poda.
+157 x448 56 e ml-kem-768+x448 1240 validam,
+componente zero recusado, dominio != hybrid-768+
+x25519, minimum hybrid-768+x448 recusa hybrid-768+
+x25519, minimum x448 recusa x25519, ordem anterior
+preservada. test_simulator 62/64, 2 erros ambiente
+pre-existentes (cryptography ausente; tempfile sem
+diretorio utilizavel). 43/29. AGPL provavel nao
+aplicada. Sem claim privacidade/ZK/PQ. So local,
+sem push/merge/deploy.

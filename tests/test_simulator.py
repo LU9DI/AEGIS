@@ -1477,3 +1477,108 @@ class Cycles120To124Tests(unittest.TestCase):
                  "ml-kem-768+x25519", "ml-kem-1024+x25519"]
         ranks = [KEY_ALGORITHM_STRENGTH[a] for a in prior]
         self.assertEqual(ranks, sorted(ranks))  # order preserved
+
+    def test_153_surface_grant_cap(self) -> None:
+        from anonlab.model import MAX_GRANTS, SingleSurface
+        s = SingleSurface()
+        s.open_space("loja.aegis")
+        grants = [s.grant("loja.aegis", f"ia{i}.aegis",
+                          "paste-text", 9_999)
+                  for i in range(MAX_GRANTS)]
+        dup = s.grant("loja.aegis", "ia0.aegis", "paste-text",
+                      9_999)  # exact duplicate: idempotent
+        self.assertEqual(dup, grants[0])
+        with self.assertRaises(ValueError):  # 257th distinct
+            s.grant("loja.aegis", "extra.aegis", "paste-text",
+                    9_999)
+        s.revoke(grants[0])  # revoking frees a slot
+        s.grant("loja.aegis", "extra.aegis", "paste-text", 9_999)
+
+    def test_154_offline_item_size_bounds(self) -> None:
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine()
+        at_cap = ContentItem("aurix:cap", "T" * 512,
+                             "corpo " + "A" * (256 * 1024 - 6),
+                             tuple(f"aurix:l{i}"
+                                   for i in range(256)))
+        e.put(at_cap)
+        self.assertEqual(e.fetch("aurix:cap").title, "T" * 512)
+        for bad in (ContentItem("aurix:b1", "T" * 513, "x", ()),
+                    ContentItem("aurix:b2", "T",
+                                "A" * (256 * 1024 + 1), ()),
+                    ContentItem("aurix:b3", "T", "x",
+                                tuple(f"aurix:l{i}"
+                                      for i in range(257)))):
+            with self.assertRaises(ValueError):
+                e.put(bad)
+            self.assertNotIn(bad.ref, e.refs())  # never cached
+
+    def test_155_namespace_repeated_letter_brand(self) -> None:
+        from anonlab.model import (AliasClaim, alias_status,
+                                   normalize_alias, register_alias,
+                                   verify_alias_claim)
+        for bad in ("gooogle", "faceboook", "aapple",
+                    "meu-gooogle"):
+            with self.assertRaises(ValueError):
+                normalize_alias(bad)
+            self.assertEqual(alias_status(bad, []), "invalid")
+            with self.assertRaises((ValueError, PermissionError)):
+                register_alias(bad, bytes([1]) * 32, [],
+                               lambda a: False)
+            self.assertFalse(verify_alias_claim(
+                AliasClaim(bad, bytes([1]) * 32, 0)))
+        self.assertEqual(normalize_alias("lojaaa"), "lojaaa")
+        self.assertEqual(normalize_alias("loja-w"), "loja-w")
+
+    def test_156_overlay_confirmation_cap(self) -> None:
+        from anonlab.model import (MAX_PENDING_CONFIRMATIONS,
+                                   Instruction, SingleSurface)
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 99_999)
+        confs = [s.issue_overlay_confirmation(
+            a, Instruction(f"texto {i}", "user"),
+            now=1_000, ttl=60)
+            for i in range(MAX_PENDING_CONFIRMATIONS)]
+        with self.assertRaises(ValueError):  # 65th pending
+            s.issue_overlay_confirmation(
+                a, Instruction("extra", "user"), now=1_000, ttl=60)
+        s.execute_overlay_confirmation(a, confs[0], "texto 0",
+                                       now=1_001)  # frees slot
+        s.issue_overlay_confirmation(
+            a, Instruction("extra", "user"), now=1_001, ttl=60)
+        # Issuing after expiry prunes the expired pendings.
+        s.issue_overlay_confirmation(
+            a, Instruction("depois", "user"), now=2_000, ttl=60)
+
+    def test_157_pq_x448_hybrid(self) -> None:
+        from anonlab.model import (KEY_ALGORITHM_STRENGTH,
+                                   KeyRecord, key_record_domain,
+                                   validate_key_record,
+                                   verify_key_record_domain)
+        x448 = KeyRecord("x448", bytes([7]) * 56)
+        hybrid = KeyRecord("ml-kem-768+x448", bytes([7]) * 1240)
+        validate_key_record(x448)
+        validate_key_record(hybrid)
+        for key in (bytes(1184) + bytes([7]) * 56,
+                    bytes([7]) * 1184 + bytes(56)):
+            with self.assertRaises(ValueError):
+                validate_key_record(
+                    KeyRecord("ml-kem-768+x448", key))
+        weaker = KeyRecord("ml-kem-768+x25519", bytes([7]) * 1216)
+        self.assertNotEqual(key_record_domain(hybrid),
+                            key_record_domain(weaker))
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(weaker), weaker,
+            minimum="ml-kem-768+x448"))
+        self.assertTrue(verify_key_record_domain(
+            key_record_domain(hybrid), hybrid,
+            minimum="ml-kem-768+x448"))
+        x25519 = KeyRecord("x25519", bytes([7]) * 32)
+        self.assertFalse(verify_key_record_domain(
+            key_record_domain(x25519), x25519, minimum="x448"))
+        prior = ["x25519", "ml-kem-512", "ml-kem-512+x25519",
+                 "ml-kem-768", "ml-kem-1024",
+                 "ml-kem-768+x25519", "ml-kem-1024+x25519"]
+        ranks = [KEY_ALGORITHM_STRENGTH[a] for a in prior]
+        self.assertEqual(ranks, sorted(ranks))  # order preserved
