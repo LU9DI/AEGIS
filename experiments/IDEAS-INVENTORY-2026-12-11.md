@@ -6356,3 +6356,75 @@ Testes: 588-607 20/20; test_simulator 513/514, 1 erro
 ambiente pre-existente (cryptography ausente). 43/29.
 AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 608-627: limiares pre-fixados (2026-12-14, antes de implementar)
+608 superficie: focus id invalido (bool/float/str/
+desconhecido) recusado sem trocar ativo; focus valido troca.
+609 offline: draft/delete_draft ref invalida ValueError
+sem apagar draft; delete valido True, repetido False.
+610 namespace: curto + cometa/comet (metacometa,
+cometmeta) recusado; lojacometa ok.
+611 overlay: tosse/cough rotulado recusado
+paste+confirmacao; texto legitimo passa.
+612 PQ (sem claim PQ): coeficientes t multiplos de 89
+recusados puro/hibrido; legitimo valida.
+613 superficie: unpin id invalido/sem pin recusado sem
+remover pin; unpin valido remove, re-pin funciona.
+614 offline: flush sender nao-callable ValueError sem
+tocar fila; flush valido entrega e esvazia.
+615 namespace: curto + asteroide/asteroid
+(metaasteroide, asteroidmeta) recusado; lojaasteroide ok.
+616 overlay: bocejo/yawn rotulado recusado
+paste+confirmacao; texto legitimo passa.
+617 PQ (sem claim PQ): rho periodo 30 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+618 superficie: partition id invalido/desconhecido
+recusado; partition valida estavel e distinta por space.
+619 offline: put item invalido (nao-item/ref ruim)
+ValueError sem tocar cache/indice; put valido depois.
+620 namespace: curto + nebulosa/nebula (metanebulosa,
+nebulameta) recusado; lojanebulosa ok.
+621 overlay: calafrio/chills rotulado recusado
+paste+confirmacao; texto legitimo passa.
+622 PQ (sem claim PQ): coeficientes t periodo 21 exato
+recusados puro/hibrido; legitimo valida.
+623 superficie: revoke nao-grant/forjado recusado sem
+revogar grant real; revoke valido revoga, repetido ok.
+624 offline: prefetch budget invalido (0/65/bool/float)
+ValueError sem fetch; budget valido busca link.
+625 namespace: curto + supernova (metasupernova,
+supernovameta) recusado; lojasupernova ok.
+626 overlay: formigamento/tingling rotulado recusado
+paste+confirmacao; texto legitimo passa.
+627 PQ (sem claim PQ): rho periodo 31 exato
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 608-627 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 608 focus id invalido mantem
+ativo, valido troca. 609 draft/delete ref invalida
+mantem draft, delete valido True/repetido False.
+610 metacometa/cometmeta recusados; lojacometa ok.
+611 tosse/cough recusados paste+confirmacao.
+612 t multiplo de 89 recusado puro/hibrido.
+613 unpin invalido/sem pin mantem pin, valido remove
+e re-pin funciona. 614 flush nao-callable mantem fila,
+valido entrega. 615 metaasteroide/asteroidmeta
+recusados; lojaasteroide ok. 616 bocejo/yawn
+recusados. 617 rho periodo 30 recusado puro/hibrido.
+618 partition invalida recusada, valida estavel/
+distinta. 619 put invalido mantem cache/indice, valido
+grava. 620 metanebulosa/nebulameta recusados;
+lojanebulosa ok. 621 calafrio/chills recusados.
+622 t periodo 21 exato (divisores excluidos) recusado
+puro/hibrido. 623 revoke nao-grant/forjado mantem
+grant, valido revoga e repetido ok. 624 prefetch
+budget invalido sem fetch, valido busca. 625
+metasupernova/supernovameta recusados;
+lojasupernova ok. 626 formigamento/tingling
+recusados. 627 rho periodo 31 recusado puro/hibrido.
+Testes: 608-627 20/20; test_simulator 533/534, 1 erro
+ambiente pre-existente (cryptography ausente). 43/29.
+AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

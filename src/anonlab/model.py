@@ -498,7 +498,11 @@ def normalize_alias(alias: object) -> str:
                  "constelacao", "constellation",  # 590
                  "orbita", "orbit",  # 595
                  "eclipse",  # 600
-                 "meteoro", "meteor")  # 605
+                 "meteoro", "meteor",  # 605
+                 "cometa", "comet",  # 610
+                 "asteroide", "asteroid",  # 615
+                 "nebulosa", "nebula",  # 620
+                 "supernova")  # 625
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -862,7 +866,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:azia|heartburn)\s*[:=]\s*\S+"  # 591
     r"|\b(?:c[ãa]ibra|cramp)\s*[:=]\s*\S+"  # 596
     r"|\b(?:solu[cç]o|hiccup)\s*[:=]\s*\S+"  # 601
-    r"|\b(?:espirro|sneeze)\s*[:=]\s*\S+)")  # 606
+    r"|\b(?:espirro|sneeze)\s*[:=]\s*\S+"  # 606
+    r"|\b(?:tosse|cough)\s*[:=]\s*\S+"  # 611
+    r"|\b(?:bocejo|yawn)\s*[:=]\s*\S+"  # 616
+    r"|\b(?:calafrio|chills)\s*[:=]\s*\S+"  # 621
+    r"|\b(?:formigamento|tingling)\s*[:=]\s*\S+)")  # 626
 
 
 @dataclass(frozen=True, slots=True)
@@ -2522,6 +2530,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 83 == 0 for c in coeffs):  # cycle 592
         return True
+    if all(c % 89 == 0 for c in coeffs):  # cycle 612
+        return True
+    if all(coeffs[i] == coeffs[i % 21]  # cycle 622 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 3, 7)):
+        return True
     if all(coeffs[i] == coeffs[i % 20]  # cycle 602 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -2645,7 +2661,7 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and any(  # cycles 417/427
             all(rho0[i] == rho0[i % p] for i in range(32))
-            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29)):  # +517/527/537/547/557/567/577/587/597/607
+            for p in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31)):  # +517/527/537/547/557/567/577/587/597/607/617/627
         return True
     if len(set(rho0)) > 1 and all(  # cycle 297
             rho0[i] == rho0[i % 4] for i in range(32)) and not all(

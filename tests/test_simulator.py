@@ -5789,3 +5789,195 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes(pat[i % 29] for i in range(32))
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_608_surface_focus_invalid_id_keeps_active(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        self.assertEqual(s.active_space, b)
+        for bad in (True, float(a), str(a), None, a + 99):
+            with self.assertRaises(ValueError):
+                s.focus(bad)  # type: ignore[arg-type]
+        self.assertEqual(s.active_space, b)
+        s.focus(a)
+        self.assertEqual(s.active_space, a)
+
+    def test_609_offline_draft_invalid_ref_keeps_draft(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:guia", "rascunho")
+        for bad in (b"aurix:guia", None, "https://x.aegis/", 7):
+            with self.assertRaises(ValueError):
+                e.draft(bad)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                e.delete_draft(bad)  # type: ignore[arg-type]
+        self.assertEqual(e.draft("aurix:guia"), "rascunho")
+        self.assertTrue(e.delete_draft("aurix:guia"))
+        self.assertFalse(e.delete_draft("aurix:guia"))
+        self.assertIsNone(e.draft("aurix:guia"))
+
+    def test_610_namespace_short_cometa_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metacometa", "cometmeta"))
+        self.assertEqual(normalize_alias("lojacometa"),
+                         "lojacometa")
+
+    def test_611_overlay_cough_labelled(self):
+        self._overlay_bad(
+            ("tosse: exemplo", "cough: exemplo"),
+            "a tosse do personagem esta no livro")
+
+    def test_612_pq_ml_kem_coeffs_multiple89(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [89 * ((37 * i) % 37 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_613_surface_unpin_invalid_keeps_pin(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        pin = s.pin_tab(a)
+        for bad in (True, float(a), str(a), None, b, a + 99):
+            with self.assertRaises(ValueError):
+                s.unpin_tab(bad)  # type: ignore[arg-type]
+        self.assertEqual(s.tabs(), (pin,))
+        s.unpin_tab(a)
+        self.assertEqual(s.tabs(), ())
+        pin2 = s.pin_tab(a)
+        self.assertEqual(s.tabs(), (pin2,))
+
+    def test_614_offline_flush_non_callable_keeps_queue(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("enviar", "texto")
+        for bad in (None, 7, "sender"):
+            with self.assertRaises(ValueError):
+                e.flush_actions(bad)
+        self.assertEqual(e.pending_actions,
+                         (("enviar", "texto"),))
+        sent = []
+        self.assertEqual(
+            e.flush_actions(lambda a: sent.append(a) or True), 1)
+        self.assertEqual(sent, [("enviar", "texto")])
+        self.assertEqual(e.pending_actions, ())
+
+    def test_615_namespace_short_asteroide_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaasteroide", "asteroidmeta"))
+        self.assertEqual(normalize_alias("lojaasteroide"),
+                         "lojaasteroide")
+
+    def test_616_overlay_yawn_labelled(self):
+        self._overlay_bad(
+            ("bocejo: exemplo", "yawn: exemplo"),
+            "o bocejo do personagem esta no livro")
+
+    def test_617_pq_ml_kem_rho_period30(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121, 44, 197, 160, 73, 118, 205, 31, 142]
+        rho = bytes(pat[i % 30] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_618_surface_partition_invalid_id(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        for bad in (True, float(a), str(a), None, a + 99):
+            with self.assertRaises(ValueError):
+                s.partition(bad)  # type: ignore[arg-type]
+        self.assertEqual(s.partition(a), s.partition(a))
+        self.assertNotEqual(s.partition(a), s.partition(b))
+
+    def test_619_offline_put_invalid_item_keeps_cache(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        item = ContentItem("aurix:guia", "Guia", "alpha", ())
+        e = OfflineFirstEngine([item])
+        for bad in (None, "aurix:novo", 7,
+                    ContentItem("https://x.aegis/", "X", "beta", ())):
+            with self.assertRaises(ValueError):
+                e.put(bad)  # type: ignore[arg-type]
+        self.assertEqual(e.refs(), ("aurix:guia",))
+        self.assertEqual(e.search("alpha"), (item,))
+        self.assertEqual(e.search("beta"), ())
+        novo = ContentItem("aurix:novo", "Novo", "beta", ())
+        e.put(novo)
+        self.assertEqual(e.fetch("aurix:novo"), novo)
+
+    def test_620_namespace_short_nebulosa_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metanebulosa", "nebulameta"))
+        self.assertEqual(normalize_alias("lojanebulosa"),
+                         "lojanebulosa")
+
+    def test_621_overlay_chills_labelled(self):
+        self._overlay_bad(
+            ("calafrio: exemplo", "chills: exemplo"),
+            "o calafrio do personagem esta no livro")
+
+    def test_622_pq_ml_kem_coeffs_period21(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 21]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_623_surface_revoke_forged_keeps_grant(self):
+        from anonlab.model import SingleSurface, TabGrant
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        g = s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        forged = TabGrant("loja.aegis", "loja.aegis",
+                          "paste-text", 9_999)
+        for bad in (None, "grant", 7, forged):
+            with self.assertRaises(ValueError):
+                s.revoke(bad)  # type: ignore[arg-type]
+        self.assertEqual(
+            s.overlay_paste(a, "texto", now=1_000), "texto")
+        s.revoke(g)
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "texto", now=1_000)
+        s.revoke(g)  # idempotent
+
+    def test_624_offline_prefetch_invalid_budget_no_fetch(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        alvo = ContentItem("aurix:alvo", "Alvo", "beta", ())
+        raiz = ContentItem("aurix:raiz", "Raiz", "alpha",
+                           ("aurix:alvo",))
+        e = OfflineFirstEngine([raiz])
+        calls = []
+
+        class Fonte:
+            def fetch(self, ref):
+                calls.append(ref)
+                return alvo
+
+        for bad in (0, 65, True, 8.0, "8"):
+            with self.assertRaises(ValueError):
+                e.prefetch(Fonte(), "aurix:raiz", budget=bad)
+        self.assertEqual(calls, [])
+        self.assertEqual(
+            e.prefetch(Fonte(), "aurix:raiz", budget=8), 1)
+        self.assertEqual(e.fetch("aurix:alvo"), alvo)
+
+    def test_625_namespace_short_supernova_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metasupernova", "supernovameta"))
+        self.assertEqual(normalize_alias("lojasupernova"),
+                         "lojasupernova")
+
+    def test_626_overlay_tingling_labelled(self):
+        self._overlay_bad(
+            ("formigamento: exemplo", "tingling: exemplo"),
+            "o formigamento do personagem esta no livro")
+
+    def test_627_pq_ml_kem_rho_period31(self):
+        pat = [11, 47, 83, 129, 201, 55, 170, 90, 33, 214,
+               96, 150, 66, 180, 240, 21, 99, 140, 175, 60,
+               88, 121, 44, 197, 160, 73, 118, 205, 31, 142, 64]
+        rho = bytes(pat[i % 31] for i in range(32))
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
