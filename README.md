@@ -2,7 +2,7 @@
 
 **AEGIS** stands for **Anonymous Encrypted Garlic-routed Internet Shield**. AEGIS is an actively developed privacy and anonymity network intended for **production use**. The project is currently under construction and testing. This repository includes recovered source code, prototypes, simulations, and validation artifacts that support development toward that production goal. The production objective is real; production readiness has not yet been established.
 
-The repository currently has no open-source license file, and `pyproject.toml` intentionally omits a license declaration pending an explicit licensing decision. Public visibility alone does not grant reuse rights.
+AEGIS is Lucas's open-source project (see "Authorship, ownership and licensing status" below). The specific open-source license is still pending Lucas's decision: the repository currently has no license file, and `pyproject.toml` intentionally omits a license declaration. Until that license is chosen and added, public visibility alone does not grant reuse rights.
 
 The v0.27.4 recovered Python source, tests, design documents, examples, experiment results, and reports are now published as normal Git files. The repository also retains the consolidated recovery ZIP. Eight pre-existing files intentionally differ from the snapshot and were preserved rather than overwritten; their reconciliation is tracked in [Issue #1](https://github.com/LU9DI/AEGIS/issues/1). The original historical Git commit graph has not been reconstructed.
 
@@ -150,9 +150,26 @@ The remaining blockers are tracked explicitly:
 
 The CI workflow runs on every push to `main`, pull requests, and manual dispatch. It validates archive checksums, extracts the recovered snapshot, applies the explicit remote-PIR safety overlay, installs the package, checks dependencies and console scripts, compiles code, and runs the complete test suite against both the recovered snapshot and the checked-out source. Check the latest [GitHub Actions runs](https://github.com/LU9DI/AEGIS/actions) for the current result.
 
-## Licensing status
+## Authorship, ownership and licensing status
 
-The project license decision is intentionally deferred until AEGIS reaches a release-ready state. No license is declared in package metadata at this stage. Before distribution, choose the intended license, add its complete text, and reconcile metadata and notices. Public visibility alone does not grant reuse rights. Removing the current metadata does not retroactively change earlier commits, releases, or rights that may already have been granted.
+- **Author and rights holder (titular):** Lucas. AEGIS is his
+  open-source project, and all rights in it are reserved to him
+  except as a future open-source license chosen by him expressly
+  grants.
+- **Full legal name:** Lucas — full legal name to be recorded
+  here exactly as provided by Lucas (pending; not guessed).
+- **CNPJ:** pending — to be recorded here exactly as provided by
+  Lucas. No CNPJ is stated in this repository yet, and none
+  should be inferred.
+- **License:** PENDING Lucas's decision. The intent is an
+  open-source license compatible with that ownership; no specific
+  license (and no license file or package-metadata declaration)
+  exists yet, and none should be assumed. Before distribution,
+  Lucas chooses the license, its complete text is added, and
+  metadata and notices are reconciled with it. Until then, public
+  visibility alone does not grant reuse rights. Removing current
+  metadata does not retroactively change earlier commits,
+  releases, or rights that may already have been granted.
 
 ## Security caveats
 

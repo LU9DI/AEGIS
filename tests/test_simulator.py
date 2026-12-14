@@ -870,3 +870,75 @@ class Cycles120To124Tests(unittest.TestCase):
             self.assertFalse(verify_key_record_domain(domains[0], bad))
         claim = mine_alias_claim("lojahibrida", bytes([9]) * 1216)
         self.assertTrue(verify_alias_claim(claim))
+
+    def test_125_surface_canonical_origin(self) -> None:
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space(" Loja.AEGIS ")
+        b = s.open_space("ia.aegis")
+        s.grant("LOJA.aegis", " Ia.Aegis", "paste-text", 2_000)
+        self.assertEqual(
+            s.transfer_selection(a, b, "oi", now=1_000), "oi")
+        for bad in ("", "https://loja.aegis", "loja aegis", None):
+            with self.assertRaises(ValueError):
+                s.open_space(bad)
+            with self.assertRaises(ValueError):
+                s.grant(bad, "ia.aegis", "paste-text", 2_000)
+        # Invalid grant created no permission.
+        s2 = SingleSurface()
+        x = s2.open_space("loja.aegis")
+        y = s2.open_space("ia.aegis")
+        with self.assertRaises(ValueError):
+            s2.grant("", "ia.aegis", "paste-text", 2_000)
+        with self.assertRaises(PermissionError):
+            s2.transfer_selection(x, y, "oi", now=1_000)
+
+    def test_126_offline_atomic_sync(self) -> None:
+        from anonlab.model import (ContentItem, LocalSyncStub,
+                                   OfflineFirstEngine)
+        e = OfflineFirstEngine(
+            [ContentItem("aurix:a", "A", "alfa", ())])
+
+        class Hostile:
+            def updates(self, since):
+                return 5, (ContentItem("aurix:b", "B", "beta", ()),
+                           ContentItem("https://x", "X", "x", ()))
+        self.assertEqual(e.sync(Hostile()), 0)
+        self.assertEqual(e.refs(), ("aurix:a",))
+        self.assertEqual(e.version, 0)
+        self.assertTrue(e.pending_sync)
+        for bad_version in ("5", True, -1):
+            class BadVersion:
+                def updates(self, since, v=bad_version):
+                    return v, (ContentItem(
+                        "aurix:b", "B", "beta", ()),)
+            self.assertEqual(e.sync(BadVersion()), 0)
+            self.assertEqual(e.refs(), ("aurix:a",))
+        good = LocalSyncStub(
+            [ContentItem("aurix:b", "B", "beta", ()),
+             ContentItem("aurix:c", "C", "gama", ())], version=2)
+        self.assertEqual(e.sync(good), 2)
+        self.assertEqual(e.sync(good), 0)
+        self.assertFalse(e.pending_sync)
+
+    def test_127_namespace_merge_order_independent(self) -> None:
+        from anonlab.model import (AliasClaim, merge_alias_claims,
+                                   mine_alias_claim,
+                                   verify_alias_claim)
+        key = bytes([1]) * 32
+        first = mine_alias_claim("lojaexemplo", key)
+        other = next(
+            c for c in (AliasClaim("lojaexemplo", key, n)
+                        for n in range(100_000))
+            if verify_alias_claim(c)
+            and c.pow_bits != first.pow_bits)
+        rival = mine_alias_claim("lojaexemplo", bytes([2]) * 32)
+        w1, c1 = merge_alias_claims([first, other, rival])
+        w2, c2 = merge_alias_claims([other, first, rival])
+        self.assertEqual(w1, w2)
+        self.assertEqual(c1, c2)
+        best = max(first, other, key=lambda c: c.pow_bits)
+        kept = [w1["lojaexemplo"]] + list(c1["lojaexemplo"])
+        self.assertIn(best, kept)
+        self.assertEqual(
+            len([c for c in kept if c.public_key == key]), 1)

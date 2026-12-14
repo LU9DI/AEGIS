@@ -4220,3 +4220,35 @@ classes namespace/superficie/Aurix/offline/overlay/
 ambiente pre-existente (cryptography ausente no
 python3 do sistema, import em onion_relay). 43/29.
 Sem claim privacidade/ZK. So local, sem push.
+
+## Ciclos 125-127: limiares pre-fixados (2026-12-14, antes de implementar; so local)
+125 superficie: origem canonica (trim+lower) em
+open_space/grant; variante de caixa/espaco transfere
+com grant canonico; origens invalidas (vazia, esquema,
+espaco interno, nao-str) recusadas 4/4 em open e grant,
+grant invalido nao cria permissao.
+126 offline: sync atomico — lote com 1 item invalido
+aplica 0, versao intacta, pending_sync=True, cache
+intacto; versao invalida (str/bool/negativa) recusada
+3/3 com 0 aplicado; sync legitimo +2 e re-sync 0.
+127 namespace: merge deterministico mesmo com 2
+claims validos da mesma chave (nonces/PoW distintos):
+vencedor e conflitos identicos nas 2 ordens, retido o
+claim de maior PoW da chave. 43/29 mantidos. Sem
+claim privacidade/ZK. Abaixo=reprovado no ciclo.
+
+Resultado ciclos 125-127 (2026-12-14, local): TODOS
+APROVADOS — 125 origem canonica: variante caixa/
+espaco transfere com grant canonico, invalidas 4/4
+recusadas em open e grant, grant invalido 0 permissao
+(antes: variante nao casava grant e origem vazia era
+aceita); 126 sync atomico: lote hostil aplica 0 (antes
+aplicava o valido e levantava, pending=False), versao
+intacta, pending=True, versao invalida 3/3 recusada,
+legitimo +2/re-sync 0; 127 merge: vencedor/conflitos
+identicos nas 2 ordens com 2 claims da mesma chave
+(antes vencedor mudava com a ordem), retido maior PoW.
+Testes: ciclos 120-127 8/8; test_simulator 32/34,
+2 erros de ambiente pre-existentes (cryptography
+ausente; /tmp indisponivel ao sandbox). 43/29.
+Sem claim privacidade/ZK. So local, sem push.

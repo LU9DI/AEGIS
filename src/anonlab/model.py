@@ -382,8 +382,21 @@ def merge_alias_claims(*views):
                 by_alias.setdefault(claim.alias, []).append(claim)
     winners, conflicts = {}, {}
     for alias, claims in by_alias.items():
+        # Best claim per key (cycle 127): keeping an arbitrary one
+        # made the winner depend on view order when one key had
+        # several valid claims with different PoW.
+        best: dict[bytes, AliasClaim] = {}
+        for c in claims:
+            rank = (-c.pow_bits, _alias_claim_digest(
+                c.alias, c.public_key, c.nonce))
+            old = best.get(c.public_key)
+            if old is None or rank < (-old.pow_bits,
+                                      _alias_claim_digest(
+                                          old.alias, old.public_key,
+                                          old.nonce)):
+                best[c.public_key] = c
         ranked = sorted(
-            {c.public_key: c for c in claims}.values(),
+            best.values(),
             key=lambda c: (-c.pow_bits, _alias_claim_digest(
                 c.alias, c.public_key, c.nonce)))
         winners[alias] = ranked[0]
@@ -435,9 +448,21 @@ class TabWorkspace:
         self._confirmations: dict[str, OverlayConfirmation] = {}
         self._confirm_counter = 0
 
+    @staticmethod
+    def _canonical_origin(origin: object) -> str:
+        """One canonical origin (cycle 125): case/space variants
+        must not become distinct principals that dodge or split
+        grants; schemes/paths/whitespace fail closed."""
+        if not isinstance(origin, str):
+            raise ValueError("origin must be a string")
+        canonical = origin.strip().lower()
+        if not _re.match(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$",
+                         canonical) or ".." in canonical:
+            raise ValueError(f"invalid origin: {origin!r}")
+        return canonical
+
     def open_tab(self, origin: str) -> int:
-        if not isinstance(origin, str) or not origin:
-            raise ValueError("origin must be a non-empty string")
+        origin = self._canonical_origin(origin)
         tab_id = self._next_id
         self._next_id += 1
         self._tabs[tab_id] = origin
@@ -474,7 +499,8 @@ class TabWorkspace:
         if not isinstance(expires_at, int) or isinstance(
                 expires_at, bool):
             raise ValueError("expires_at must be an integer")
-        grant = TabGrant(source_origin, target_origin, scope,
+        grant = TabGrant(self._canonical_origin(source_origin),
+                         self._canonical_origin(target_origin), scope,
                          expires_at)
         self._grants.append(grant)
         return grant
@@ -962,6 +988,16 @@ class OfflineFirstEngine:
             return 0
         try:
             version, items = source.updates(self.version)
+            # Atomic sync (cycle 126): validate the whole batch
+            # before applying any of it, so a hostile/broken
+            # source cannot half-apply and leave version/pending
+            # inconsistent with the cache.
+            if not isinstance(version, int) or isinstance(
+                    version, bool) or version < 0 \
+                    or not isinstance(items, (tuple, list)):
+                raise ValueError("invalid sync version/items")
+            for item in items:
+                _validate_content_item(item)
         except Exception:
             self.pending_sync = True
             return 0
