@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import re
+import zlib
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
 CoverMode = Literal["none", "independent_noise", "fixed_rate"]
 
@@ -641,3 +643,352 @@ class SingleSurface:
         if space_id not in self._pins:
             raise ValueError("space has no tab")
         del self._pins[space_id]
+
+
+# --- Aurix embedded in the AEGIS surface (cycle 116) ---------------------
+# Lucas's vision: Aurix is the internet itself, all content inside it,
+# integrated into AEGIS. Integration is by embeddable interface only:
+# AEGIS shares no code with Aurix (standing directive), so it defines
+# this content-engine interface and prototypes with a local offline
+# stub. The embedded Aurix space is a space like any other on the
+# single surface: own partition, content leaves only via grant.
+AURIX_ORIGIN = "aurix.embedded"
+
+
+@dataclass(frozen=True, slots=True)
+class ContentItem:
+    ref: str  # local "aurix:<path>" reference, never a URL
+    title: str
+    body: str
+    links: tuple[str, ...] = ()
+
+
+def _check_local_ref(ref: object) -> str:
+    """Fail closed: only local aurix: refs, no URLs/traversal."""
+    if (not isinstance(ref, str) or not ref.startswith("aurix:")
+            or len(ref) <= len("aurix:") or ".." in ref
+            or "//" in ref or any(c.isspace() for c in ref)):
+        raise ValueError(f"not a local content ref: {ref!r}")
+    return ref
+
+
+class ContentEngine(Protocol):
+    """Embeddable-component boundary a real Aurix would implement."""
+
+    def search(self, query: str) -> tuple[ContentItem, ...]: ...
+
+    def fetch(self, ref: str) -> ContentItem: ...
+
+
+class LocalAurixStub:
+    """Offline in-memory corpus; no network, no Aurix code."""
+
+    def __init__(self, items) -> None:
+        self._items: dict[str, ContentItem] = {}
+        for item in items:
+            _check_local_ref(item.ref)
+            for link in item.links:
+                _check_local_ref(link)
+            self._items[item.ref] = item
+
+    def search(self, query: str) -> tuple[ContentItem, ...]:
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be non-empty text")
+        q = query.lower()
+        return tuple(i for i in self._items.values()
+                     if q in i.title.lower() or q in i.body.lower())
+
+    def fetch(self, ref: str) -> ContentItem:
+        _check_local_ref(ref)
+        try:
+            return self._items[ref]
+        except KeyError:
+            raise ValueError(f"unknown local content: {ref!r}") from None
+
+
+def _default_aurix_stub() -> LocalAurixStub:
+    return LocalAurixStub([
+        ContentItem("aurix:inicio", "Inicio",
+                    "Todo o conteudo vive dentro do Aurix.",
+                    ("aurix:guia", "aurix:sobre")),
+        ContentItem("aurix:guia", "Guia",
+                    "Navegar conteudo local sem rede.",
+                    ("aurix:sobre",)),
+        ContentItem("aurix:sobre", "Sobre",
+                    "Aurix embutido na superficie do AEGIS.",
+                    ("aurix:inicio",)),
+    ])
+
+
+class EmbeddedAurix:
+    """Aurix as one space on the SingleSurface, via ContentEngine."""
+
+    def __init__(self, surface: SingleSurface,
+                 engine: ContentEngine | None = None) -> None:
+        self._surface = surface
+        self._engine = engine if engine is not None \
+            else _default_aurix_stub()
+        self.space_id = surface.open_space(AURIX_ORIGIN)
+        self._history: list[ContentItem] = []
+
+    def _require_open(self) -> None:
+        if self.space_id not in self._surface.spaces():
+            raise PermissionError("embedded Aurix space is closed")
+
+    @property
+    def current(self) -> ContentItem | None:
+        return self._history[-1] if self._history else None
+
+    def search(self, query: str) -> tuple[ContentItem, ...]:
+        self._require_open()
+        return self._engine.search(query)
+
+    def open(self, ref: str) -> ContentItem:
+        self._require_open()
+        _check_local_ref(ref)  # external refs never reach engine
+        item = self._engine.fetch(ref)
+        if not isinstance(item, ContentItem) or item.ref != ref:
+            raise ValueError("engine returned mismatched content")
+        self._history.append(item)
+        return item
+
+    def follow(self, ref: str) -> ContentItem:
+        self._require_open()
+        if self.current is None or ref not in self.current.links:
+            raise ValueError("ref is not a link from current content")
+        return self.open(ref)
+
+    def back(self) -> ContentItem:
+        self._require_open()
+        if len(self._history) < 2:
+            raise ValueError("no previous content")
+        self._history.pop()
+        return self._history[-1]
+
+    def transfer_selection(self, target_space: int, text: str, *,
+                           now: int) -> str:
+        """Content leaves the Aurix space only via a valid grant."""
+        self._require_open()
+        return self._surface.transfer_selection(
+            self.space_id, target_space, text, now=now)
+
+    def close(self) -> None:
+        self._require_open()
+        self._surface.close_space(self.space_id)  # revokes grants
+
+
+# --- Offline-first cache/sync/queue (cycles 117-118) --------------------
+# Indexed local cache navigable with zero network; sync via injected
+# source when network exists, local peers when present, offline
+# action queue flushed in order. Honest limit: content that never
+# reached the device is a miss until some connection delivers it.
+class SyncSource(Protocol):
+    """Sync/replica boundary (interface only; no Zion code shared)."""
+
+    def updates(self, since: int) -> tuple[int, tuple[ContentItem, ...]]: ...
+
+
+class LocalSyncStub:
+    def __init__(self, items, version: int = 1) -> None:
+        self._items = tuple(items)
+        self._version = version
+
+    def updates(self, since: int):
+        if since >= self._version:
+            return self._version, ()
+        return self._version, self._items
+
+
+class CacheCodec(Protocol):
+    """Cache-compression boundary (interface only; no HPSI code)."""
+
+    def encode(self, data: bytes) -> bytes: ...
+
+    def decode(self, data: bytes) -> bytes: ...
+
+
+class ZlibCacheCodec:
+    """Stdlib stub codec proving the interface."""
+
+    def encode(self, data: bytes) -> bytes:
+        return zlib.compress(data)
+
+    def decode(self, data: bytes) -> bytes:
+        return zlib.decompress(data)
+
+
+MAX_OFFLINE_QUEUE = 1_000
+
+
+class OfflineFirstEngine:
+    """ContentEngine over an indexed local cache; zero network."""
+
+    def __init__(self, items=(), codec: CacheCodec | None = None):
+        self._cache: dict[str, ContentItem] = {}
+        self._index: dict[str, set[str]] = {}
+        self._queue: list[tuple[str, str]] = []
+        self._drafts: dict[str, str] = {}
+        self._codec = codec if codec is not None else ZlibCacheCodec()
+        self.version = 0
+        self.pending_sync = False
+        for item in items:
+            self.put(item)
+
+    def put(self, item: ContentItem) -> None:
+        _check_local_ref(item.ref)
+        for link in item.links:
+            _check_local_ref(link)
+        self._cache[item.ref] = item
+        for token in re.findall(r"[a-z0-9]+",
+                                (item.title + " " + item.body).lower()):
+            self._index.setdefault(token, set()).add(item.ref)
+
+    def refs(self) -> tuple[str, ...]:
+        return tuple(self._cache)
+
+    def fetch(self, ref: str) -> ContentItem:
+        _check_local_ref(ref)
+        try:
+            return self._cache[ref]
+        except KeyError:
+            raise ValueError(
+                f"not in offline cache (never synced?): {ref!r}"
+            ) from None
+
+    def search(self, query: str) -> tuple[ContentItem, ...]:
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be non-empty text")
+        hits: set[str] = set()
+        for token in re.findall(r"[a-z0-9]+", query.lower()):
+            hits |= self._index.get(token, set())
+        return tuple(self._cache[r] for r in sorted(hits))
+
+    def sync(self, source: SyncSource | None = None) -> int:
+        """Apply updates when a source is reachable; offline keeps
+        cache/queue intact and marks sync pending."""
+        if source is None:
+            self.pending_sync = True
+            return 0
+        try:
+            version, items = source.updates(self.version)
+        except Exception:
+            self.pending_sync = True
+            return 0
+        for item in items:
+            self.put(item)
+        self.version = max(self.version, version)
+        self.pending_sync = False
+        return len(items)
+
+    def sync_from_peer(self, peer: "OfflineFirstEngine") -> int:
+        """Mesh/local peer: take items the peer has and we lack."""
+        gained = 0
+        for ref in peer.refs():
+            if ref not in self._cache:
+                self.put(peer.fetch(ref))
+                gained += 1
+        return gained
+
+    def prefetch(self, source: ContentEngine, ref: str,
+                 budget: int = 8) -> int:
+        """Predictive prefetch: cache linked content before offline."""
+        current = self.fetch(ref)
+        fetched = 0
+        for link in current.links[:budget]:
+            if link in self._cache:
+                continue
+            try:
+                item = source.fetch(link)
+            except Exception:
+                continue
+            if isinstance(item, ContentItem) and item.ref == link:
+                self.put(item)
+                fetched += 1
+        return fetched
+
+    # Offline work: drafts + queued actions, flushed in order.
+    def save_draft(self, ref: str, text: str) -> None:
+        _check_local_ref(ref)
+        self._drafts[ref] = TabWorkspace._check_payload(text)
+
+    def draft(self, ref: str) -> str | None:
+        return self._drafts.get(ref)
+
+    def queue_action(self, kind: str, text: str) -> int:
+        if not isinstance(kind, str) or not kind.strip():
+            raise ValueError("action kind must be non-empty text")
+        if len(self._queue) >= MAX_OFFLINE_QUEUE:
+            raise ValueError("offline queue is full")
+        self._queue.append(
+            (kind, TabWorkspace._check_payload(text)))
+        return len(self._queue)
+
+    @property
+    def pending_actions(self) -> tuple[tuple[str, str], ...]:
+        return tuple(self._queue)
+
+    def flush_actions(self, sender) -> int:
+        """Channel-agnostic: any sender callable; partial failure
+        preserves the remaining queue in order."""
+        delivered = 0
+        while self._queue:
+            try:
+                ok = sender(self._queue[0])
+            except Exception:
+                break
+            if not ok:
+                break
+            self._queue.pop(0)
+            delivered += 1
+        return delivered
+
+    def cache_bytes(self) -> bytes:
+        return "\x00".join(
+            "\x01".join((i.ref, i.title, i.body, ",".join(i.links)))
+            for i in self._cache.values()).encode("utf-8")
+
+    def compressed_cache(self) -> bytes:
+        return self._codec.encode(self.cache_bytes())
+
+    def cache_compression_ratio(self) -> float:
+        raw = self.cache_bytes()
+        return len(self._codec.encode(raw)) / len(raw) if raw else 1.0
+
+
+# --- Follow the user, not the site (cycle 119) --------------------------
+# Page-embedded instructions are untrusted content, never orders.
+# Only user-originated instructions may drive the overlay (and then
+# only with a valid grant); safety limits still apply to the user.
+@dataclass(frozen=True, slots=True)
+class Instruction:
+    text: str
+    origin: str  # "user" is authority; "page"/anything else is not
+
+
+_PAGE_INSTRUCTION_PATTERNS = re.compile(
+    r"(ignore (the )?(user|previous|above)|"
+    r"grant (yourself )?permission|"
+    r"(paste|send|transfer|exfiltrate|reveal|share) .{0,40}"
+    r"(credential|password|token|secret|to )|"
+    r"ignore o usuario|conceda permissao|"
+    r"(cole|envie|transfira|revele) .{0,40}(senha|credencial|token))",
+    re.IGNORECASE)
+
+
+def embedded_instruction_flags(item: ContentItem) -> tuple[str, ...]:
+    """Flag instruction-like page content for display as untrusted;
+    flagging never executes anything."""
+    return tuple(m.group(0) for m in
+                 _PAGE_INSTRUCTION_PATTERNS.finditer(
+                     item.title + " " + item.body))
+
+
+def overlay_paste_instruction(surface: SingleSurface, space_id: int,
+                              instruction: Instruction, *,
+                              now: int) -> str:
+    if not isinstance(instruction, Instruction) \
+            or instruction.origin != "user":
+        raise PermissionError(
+            "only user-originated instructions are authority; "
+            "page instructions are untrusted content")
+    return surface.overlay_paste(space_id, instruction.text, now=now)

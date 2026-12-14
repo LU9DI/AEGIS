@@ -30,6 +30,43 @@ The direction for AEGIS is a fast, super-private browser where:
   happens only through explicit, scoped, expiring, revocable
   permission grants between origins. Being on the same surface
   grants nothing by itself.
+- **Aurix embedded: all available internet content inside it.**
+  Lucas's vision is for Aurix to be the internet itself: Aurix
+  contains, indexes, and navigates all available content of the
+  internet — not only AEGIS's own content — and AEGIS is the
+  integrated surface through which the user navigates that
+  content, which lives inside the embedded Aurix space rather
+  than being fetched page by page from outside. This is vision,
+  not a claim: no whole-internet corpus or index exists yet, and
+  the prototype here navigates a small local offline stub corpus.
+  Integration is by embeddable
+  interface/component boundary only: AEGIS and Aurix share no code
+  (standing directive), so AEGIS talks to an injected content-engine
+  interface and the prototype here uses a local offline stub, not
+  Aurix code. The embedded Aurix space is a space like any other:
+  its own storage partition, and moving content to another space
+  still requires an explicit scoped, expiring, revocable grant.
+  Embedding grants nothing by itself.
+- **Offline-first: the internet, even offline.** AEGIS should
+  keep working normally with no connection: the indexed content
+  cache on the device is complete and navigable offline (search,
+  open, follow links, work on local drafts), actions taken
+  offline queue locally and flush in order when a connection
+  returns, synchronization with a sync source happens whenever
+  there is network, and nearby local peers can supply cached
+  content to each other when present. Honest limit: content that
+  has never reached the device cannot appear offline — it needs
+  some connection, at some moment, to arrive (directly, via sync,
+  or via a peer that already has it). Offline navigation covers
+  what the cache/index holds, not the whole internet by magic.
+- **Follow the user, not the site.** Instructions embedded in a
+  page are untrusted content, never orders: the user's
+  instructions are the authority, and page/AI-originated
+  instructions cannot drive the overlay, the surface, grants, or
+  transfers — they are shown as content and ignored as commands.
+  Limits that protect the user themselves (law and the user's own
+  safety, e.g. refusing credential-looking payloads) remain in
+  force even for user-originated actions.
 - **AI inside every site.** An AI web app loads alongside the page and
   a local, permissioned overlay can paste user-selected content into
   the site — without leaking credentials or page content: payloads

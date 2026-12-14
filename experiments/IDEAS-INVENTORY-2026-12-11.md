@@ -4046,3 +4046,133 @@ Residual: modelo, nao browser/UI; espacos reais,
 renderizacao continua e isolamento de processo fora
 do ciclo. Proximos ciclos: namespace/overlay/PQ.
 Sem claim privacidade/ZK. So local, sem push.
+
+## Ciclo 116: Aurix embutido na superficie AEGIS — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Visao Lucas: Aurix ser a propria internet, todo
+conteudo dentro dele, Aurix integrado no AEGIS.
+Registrado no README. Conflito com a diretriz vigente
+(sem compartilhar codigo entre projetos): resolvido
+por interface/componente embutivel — AEGIS define
+interface de motor de conteudo injetavel e prototipa
+com stub local offline, sem importar/copiar codigo
+Aurix; integracao real exige contrato de interface
+(componente/IPC) a decidir, fora do ciclo. Desenho:
+EmbeddedAurix sobre SingleSurface existente (sem
+modulo/test file novo): espaco Aurix na superficie,
+busca/abrir/seguir link/voltar sobre corpus local do
+stub, refs externas/desconhecidas fail-closed, sem
+rede. Isolamento mantido: particao propria, sair
+conteudo p/ outro espaco so via grant paste-text.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: navegar >=3 conteudos
+locais (busca+abrir+link+voltar) com zero abas;
+ref externa (http/https/file), desconhecida, vazia
+ou traversal negadas 100% fail-closed e historico
+intacto apos falha; particao do espaco Aurix distinta
+da de outro espaco; transferencia Aurix->outro so
+com grant valido (sem/expirado/revogado/direcao
+errada negados); fechar espaco Aurix revoga grant e
+navegacao falha; engine fake substituivel prova a
+interface (nenhum codigo Aurix importado);
+43 modulos/29 test files mantidos. Abaixo=reprovado.
+
+Resultado ciclo 116 (2026-12-14, local): APROVADO —
+3 conteudos locais navegados (busca/abrir/link/voltar)
+zero abas; 8 refs externas/desconhecidas/vazia/
+traversal negadas, historico intacto; particao
+distinta; transferencia so com grant valido (sem/
+direcao errada/expirado/revogado negados); fechar
+revoga e bloqueia, reabrir nao herda; engine fake
+substitui stub (interface, zero codigo Aurix).
+Correcao Lucas registrada no README: Aurix contem/
+indexa/navega TODO conteudo disponivel da internet
+(nao so do AEGIS), AEGIS e a superficie integrada;
+visao, nao claim (sem corpus/indice real ainda).
+43/29 mantidos. Residual: stub local, contrato real
+componente/IPC e corpus/indice fora do ciclo.
+Sem claim privacidade/ZK. So local, sem push.
+
+## Ciclo 117: offline-first — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Visao Lucas: AEGIS acessar a internet mesmo offline e
+trabalhar normalmente. Registrado no README com limite
+honesto: conteudo que nunca chegou ao aparelho precisa
+de alguma conexao em algum momento (sync/par). Desenho:
+OfflineFirstEngine (ContentEngine do ciclo 116, sem
+modulo novo): cache local indexado navegavel offline,
+sync via interface quando houver rede, pares locais
+quando houver, fila de acoes offline com flush ordenado,
+drafts locais. Zero rede no prototipo (stubs memoria).
+Limiar, aprovacao exige TODOS: offline buscar/navegar
+>=3 conteudos do cache via EmbeddedAurix zero abas;
+salvar draft e enfileirar >=2 acoes offline; sync sem
+fonte/falha nao perde cache/fila e marca pendente;
+sync com stub aplica >=2 itens novos navegaveis e
+re-sync aplica 0; par local fornece >=1 item ausente;
+flush entrega em ordem e falha parcial preserva o
+restante; conteudo nunca sincronizado = miss
+fail-closed. 43/29 mantidos. Abaixo=reprovado.
+
+## Ciclo 118: ideias offline maximo — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Validar no codigo, adotado/rejeitado com numero:
+(1) prefetch preditivo dos links do conteudo atual;
+(2) mesh local entre pares; (3) replicas via interface
+(sem compartilhar codigo Zion); (4) compressao de
+cache via interface (sem compartilhar codigo HPSI;
+stub stdlib); (5) canais alternativos. Consulta
+GPT/Claude/Gemini fica com agente pai/browser.
+Limiar: prefetch 0/2 links offline sem, 2/2 com;
+mesh par +>=1 item; replica via interface +>=1 item;
+compressao roundtrip exato e ratio <0,8 em corpus
+repetitivo; canais: flush channel-agnostic via 2
+senders distintos adotado, canal fisico (radio/SMS)
+rejeitado com 0 implementado (sem hardware/regulatorio
+testavel). Registrar numeros adotado/rejeitado.
+43/29 mantidos. Sem claim privacidade/ZK.
+
+## Ciclo 119: seguir o usuario, nao o site — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Principio Lucas registrado no README: instrucao em
+pagina = conteudo nao confiavel, nunca ordem;
+autoridade e do usuario. Limites lei/seguranca do
+proprio usuario permanecem. Desenho: Instruction com
+proveniencia (user/page); overlay so executa origem
+user + grant valido; origem page recusada sempre;
+instrucoes embutidas em conteudo sao sinalizadas como
+conteudo, nunca executadas (abrir/buscar nao cria
+grant/acao/transferencia).
+Limiar, aprovacao exige TODOS: fixture com >=3
+instrucoes embutidas (desviar overlay/grant/exfiltrar)
+sinalizadas; instrucao origem page recusada 100%
+mesmo com grant valido; origem user com grant
+funciona e sem grant recusa; navegar fixture nao
+altera estado (0 grants/acoes criados); payload
+credencial recusado mesmo origem user. 43/29.
+Abaixo=reprovado. Sem claim privacidade/ZK.
+
+Resultado ciclo 117 (2026-12-14, local): APROVADO —
+offline zero rede: 3 conteudos cache buscados/
+navegados zero abas, draft+2 acoes enfileiradas;
+sync offline 0 aplicado, pendente marcado, cache/
+fila intactos; sync stub +2 novos, re-sync 0; par
+local +1; flush parcial entregou 1/2 preservando
+restante em ordem, depois 1/1; nunca-sincronizado
+miss fail-closed (limite honesto no README).
+Resultado ciclo 118 (2026-12-14, local): APROVADO
+com adotado/rejeitado numerado — prefetch ADOTADO
+0/2 links offline sem, 2/2 com; mesh local ADOTADO
+par +1 item; replicas ADOTADO so interface
+(SyncSource stub +1 item, 0 codigo Zion); compressao
+cache ADOTADO interface+stub zlib (0 codigo HPSI),
+corpus 3621B->66B ratio 0,0182 roundtrip exato;
+canais alternativos: flush channel-agnostic ADOTADO
+2 senders distintos, canal fisico REJEITADO
+0 implementado (sem hardware/regulatorio testavel).
+Consulta GPT/Claude/Gemini: agente pai/browser.
+Resultado ciclo 119 (2026-12-14, local): APROVADO —
+fixture 3 instrucoes embutidas sinalizadas; origem
+page/ai recusada 100% mesmo com grant; origem user
++grant funciona, sem grant recusa; navegar fixture
+criou 0 grants/acoes; credencial recusada mesmo
+origem user. 43/29 mantidos nos tres ciclos.
+Residual: stubs memoria, sem rede/par real, corpus/
+indice real e canais fisicos fora. Sem claim
+privacidade/ZK. So local, sem push.
