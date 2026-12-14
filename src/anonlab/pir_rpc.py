@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import bisect
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -1403,13 +1404,21 @@ def _decode_b64_bytes(value, field_name: str) -> bytes:
 
     Cycle 84: the hybrid parser decodes raw envelope slices
     in place; the str wrapper above keeps rejecting bytes
-    for JSON payload fields (cycle 78)."""
+    for JSON payload fields (cycle 78).
+
+    Cycle 106: a2b_base64(strict_mode=True) validates and
+    decodes in one C pass; b64decode(validate=True) paid a
+    separate alphabet validation over the frame-sized
+    answer/query/ct text. Acceptance is identical (fuzzed
+    against validate=True and the cycle-78 re-encode
+    oracle); pad-bit/length canonicality below is
+    unchanged."""
     try:
-        decoded = base64.b64decode(value, validate=True)
+        decoded = binascii.a2b_base64(value, strict_mode=True)
     except ValueError as exc:
         raise PirRpcProtocolError(f"{field_name} is not valid base64") from exc
     # Cycle 78: canonical means exactly what b64encode would
-    # emit. With validate=True the alphabet/padding placement
+    # emit. With strict_mode the alphabet/padding placement
     # is already strict, so the only remaining freedom is the
     # discarded pad bits in the final group; checking them
     # directly avoids re-encoding (and copying) a potentially
@@ -1534,10 +1543,14 @@ class _DurableReplayState:
     201.5ms at 20k entries, ~5.4MB at the 65,536 cap) and to
     rewrite every live entry whenever any entry had expired.
     Parsed entries are now cached in memory and verified per
-    admission by a C-speed read+SHA-256 of the file: identical
-    bytes reuse the cache with no parse, any external change
+    admission against the exact file bytes: identical bytes
+    reuse the cache with no parse, any external change
     (overlapping process append/compaction, tampering) is
-    re-parsed and fail-closed exactly as before. Live count
+    re-parsed and fail-closed exactly as before. Cycle 105:
+    verification is a memcmp against the retained cached
+    bytes (bounded by capacity*96B), not a read+SHA-256 --
+    exact byte equality is both stronger and far cheaper
+    than hashing the whole log under the flock per accept. Live count
     is a bisect over sorted expiries. Compaction runs only
     when the append would exceed the bounded-load size
     (capacity*96B), so it is amortized instead of per-expiry;
@@ -1551,8 +1564,7 @@ class _DurableReplayState:
         self._capacity = capacity
         self._cache_entries: dict[bytes, float] | None = None
         self._cache_expiries: list[float] = []
-        self._cache_hasher = None
-        self._cache_size = 0
+        self._cache_raw: bytearray | None = None
         try:
             fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         except OSError as exc:
@@ -1589,41 +1601,29 @@ class _DurableReplayState:
         size = os.fstat(self._fd).st_size
         if size > self._capacity * 96:
             raise ValueError("replay state file exceeds bounded size")
-        if self._cache_entries is not None \
-                and size == self._cache_size:
-            # Verify the cached parse against the exact file
-            # bytes without materializing or re-parsing them.
-            hasher = hashlib.sha256()
-            os.lseek(self._fd, 0, os.SEEK_SET)
-            remaining = size
-            while remaining:
-                chunk = os.read(self._fd, min(65536, remaining))
-                if not chunk:
-                    break
-                hasher.update(chunk)
-                remaining -= len(chunk)
-            if remaining == 0 and hmac.compare_digest(
-                    hasher.digest(),
-                    self._cache_hasher.copy().digest()):
-                return self._cache_entries
         raw = self._read_locked(size)
+        cache_raw = self._cache_raw
         if self._cache_entries is not None \
-                and len(raw) == size > self._cache_size \
-                and hmac.compare_digest(
-                    hashlib.sha256(
-                        raw[:self._cache_size]).digest(),
-                    self._cache_hasher.copy().digest()):
+                and cache_raw is not None \
+                and len(raw) == size == len(cache_raw) \
+                and raw == cache_raw:
+            # Cycle 105: exact memcmp against the retained
+            # bytes; no hash, no parse.
+            return self._cache_entries
+        if self._cache_entries is not None \
+                and cache_raw is not None \
+                and len(raw) == size > len(cache_raw) \
+                and raw.startswith(cache_raw):
             # Cycle 104: an overlapping process appended.
             # The prefix is byte-identical to the cached
-            # parse (SHA-256 verified, same exactness as the
-            # same-size path), so only the appended tail is
-            # parsed and merged instead of re-parsing the
-            # whole log under the flock on every alternated
-            # request. A divergent prefix (compaction plus
-            # append, tampering) falls through to the full
-            # parse below; a corrupt tail raises before the
-            # cache is touched.
-            tail = raw[self._cache_size:]
+            # parse (memcmp-verified, cycle 105), so only
+            # the appended tail is parsed and merged instead
+            # of re-parsing the whole log under the flock on
+            # every alternated request. A divergent prefix
+            # (compaction plus append, tampering) falls
+            # through to the full parse below; a corrupt
+            # tail raises before the cache is touched.
+            tail = raw[len(cache_raw):]
             tail_entries = self._parse_locked(tail)
             entries = self._cache_entries
             merged = len(entries) + sum(
@@ -1652,16 +1652,12 @@ class _DurableReplayState:
             else:
                 self._cache_expiries = sorted(
                     entries.values())
-            hasher = self._cache_hasher.copy()
-            hasher.update(tail)
-            self._cache_hasher = hasher
-            self._cache_size = len(raw)
+            cache_raw += tail
             return entries
         entries = self._parse_locked(raw)
         self._cache_entries = entries
         self._cache_expiries = sorted(entries.values())
-        self._cache_hasher = hashlib.sha256(raw)
-        self._cache_size = len(raw)
+        self._cache_raw = bytearray(raw)
         return entries
 
     def _parse_locked(self, raw: bytes) -> dict[bytes, float]:
@@ -1705,44 +1701,39 @@ class _DurableReplayState:
             # reopened the replay window after a restart.
             line = f"{nonce.hex()} {wall_expiry!r}\n".encode("ascii")
             try:
-                if self._cache_size + len(line) \
+                if len(self._cache_raw) + len(line) \
                         > self._capacity * 96:
                     # Compact expired history under the same lock,
                     # only when the append would exceed the
                     # bounded-load size (amortized, cycle 99).
                     live = {n: e for n, e in entries.items()
                             if e >= now}
-                    hasher = hashlib.sha256()
-                    size = 0
+                    raw_new = bytearray()
                     os.lseek(self._fd, 0, os.SEEK_SET)
                     os.ftruncate(self._fd, 0)
                     for n, e in live.items():
                         chunk = f"{n.hex()} {e!r}\n".encode("ascii")
                         _write_all(self._fd, chunk)
-                        hasher.update(chunk)
-                        size += len(chunk)
+                        raw_new += chunk
                     _write_all(self._fd, line)
-                    hasher.update(line)
-                    size += len(line)
+                    raw_new += line
                     os.fsync(self._fd)
                     live[nonce] = wall_expiry
                     self._cache_entries = live
                     self._cache_expiries = sorted(live.values())
-                    self._cache_hasher = hasher
-                    self._cache_size = size
+                    self._cache_raw = raw_new
                 else:
                     os.lseek(self._fd, 0, os.SEEK_END)
                     _write_all(self._fd, line)
                     os.fsync(self._fd)
                     entries[nonce] = wall_expiry
                     bisect.insort(self._cache_expiries, wall_expiry)
-                    self._cache_hasher.update(line)
-                    self._cache_size += len(line)
+                    self._cache_raw += line
             except BaseException:
                 # A partial write may have diverged file and
                 # cache; force a re-parse on the next admission.
                 self._cache_entries = None
-                self._cache_hasher = None
+                self._cache_raw = None
                 raise
         finally:
             fcntl.flock(self._fd, fcntl.LOCK_UN)

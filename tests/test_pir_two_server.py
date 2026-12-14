@@ -249,6 +249,53 @@ class GroupedCoefficientAnswerTests(unittest.TestCase):
                                  self._naive(expanded, records), f"2D n={n}")
 
 
+    def test_window2_large_record_matches_oracle(self):
+        # Cycle 107: window-2 path only for large-record/
+        # few-item shapes; identical to per-record scaled
+        # oracle inside, at, and outside the condition.
+        from anonlab.pir_two_server import gf256_table
+        rng = random.Random(107)
+        for n, rb, expect_window2 in (
+                (64, 32768, True), (512, 32768, True),
+                (513, 32768, False), (64, 32767, False),
+                (256, 65536, True)):
+            records = tuple(rng.randbytes(rb) for _ in range(n))
+            server = PirReferenceServer(records)
+            coeffs = bytearray(rng.randbytes(n))
+            coeffs[0] = 0
+            coeffs[1] = 1
+            coeffs[2] = 255
+            calls = []
+            original = server._gf256_linear_answer_window2
+            server._gf256_linear_answer_window2 = \
+                lambda c: (calls.append(1), original(c))[1]
+            # Direct dispatch: the 513x32768 shape is over
+            # the threshold work cap answer_gf256 enforces.
+            got = server._gf256_linear_answer(bytes(coeffs))
+            self.assertEqual(bool(calls), expect_window2,
+                             (n, rb))
+            acc = 0
+            for coeff, record in zip(coeffs, records):
+                if coeff:
+                    acc ^= int.from_bytes(
+                        record if coeff == 1 else
+                        record.translate(gf256_table(coeff)),
+                        "little")
+            self.assertEqual(got, acc.to_bytes(rb, "little"),
+                             (n, rb))
+            # 2D on a window-2 shape matches expanded coeffs.
+            if expect_window2 and n == 64:
+                rows, cols = server.threshold_2d_dimensions(n)
+                query = rng.randbytes(rows + cols)
+                expanded = bytes(
+                    _gf_mul_naive(query[i // cols],
+                                  query[rows + i % cols])
+                    for i in range(n))
+                self.assertEqual(
+                    server.answer_gf256_2d(query),
+                    server.answer_gf256(expanded))
+
+
 class SingleRepresentationMaskTests(unittest.TestCase):
     """Mask answer over int records must equal naive bytewise XOR."""
 

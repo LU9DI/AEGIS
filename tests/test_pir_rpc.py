@@ -1034,6 +1034,60 @@ class DurableReplayTailParseTests(unittest.TestCase):
             self.assertGreater(parses[0], 100000)
 
 
+    def test_durable_verify_memcmp_without_sha256(self):
+        # Cycle 105: exact byte-compare against retained
+        # cache, zero SHA-256 on same-size/append/compact;
+        # same-size tamper re-parses and is seen.
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from anonlab.pir_rpc import _DurableReplayState
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "replay.state"
+            with open(state, "w") as handle:
+                for i in range(2000):
+                    handle.write(f"{i:064x} 9999999999.0\n")
+            durable = _DurableReplayState(state, 65536)
+            calls = []
+            original = hashlib.sha256
+            hashlib.sha256 = lambda *a, **k: (
+                calls.append(1), original(*a, **k))[1]
+            try:
+                self.assertEqual(len(durable.load()), 2000)
+                fresh = secrets.token_bytes(32)
+                durable.accept(fresh, 9999999999.0, 1000.0)
+                with self.assertRaises(PirRpcProtocolError):
+                    durable.accept(fresh, 9999999999.0, 1000.0)
+                external = (777777).to_bytes(32, "big")
+                with open(state, "a") as handle:
+                    handle.write(
+                        f"{external.hex()} 9999999999.0\n")
+                self.assertIn(external, durable.load())
+                # Same-size tamper: memcmp misses, re-parse
+                # sees the tampered entry, old one gone.
+                raw = bytearray(state.read_bytes())
+                raw[0:64] = f"{424243:064x}".encode()
+                state.write_bytes(bytes(raw))
+                loaded = durable.load()
+                self.assertIn(
+                    (424243).to_bytes(32, "big"), loaded)
+                self.assertNotIn((0).to_bytes(32, "big"), loaded)
+                # Compaction at small capacity, still no hash.
+                small = _DurableReplayState(
+                    Path(tmp) / "small.state", 14)
+                now = 1_800_000_000.0
+                for step in range(60):
+                    small.accept(
+                        secrets.token_bytes(32),
+                        now + 60 + step * 61, now + step * 61)
+                self.assertLessEqual(
+                    (Path(tmp) / "small.state").stat().st_size,
+                    14 * 96)
+            finally:
+                hashlib.sha256 = original
+            self.assertEqual(calls, [])
+
+
 def test_answer_integrity_probe_positive_control():
     # Pre-registered: augmented epoch+index-bound tag must detect 100% of
     # tampering (160/160 bit flips, 64/64 guess, 64/64 stale) with 0/8
@@ -3974,6 +4028,35 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
             {"a": 1})
+
+    def test_decode_b64_strict_a2b_equivalence(self):
+        # Cycle 106: a2b_base64(strict_mode=True) must
+        # accept/reject exactly the cycle-78 oracle
+        # (validate + re-encode) for str/bytes/memoryview,
+        # including padding/whitespace/garbage mutations.
+        import random
+        rng = random.Random(106)
+        alphabet = (b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                    b"abcdefghijklmnopqrstuvwxyz0123456789"
+                    b"+/= \n-_!\x00\xff")
+        for _ in range(3000):
+            raw = bytes(rng.choice(alphabet)
+                        for _ in range(rng.randrange(0, 17)))
+            try:
+                expected = base64.b64decode(raw, validate=True)
+            except ValueError:
+                expected = None
+            if expected is not None and \
+                    base64.b64encode(expected) != raw:
+                expected = None
+            for value in (raw, memoryview(raw)):
+                if expected is None:
+                    with self.assertRaises(PirRpcProtocolError):
+                        pir_rpc._decode_b64_bytes(value, "field")
+                else:
+                    self.assertEqual(
+                        pir_rpc._decode_b64_bytes(value, "field"),
+                        expected, raw)
 
     def test_hybrid_nonzero_padding_rejected(self):
         # Cycle 79: AEAD-valid envelope whose padding carries

@@ -174,6 +174,7 @@ class PirReferenceServer:
         self.item_count = len(validated)
         self.record_bytes = len(validated[0])
         self.query_bytes = _mask_size(self.item_count)
+        self._gf_xtime_masks: tuple[int, int] | None = None
 
     def validate_query_mask(self, query_mask: bytes) -> None:
         """Side-effect-free query-shape check (issue #18).
@@ -232,12 +233,63 @@ class PirReferenceServer:
             col.translate(gf256_table(r)) for r in row)[:self.item_count]
         return self._gf256_linear_answer(coeffs)
 
+    def _gf256_linear_answer_window2(self, coeffs: bytes) -> bytes:
+        """Window-2 form of _gf256_linear_answer (cycle 107).
+
+        For large records and few items the coefficient
+        grouping touches up to 256 record-sized aggregates
+        plus 29 translate/conversion scales; grouping into
+        4 windows of 2 bits keeps 16 aggregates and replaces
+        every scale with bit-sliced xtime (multiply by x in
+        GF(256) per packed byte: shift, mask the byte
+        boundary, XOR the 0x1d reduction where the high bit
+        fell off). With v_j the j-th 2-bit window of a
+        coefficient, coeff = sum_j v_j*x^(2j) and
+        sum_i v_j,i*record_i = (G1^G3) ^ xtime(G2^G3) for
+        Gv the XOR of records whose window equals v
+        (2 = x, 3 = 1+x); Horner in x^2 combines windows.
+        Identical result by distributivity."""
+        masks = self._gf_xtime_masks
+        if masks is None:
+            masks = self._gf_xtime_masks = (
+                int.from_bytes(b"\xfe" * self.record_bytes,
+                               "little"),
+                int.from_bytes(b"\x01" * self.record_bytes,
+                               "little"))
+        fe_mask, one_mask = masks
+
+        def xtime(value: int) -> int:
+            return ((value << 1) & fe_mask) ^ (
+                ((value >> 7) & one_mask) * 0x1D)
+
+        groups = [[0] * 4 for _ in range(4)]
+        g0, g1, g2, g3 = groups
+        for coeff, record in zip(coeffs, self._record_ints):
+            g0[coeff & 3] ^= record
+            g1[(coeff >> 2) & 3] ^= record
+            g2[(coeff >> 4) & 3] ^= record
+            g3[coeff >> 6] ^= record
+        windows = [(group[1] ^ group[3])
+                   ^ xtime(group[2] ^ group[3])
+                   for group in groups]
+        acc = windows[3]
+        for window in (2, 1, 0):
+            acc = xtime(xtime(acc)) ^ windows[window]
+        return acc.to_bytes(self.record_bytes, "little")
+
     def _gf256_linear_answer(self, coeffs: bytes) -> bytes:
         """sum_i coeff_i*record_i, grouping records by coefficient.
 
         Only <=255 nonzero GF(256) coefficients exist, so XOR same-
         coefficient records first and scale <=255 aggregates instead of
         translating every record (identical by distributivity)."""
+        # Cycle 107: large-record/few-item shapes take the
+        # window-2 path; the Python grouping loop there
+        # loses when items are many and records small, so
+        # the condition keeps this path for those shapes.
+        if self.record_bytes >= 32768 \
+                and self.record_bytes >= 64 * self.item_count:
+            return self._gf256_linear_answer_window2(coeffs)
         # List indexed by coefficient: no hashing/dict.get per record.
         groups = [0] * 256
         # Branchless grouping: groups[0] accumulates coeff-0 records

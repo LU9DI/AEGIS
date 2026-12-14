@@ -3665,3 +3665,113 @@ Residual: read+SHA-256 O(bytes) em C por accept permanece
 fsync por accept domina o durable em disco real; payload
 nao-flat segue parse+canon. Sem claim privacidade/ZK.
 So local, sem push/merge/deploy.
+
+## Ciclo 105: durable replay verificacao por memcmp exato sem SHA — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclos 99/104: cada accept/load sob flock paga
+read+SHA-256 O(bytes) do log (20k entradas/1,56MB: SHA
+mediano ~3,7ms neste clone) so p/ provar que o cache
+parseado corresponde ao arquivo. Hash e verificacao
+probabilistica mais cara que a exata: reter os bytes
+cacheados (bytearray, teto capacity*96B <= ~6,3MB, da
+mesma ordem do dict de entradas) e comparar byte a byte
+(memcmp em C, ~0,06ms/1,56MB medido) e estritamente mais
+forte. Same-size: read+compare; append externo:
+startswith(prefixo cacheado) + parse so do tail (ciclo
+104); append proprio: bytearray estende in-place;
+compactacao: bytearray reconstruido; escrita parcial:
+cache invalidado como hoje. Read O(bytes) permanece
+(stat/mtime nao e verificacao exata). Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: 0 chamadas a hashlib.sha256
+no caminho durable (same-size, append externo, append
+proprio, compactacao); same-size adulterado reparseia e
+detecta; append externo parseia so o tail e detecta
+replay; tail corrompido fail-closed cache intacto;
+load same-size 20k entradas mediana intercalada >=3x
+abaixo do read+SHA forcado na mesma rodada; testes
+durable/replay existentes verdes. Abaixo=reprovado
+(reverter).
+Resultado ciclo 105 (2026-12-14, local): APROVADO — 0
+hashlib.sha256 em same-size/append proprio/externo/
+compactacao (contado), same-size adulterado reparseia e
+detecta, append externo so tail + replay detectado, tail
+corrompido fail-closed (ciclo 104 verde); load 20k
+entradas/1,56MB mediana intercalada 0,691ms vs 5,282ms
+do read+SHA forcado (7,6x, limiar 3x; load inclui copia
+do dict, o forcado nao). Durable/replay direcionado
+verde. Residual: read+memcmp O(bytes) em C por accept
+(verificacao exata; stat/mtime segue rejeitado); fsync
+domina em disco real. Sem claim privacidade/ZK. So
+local, sem push/merge/deploy.
+
+## Ciclo 106: decode base64 canonico via a2b_base64 strict — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: todo request/response/ct paga _decode_b64_bytes
+= base64.b64decode(validate=True), que valida alfabeto
+em Python/C lento antes de decodificar: answer 256KiB
+(texto 349528B) decode mediano ~0,92ms neste clone, da
+mesma ordem do verify flat inteiro. binascii.a2b_base64
+(strict_mode=True, >=3.11; requires-python ja e >=3.11)
+faz validacao+decode numa passada C: ~0,67ms medido.
+Equivalencia de aceitacao nao e assumida: fuzz previo
+20k casos aleatorios (alfabeto+padding+lixo) sem
+divergencia vs validate=True; pad bits canonicos e
+len%4 seguem checados como no ciclo 78, mensagens
+identicas. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: oraculo ciclo 78
+(decode+re-encode) identico em todos os casos + fuzz
+deterministico de mutacoes (str e bytes/memoryview);
+decode answer 256KiB mediana intercalada >=15% abaixo
+de b64decode(validate=True) na mesma rodada; regressao
+b64/hybrid/RPC direcionada verde. Abaixo=reprovado
+(reverter).
+Resultado ciclo 106 (2026-12-14, local): APROVADO —
+oraculo ciclo 78 identico; fuzz deterministico 3000
+mutacoes str/bytes/memoryview no teste + 20k casos
+manuais, 0 divergencias; decode answer 256KiB mediana
+intercalada 1,347ms vs 1,648ms do validate=True na
+rodada conservadora (-18%, limiar -15%; rodadas
+anteriores -28% a -81% sob carga variavel).
+decode_b64/durable/replay direcionado 30/30. Residual:
+decode segue O(bytes) em C (inerente); ct forma-certa
+decodifica pos-exchange pre-AEAD (inerente). Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
+
+## Ciclo 107: answer GF256 janela-2 adaptativa p/ record grande — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Gargalo: _gf256_linear_answer (threshold 1D/2D) agrupa
+por coeficiente em ate 256 agregados do tamanho do
+record + 32 agregados nibble + 29 escalas
+to_bytes/translate/from_bytes. Com record grande e
+poucos itens (teto threshold 16MiB: 256x64KiB,
+64x256KiB) o working set e dezenas de MB e as escalas
+dominam; medido interleaved neste clone o caminho atual
+perde p/ janela-2 nesses formatos e ganha nos demais
+(4096x1KiB: janela-2 ~3x pior, loop Python de
+agrupamento). Desenho exato, so quando
+record_bytes>=32768 e record_bytes>=64*item_count:
+agrupar em 4 janelas de 2 bits (16 agregados), Wj =
+(G1^G3) ^ xtime(G2^G3) com xtime bit-sliced sobre o int
+empacotado (mascaras 0xFE../0x01.. cacheadas no server),
+total por Horner em x^2 (10 xtime, 0 translate/0
+conversao por agregado). Algebra GF(256) identica por
+distributividade; fora da condicao caminho atual
+intocado. Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: answer_gf256 e _2d
+identicos ao naive/oraculo atual em formatos dentro e
+fora da condicao (incl. fronteira da condicao, coeff
+0/1/255); 256x64KiB mediana intercalada >=20% abaixo
+do caminho atual forcado na mesma rodada; formato fora
+da condicao nao usa janela-2 (contado); regressao
+two-server/threshold direcionada verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 107 (2026-12-14, local): APROVADO —
+identico ao oraculo por-record em 64x32768, 512x32768
+(fronteira), 513x32768 e 64x32767 (fora, janela-2 nao
+usada, contado), 256x65536, coeff 0/1/255, 2D incluso;
+256x64KiB mediana intercalada 29,1/20,3ms vs
+107,0/101,4ms do caminho antigo replicado (-73%/-80%,
+limiar -20%; carga variavel infla absolutos).
+test_pir_two_server+threshold_batch 35/35, unit
+threshold 4/4. Residual: fora da condicao agrupamento
+por coeficiente segue; payload nao-flat segue
+parse+canon; read+memcmp O(bytes) durable. Sem claim
+privacidade/ZK. So local, sem push/merge/deploy.
