@@ -7779,3 +7779,61 @@ Testes: 988-1007 20/20; test_simulator 913/914 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1008-1027: limiares pre-fixados (2026-12-14, antes de implementar)
+1008 superficie: unpin+repin gera tab novo no fim da ordem.
+1009 offline: busca ordena refs, nao ordem de insercao.
+1010 namespace: curto + oronimia/oronymy
+(metaoronimia, oronymymeta) recusado; lojaoronymy ok.
+1011 overlay: dacriocistite/dacryocystitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1012 PQ (sem claim PQ): coeficientes t multiplos de 193
+recusados puro/hibrido; legitimo valida.
+1013 superficie: focus desconhecido ValueError, active intacto.
+1014 offline: overwrite mesmo ref mantem ordem, token velho some.
+1015 namespace: curto + potamologia/potamology
+(metapotamologia, potamologymeta) recusado; lojapotamology ok.
+1016 overlay: blefarite/blepharitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1017 PQ (sem claim PQ): rho todos multiplos de 173
+nao-constante recusado puro/hibrido; legitimo valida.
+1018 superficie: fechar active promove restante, spaces exatos.
+1019 offline: draft overwrite exato, delete True, depois None.
+1020 namespace: curto + espeleologia/speleology
+(metaespeleologia, speleologymeta) recusado; lojaspeleology ok.
+1021 overlay: queratite/keratitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1022 PQ (sem claim PQ): coeficientes t periodo 42
+exato recusados puro/hibrido; legitimo valida.
+1023 superficie: pin desconhecido ValueError, tabs vazio.
+1024 offline: sync None retorna 0, pending True, refs intactos.
+1025 namespace: curto + vulcanologia/volcanology
+(metavulcanologia, volcanologymeta) recusado; lojavolcanology ok.
+1026 overlay: esclerite/scleritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1027 PQ (sem claim PQ): rho todos multiplos de 179
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1008-1027: veredito (2026-12-14)
+1008 unpin+repin tab novo no fim. 1009 busca refs ordenadas.
+1010 oronimia/oronymy vestido recusado.
+1011 dacriocistite/dacryocystitis recusados. 1012 t multiplo
+de 193 recusado puro/hibrido. 1013 focus desconhecido
+ValueError. 1014 overwrite ordem/token velho some.
+1015 potamologia/potamology vestido recusado.
+1016 blefarite/blepharitis recusados. 1017 rho multiplo de
+173 recusado puro/hibrido. 1018 fechar active promove resto.
+1019 draft overwrite/delete exatos. 1020 espeleologia/
+speleology vestido recusado. 1021 queratite/keratitis
+recusados. 1022 t periodo 42 exato recusado puro/hibrido.
+1023 pin desconhecido ValueError. 1024 sync None pending.
+1025 vulcanologia/volcanology vestido recusado.
+1026 esclerite/scleritis recusados. 1027 rho multiplo de
+179 recusado puro/hibrido.
+Testes: 1008-1027 20/20; test_simulator 933/934 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
