@@ -7837,3 +7837,63 @@ Testes: 1008-1027 20/20; test_simulator 933/934 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1028-1047: limiares pre-fixados (2026-12-14, antes de implementar)
+1028 superficie: pin repetido mesmo tab, tabs unitario,
+active intacto.
+1029 offline: fetch exato e busca por token do titulo.
+1030 namespace: curto + glaciologia/glaciology
+(metaglaciologia, glaciologymeta) recusado; lojaglaciology ok.
+1031 overlay: uveite/uveitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1032 PQ (sem claim PQ): coeficientes t multiplos de 197
+recusados puro/hibrido; legitimo valida.
+1033 superficie: fechar nao-active com pin remove pin,
+active/spaces exatos.
+1034 offline: max_items=2 expulsa mais antigo, refs exatos,
+token expulso sem busca.
+1035 namespace: curto + limnologia/limnology
+(metalimnologia, limnologymeta) recusado; lojalimnology ok.
+1036 overlay: dacrioadenite/dacryoadenitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1037 PQ (sem claim PQ): rho todos multiplos de 181
+nao-constante recusado puro/hibrido; legitimo valida.
+1038 superficie: unpin sem tab ValueError, tabs intactos.
+1039 offline: sync_from_peer so faltantes, contagem/refs exatos.
+1040 namespace: curto + pedologia/pedology
+(metapedologia, pedologymeta) recusado; lojapedology ok.
+1041 overlay: coroidite/choroiditis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1042 PQ (sem claim PQ): coeficientes t periodo 43
+exato recusados puro/hibrido; legitimo valida.
+1043 superficie: focus troca active, ordem intacta, tabs vazio.
+1044 offline: fila flush em ordem, retorno 2, pendente vazio.
+1045 namespace: curto + hidrologia/hydrology
+(metahidrologia, hydrologymeta) recusado; lojahydrology ok.
+1046 overlay: retinite/retinitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1047 PQ (sem claim PQ): rho todos multiplos de 191
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1028-1047: veredito (2026-12-14)
+1028 pin idempotente/active intacto. 1029 fetch/busca titulo.
+1030 glaciologia/glaciology vestido recusado.
+1031 uveite/uveitis recusados. 1032 t multiplo de 197
+recusado puro/hibrido. 1033 fechar nao-active remove pin.
+1034 cap expulsa mais antigo. 1035 limnologia/limnology
+vestido recusado. 1036 dacrioadenite/dacryoadenitis
+recusados. 1037 rho multiplo de 181 recusado puro/hibrido.
+1038 unpin sem tab ValueError. 1039 peer so faltantes.
+1040 pedologia/pedology vestido recusado.
+1041 coroidite/choroiditis recusados. 1042 t periodo 43
+exato recusado puro/hibrido. 1043 focus ordem/tabs vazio.
+1044 fila flush em ordem. 1045 hidrologia/hydrology
+vestido recusado. 1046 retinite/retinitis recusados.
+1047 rho multiplo de 191 recusado puro/hibrido.
+Testes: 1028-1047 20/20; test_simulator 953/954 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
