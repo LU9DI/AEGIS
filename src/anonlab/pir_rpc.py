@@ -1784,8 +1784,8 @@ def make_experimental_threshold_queries(
     at x=0 to the one-hot vector, any fewer are uniform and independent
     of the target. No RNG parameter: OS randomness only."""
     if not isinstance(server_count, int) or isinstance(server_count, bool) \
-            or not 4 <= server_count <= 12:
-        raise ValueError("server_count must be within 4..12")
+            or not 4 <= server_count <= 16:
+        raise ValueError("server_count must be within 4..16")
     if not isinstance(threshold, int) or isinstance(threshold, bool) \
             or not 3 <= threshold < server_count:
         raise ValueError("threshold must satisfy 3 <= threshold < server_count")
@@ -1816,9 +1816,9 @@ def make_experimental_threshold_2d_queries(
             or isinstance(privacy_threshold, bool) or privacy_threshold < 2:
         raise ValueError("privacy_threshold must be an integer >= 2")
     if not isinstance(server_count, int) or isinstance(server_count, bool) \
-            or not 2 * privacy_threshold + 2 <= server_count <= 12:
+            or not 2 * privacy_threshold + 2 <= server_count <= 16:
         raise ValueError(
-            "server_count must satisfy 2*privacy_threshold+2 <= N <= 12 "
+            "server_count must satisfy 2*privacy_threshold+2 <= N <= 16 "
             "(reconstruction 2t+1 plus at least one fault)")
     if not isinstance(item_count, int) or isinstance(item_count, bool) \
             or not 1 <= item_count <= MAX_RECORDS:
@@ -2022,19 +2022,33 @@ def _rs_error_candidates(answered, reconstruction, record_bytes,
         # syndromes: a crafted error mask can cancel every
         # deterministic chunk fold, but cancelling these needs
         # the coefficients, which are generated locally after
-        # answers settle and never sent. Positions are sampled
-        # when the record is large so this failure-path stage
-        # stays bounded; a mask supported only outside the
-        # sampled positions can still cancel here and falls
-        # through to enumeration.
+        # answers settle and never sent. Coefficients are
+        # nonzero so a sparse mask is always seen by a
+        # functional covering its positions. Up to 1024B, 4
+        # functionals cover every position (dense-mask
+        # cancellation ~256^-4). Above that, 8 functionals in
+        # 4 disjoint stride-4 partitions (2 independent per
+        # partition, <=1024 sampled positions each) cover every
+        # position up to 4096B -- a sparse mask can no longer
+        # hide outside a shared sample -- at dense-mask
+        # cancellation ~256^-2 per partition. Beyond 4096B a
+        # mask supported only outside the sampled positions
+        # can still cancel here and falls through to
+        # enumeration.
         if record_bytes <= 1024:
-            positions = list(range(record_bytes))
+            partitions = [list(range(record_bytes))] * 4
         else:
-            positions = sorted(secrets.SystemRandom().sample(
-                range(record_bytes), 1024))
+            partitions = []
+            for start in range(4):
+                positions = list(range(start, record_bytes, 4))
+                if len(positions) > 1024:
+                    positions = sorted(
+                        secrets.SystemRandom().sample(positions, 1024))
+                partitions += [positions, positions]
         sequences = []
-        for _ in range(4):
-            coeffs = secrets.token_bytes(len(positions))
+        for positions in partitions:
+            coeffs = bytes(byte or 1 for byte in
+                           secrets.token_bytes(len(positions)))
             sequences.append([
                 _gf256_dot(coeffs, syndrome, positions)
                 for syndrome in syndromes])
@@ -2101,14 +2115,15 @@ def _validate_fast_decode(fast_decode, wait_for_all,
 
 
 def _threshold_endpoint_counts(minimum, fast_decode, wait_for_all):
-    """N=9..12 only with RS fast_decode + wait-all: subset
+    """N=9..16 only with RS fast_decode + wait-all: subset
     enumeration C(N, k) is the binding cost at larger N (924
-    subsets at N=12, k=6), so default/early-exit stay at N<=8.
-    Fast-path fallback at N=12 may still enumerate that many
-    subsets when decoding fails -- a documented residual cost,
-    paid only on the failure path."""
+    subsets at N=12, k=6; 12870 at N=16, k=8), so
+    default/early-exit stay at N<=8. Fast-path fallback at
+    large N may still enumerate that many subsets when
+    decoding fails -- a documented residual cost, paid only
+    on the failure path."""
     if fast_decode and wait_for_all:
-        return range(minimum, 13)
+        return range(minimum, 17)
     return range(minimum, 9)
 
 
@@ -2317,9 +2332,11 @@ async def _retrieve_threshold_core(
             # Stage 3, erasure-guess: guessing 2 erased positions
             # extends the radius by one liar (f=e+1) when both
             # guesses are liars, at <=C(m,2)<=66 syndrome decodes
-            # instead of C(N,k) trailer verifications. Audited
-            # (collect) for a second distinct tag-valid record.
-            def erasure_candidates(randomized):
+            # instead of C(N,k) trailer verifications. Stage 4
+            # guesses 4 erased positions (<=C(m,4)<=495 decodes),
+            # extending to f=e+2. Both audited (collect) for a
+            # second distinct tag-valid record.
+            def erasure_candidates(guess_size, randomized):
                 # Fewest total errors first: the correct guess
                 # needs the fewest located errors on top, so it
                 # is trailer-verified before wrong guesses whose
@@ -2327,7 +2344,7 @@ async def _retrieve_threshold_core(
                 # check to reject them for free).
                 scored = []
                 for guess in itertools.combinations(
-                        [x for x, _ in answered], 2):
+                        [x for x, _ in answered], guess_size):
                     remaining = [(x, a) for x, a in answered
                                  if x not in guess]
                     if len(remaining) < reconstruction:
@@ -2339,15 +2356,25 @@ async def _retrieve_threshold_core(
                                        tuple(sorted(guess + errors))))
                 return [errors for _, _, errors in sorted(scored)]
 
-            # Gated to m>k+2: at m=k+2 the guessed remainder has
-            # no redundancy left to distinguish guesses, so
-            # trailer-verifying guesses is enumeration by
-            # another name; enumeration below handles it.
-            if len(answered) > reconstruction + 2 and \
-                    try_candidates(erasure_candidates(False), tried,
-                                   collect=True) is False:
-                try_candidates(erasure_candidates(True), tried,
-                               collect=True)
+            # Gated so the guessed remainder keeps redundancy
+            # (m>k+2 for guess 2, m>=k+6 for guess 4): without
+            # it guesses are indistinguishable without the
+            # trailer, so trailer-verifying them is enumeration
+            # by another name; enumeration below handles that
+            # regime.
+            resolved = False
+            for guess_size, minimum in ((2, reconstruction + 3),
+                                        (4, reconstruction + 6)):
+                if resolved is not False \
+                        or len(answered) < minimum:
+                    continue
+                resolved = try_candidates(
+                    erasure_candidates(guess_size, False), tried,
+                    collect=True)
+                if resolved is False:
+                    resolved = try_candidates(
+                        erasure_candidates(guess_size, True), tried,
+                        collect=True)
         if record is None:
             verified_records(answered, len(answered))
     if wait_for_all and (record is None or fast_decode_pad):

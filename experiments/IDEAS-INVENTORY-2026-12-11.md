@@ -1659,3 +1659,93 @@ pré-existente, caminho early-exit intocado). Inventário
 (síndrome/chutes variam, tentativas>1 excedem C+1);
 ambiguidade tag-válida fora do raio/espaço auditado segue;
 f>=e+2 enumera até 924 em N=12. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: erasure-guess duplo estende raio e+2 — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 49: f=e+2 (N=12 k=6 f=5) cai p/ enumeração
+924. Hipótese: 4ª etapa só quando estágios anteriores falham:
+chutes de 4 posições apagadas (C(m,4)<=495 em N=12), RS
+determinístico no restante (m-4, raio e'=(m-4-k)//2; chute
+c/ 4 mentirosos deixa f'=f-4=e-2<=e'), candidato=
+chute+localizados, consistência+trailer verificam, auditoria
+collect de 2º registro tag-válido -> enumeração; falha ->
+randomizado e depois enumeração. Gate m-4>=k+2 (restante c/
+redundância >=2, mesma razão do gate m>k+2 do ciclo 49).
+Sem claim privacidade/ZK; forma constante não vale; suspeitos
+=suspeição, não prova.
+Limiar, aprovação exige TODOS: N=12 k=6 5 mentirosos (2
+conjuntos) verificações<=4 suspeitos exatos (vs 924);
+6 mentirosos registro correto via fallback (sem abort nem
+registro errado); honesto/3/4 mentirosos seguem 1/1/<=2;
+pad 5 mentirosos =925; regressão wait-all direcionada verde
+(exceto flake pré-existente ciclo 46). Abaixo=reprovado
+(reverter).
+Resultado ciclo 51 (2026-12-14, local): APROVADO — estágio 4
+chute de 4 apagados (gate m>=k+6, auditoria collect): N=12
+k=6 5 mentirosos (=e+2) 2 conjuntos verificações=1 suspeitos
+exatos (vs 924); 6 mentirosos fallback enumeração 924
+registro correto suspeitos exatos; honesto/3/4 seguem
+1/1/<=2; pad 5 mentirosos =925. Regressão wait-all 12/12.
+Inventário 43/29. Residuais: f>=e+3 enumera (N=12 924);
+custo estágio 4 <=495 decodificações de síndrome no caminho
+de falha; ambiguidade fora do espaço auditado e forma
+constante seguem. Sem claim priv/ZK. Só local.
+
+## PIR limiar fast_decode: funcionais randomizados particionados — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Residual ciclo 48: registro >1024B, 4 funcionais amostram as
+mesmas 1024 posições; máscara crafted esparsa (ex. 2 bytes
+par-igual no fim, fold determinístico cancela) fora da amostra
+c/ prob. ~25% em 2064B -> enumeração. Hipótese: p/ >1024B,
+8 funcionais em 4 partições stride-4 disjuntas (2 funcionais
+independentes por partição, coeficientes de sessão não-nulos,
+amostra <=1024/partição só se registro >4096B): união cobre
+todas as posições até 4096B; máscara esparsa é vista por >=1
+funcional c/ coeficiente não-nulo; máscara densa numa
+partição cancela os 2 funcionais dela c/ prob. ~256^-2
+(pior que 256^-4 do regime <=1024B, que fica intacto).
+Candidatos seguem propostas verificadas por
+consistência+trailer. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: controle determinístico
+máscara par-igual 2 bytes no fim de registro 2064B, 1
+mentiroso m=5 k=3: candidato não localiza o mentiroso;
+randomizado localiza exato 50/50 tentativas; crafted N=5 e
+N=12 seguem verificações=1; regressão wait-all direcionada
+verde (exceto flake pré-existente). Abaixo=reprovado
+(reverter).
+Resultado ciclo 52 (2026-12-14, local): APROVADO — controle
+prévio medido: determinístico [()] sem localizar, randomizado
+antigo (amostra compartilhada) 37/50; c/ 8 funcionais
+particionados stride-4 e coeficientes não-nulos: 50/50
+localiza x=3 exato. Crafted N=5/N=12 seguem verificações=1.
+Regressão wait-all 13/13 + batch fast 1/1. Inventário 43/29.
+Residuais: registro >4096B volta a amostrar (máscara fora da
+amostra cai p/ enumeração); máscara densa numa partição
+cancela ~256^-2 (regime <=1024B segue 256^-4). Sem claim
+priv/ZK. Só local.
+
+## PIR limiar fast_decode: escala N=16 gated — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Teto atual N=12 (ciclo 47) mesmo c/ estágios RS/erasure
+resolvendo f<=e+2 c/ <=4 verificações. Hipótese: N=13..16 só
+c/ fast_decode+wait_all (default/early-exit seguem N<=8;
+geradores de shares 1D/2D sobem p/ <=16, x=1..16 em GF(256)
+sem mudança de formato). N=16 k=8: e=4, erasure-2 cobre
+f=5, erasure-4 cobre f=6 (gate m>=k+6 ok). Residual maior:
+fallback enumera C(16,8)=12870 e pad custa 12871
+verificações dummy — só caminho de falha/opt-in. Sem claim
+privacidade/ZK; forma constante não vale sem pad.
+Limiar, aprovação exige TODOS: N=16 k=8 honesto/4 mentirosos
+verificações=1 suspeitos exatos; 5 mentirosos <=2; 6
+mentirosos <=4; pad honesto =12871; batch B=2 N=16 4
+mentirosos verificações=2; gates N=16 sem fast / fast
+early-exit / N=17 fast rejeitados c/ 0 queries; N=12 segue
+igual; regressão wait-all+batch direcionada verde (exceto
+flake pré-existente). Abaixo=reprovado (reverter).
+Resultado ciclo 53 (2026-12-14, local): APROVADO — N=16 k=8
+honesto/4/5/6 mentirosos verificações=1 em todos (limiares
+1/1/<=2/<=4), suspeitos exatos; pad honesto =12871; batch
+B=2 N=16 4 mentirosos verificações=2; gates N=16 sem fast /
+early-exit / N=17 rejeitados 0 queries; N=12 inalterado.
+Regressão wait-all 13/13 + batch fast 1/1. Inventário 43/29.
+Residuais: fallback N=16 enumera 12870, pad 12871 dummies;
+estágio erasure-4 em N=16 =1820 decodificações de síndrome
+(~1,6s medido c/ registro 64B, caminho de falha); ambiguidade
+fora do espaço auditado segue. Sem claim priv/ZK. Só local.

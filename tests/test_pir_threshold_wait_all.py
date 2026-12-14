@@ -220,6 +220,28 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             await self._retrieve(False, fast_decode=True)
         self.assertEqual(self.calls, 0)
 
+    def test_partitioned_randomized_folds_cover_sparse_mask(self):
+        # Record 2064B, 1 liar (x=3) with a 2-byte equal-pair
+        # mask at the very end: deterministic chunk folds cancel
+        # (control: liar not located), and the old shared
+        # 1024-position sample missed it ~25% of trials.
+        # Partitioned functionals cover every position, so the
+        # randomized stage locates it in every trial.
+        answered = []
+        for x in range(1, 6):
+            answer = bytearray(b"\x07" * 2064)
+            if x == 3:
+                answer[2062] ^= 0xA5
+                answer[2063] ^= 0xA5
+            answered.append((x, bytes(answer)))
+        deterministic = pir_rpc._rs_error_candidates(
+            answered, 3, 2064)
+        self.assertNotIn((3,), deterministic)
+        for _ in range(50):
+            randomized = pir_rpc._rs_error_candidates(
+                answered, 3, 2064, randomized=True)
+            self.assertIn((3,), randomized)
+
     async def test_fast_decode_scales_to_n12_gated(self):
         ctx = ssl.create_default_context()
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -295,6 +317,24 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(result.trailer_verifications, 2)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("wait-0", "wait-4", "wait-7", "wait-10"))
+        # 5 liars = e+2: double erasure-guess (4 erased),
+        # <=4 verifications vs 924, suspected exact; pad still
+        # lands on the constant 925.
+        for liars in [(0, 3, 5, 8, 11), (1, 2, 6, 9, 10)]:
+            result = await single(liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertLessEqual(result.trailer_verifications, 4)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        result = await single(liars=(0, 3, 5, 8, 11),
+                              fast_decode_pad=True)
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 925)
+        # 6 liars = e+3: stages fail, enumeration fallback still
+        # returns the unique tag-valid record (6 honest remain).
+        result = await single(liars=(0, 2, 4, 6, 8, 10))
+        self.assertEqual(result.record, DATA[9])
+        self.assertGreaterEqual(result.trailer_verifications, 100)
         # Pad at N=12: constant C(12,6)+1=925, honest and liars.
         for liars in [(), (1, 5, 11)]:
             result = await single(liars=liars, fast_decode_pad=True)
@@ -339,11 +379,45 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.trailer_verifications, 2)
         self.assertEqual(result.suspected_faulty_server_ids,
                          ("wait-0", "wait-4", "wait-8"))
-        # Gates: N=12 without fast, fast early-exit, N=13 fast --
-        # all rejected before any query.
-        for kwargs in ({"fast_decode": False},
-                       {"wait_for_all": False},
-                       {"count": 13}):
+        # N=16 k=8 e=4: honest/4 liars 1 verification, 5 liars
+        # erasure-2 <=2, 6 liars erasure-4 <=4 (enumeration
+        # would check C(16,8)=12870 subsets); pad = 12871.
+        for liars, bound in [((), 1), ((1, 5, 9, 14), 1),
+                             ((0, 3, 6, 10, 15), 2),
+                             ((0, 2, 5, 8, 11, 14), 4)]:
+            result = await single(count=16, threshold=8,
+                                  liars=liars)
+            self.assertEqual(result.record, DATA[9])
+            self.assertLessEqual(result.trailer_verifications, bound)
+            self.assertEqual(result.replicas_answered, 16)
+            self.assertEqual(result.suspected_faulty_server_ids,
+                             tuple(f"wait-{p}" for p in liars))
+        result = await single(count=16, threshold=8,
+                              fast_decode_pad=True)
+        self.assertEqual(result.record, DATA[9])
+        self.assertEqual(result.trailer_verifications, 12871)
+        # Batch B=2 N=16 k=8, 4 liars: 1 verification per slot.
+        self.calls = 0
+        with mock.patch.object(pir_rpc, "_query_endpoint",
+                               fake(liars=(0, 4, 8, 12))):
+            result = await \
+                retrieve_experimental_pir_threshold_batch_authenticated_encrypted(
+                    endpoints(16), N, [9, 10], epoch=EPOCH,
+                    authority_key=self.authority_key,
+                    data_bytes=DATA_BYTES,
+                    expected_snapshot_sha256=SNAPSHOT, batch_size=2,
+                    threshold=8, wait_for_all=True, fast_decode=True)
+        self.assertEqual(result.records, (DATA[9], DATA[10]))
+        self.assertEqual(result.trailer_verifications, 2)
+        self.assertEqual(result.suspected_faulty_server_ids,
+                         ("wait-0", "wait-4", "wait-8", "wait-12"))
+        # Gates: N=16 without fast, N=16 fast early-exit, N=17
+        # fast -- all rejected before any query.
+        for kwargs in ({"count": 16, "threshold": 8,
+                        "fast_decode": False},
+                       {"count": 16, "threshold": 8,
+                        "wait_for_all": False},
+                       {"count": 17, "threshold": 8}):
             with self.assertRaises(ValueError):
                 await single(**kwargs)
             self.assertEqual(self.calls, 0)
