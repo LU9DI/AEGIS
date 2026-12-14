@@ -9,6 +9,10 @@ website-fetch implementation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import reduce
+from itertools import compress, repeat
+import math
+from operator import xor
 import secrets
 from typing import Sequence
 import random
@@ -16,6 +20,46 @@ import random
 MAX_RECORDS = 4096
 MAX_RECORD_BYTES = 1_048_576
 MAX_DATABASE_BYTES = 64 * 1024 * 1024
+# Threshold (k-of-N Shamir over GF(256), poly 0x11d) answer work cap:
+# coefficients are one byte per record, so bound item_count*record_bytes.
+MAX_THRESHOLD_WORK_BYTES = 16 * 1024 * 1024
+
+_GF_EXP = [0] * 512
+_GF_LOG = [0] * 256
+_x = 1
+for _i in range(255):
+    _GF_EXP[_i] = _x
+    _GF_LOG[_x] = _i
+    _x <<= 1
+    if _x & 0x100:
+        _x ^= 0x11D
+for _i in range(255, 512):
+    _GF_EXP[_i] = _GF_EXP[_i - 255]
+
+
+def gf256_mul(a: int, b: int) -> int:
+    if a == 0 or b == 0:
+        return 0
+    return _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
+
+
+_GF_TABLES: dict[int, bytes] = {}
+
+
+def gf256_table(coeff: int) -> bytes:
+    """Cached bytes.translate table scaling every byte by coeff."""
+    table = _GF_TABLES.get(coeff)
+    if table is None:
+        table = _GF_TABLES[coeff] = bytes(gf256_mul(coeff, b) for b in range(256))
+    return table
+
+
+def gf256_div(a: int, b: int) -> int:
+    if b == 0:
+        raise ZeroDivisionError("GF(256) division by zero")
+    if a == 0:
+        return 0
+    return _GF_EXP[(_GF_LOG[a] - _GF_LOG[b]) % 255]
 
 
 def _mask_size(item_count: int) -> int:
@@ -67,8 +111,9 @@ def make_query_pair(
     return bytes(first), bytes(second)
 
 
-def _is_bit_set(mask: bytes, index: int) -> bool:
-    return bool(mask[index // 8] & (1 << (index % 8)))
+# Mask byte -> its 8 selector bytes (0/1, LSB first) for compress().
+_MASK_BIT_TABLE = tuple(
+    bytes((byte >> bit) & 1 for bit in range(8)) for byte in range(256))
 
 
 def _validate_records(records: Sequence[bytes]) -> tuple[bytes, ...]:
@@ -76,6 +121,15 @@ def _validate_records(records: Sequence[bytes]) -> tuple[bytes, ...]:
         raise ValueError("records must be a non-empty tuple or list")
     _mask_size(len(records))
     item_count = len(records)
+    # Fast path: set(map(...)) scans in C. Any doubt falls through
+    # to the loop below, preserving exact messages/index/precedence.
+    if all(issubclass(kind, bytes) for kind in set(map(type, records))):
+        lengths = set(map(len, records))
+        if len(lengths) == 1:
+            record_length = lengths.pop()
+            if (1 <= record_length <= MAX_RECORD_BYTES
+                    and item_count * record_length <= MAX_DATABASE_BYTES):
+                return tuple(records)
     normalized: list[bytes] = []
     for index, item in enumerate(records):
         if not isinstance(item, bytes):
@@ -95,9 +149,14 @@ class PirReferenceServer:
     """Stateless server side for the two-server PIR demo; never receives an index."""
 
     def __init__(self, records: Sequence[bytes]) -> None:
-        self._records = _validate_records(records)
-        self.item_count = len(self._records)
-        self.record_bytes = len(self._records[0])
+        validated = _validate_records(records)
+        # Single representation: ints serve grouped GF(256) and mask XOR.
+        # map() + native "little": XOR/GF(256) are bytewise, so the
+        # internal endian never changes answer bytes.
+        self._record_ints = tuple(
+            map(int.from_bytes, validated, repeat("little")))
+        self.item_count = len(validated)
+        self.record_bytes = len(validated[0])
         self.query_bytes = _mask_size(self.item_count)
 
     def validate_query_mask(self, query_mask: bytes) -> None:
@@ -115,14 +174,105 @@ class PirReferenceServer:
         if remainder and query_mask[-1] & ~((1 << remainder) - 1):
             raise ValueError("query mask sets bits beyond the database size")
 
+    def validate_gf256_query(self, coefficients: bytes) -> None:
+        """Side-effect-free shape check for a threshold query: exactly one
+        GF(256) coefficient per record, bounded total answer work."""
+        if not isinstance(coefficients, bytes) or len(coefficients) != self.item_count:
+            raise ValueError(
+                f"threshold query must be exactly {self.item_count} bytes")
+        if self.item_count * self.record_bytes > MAX_THRESHOLD_WORK_BYTES:
+            raise ValueError("database exceeds threshold-answer work cap")
+
+    @staticmethod
+    def threshold_2d_dimensions(item_count: int) -> tuple[int, int]:
+        """(rows, cols) grid for the 2D threshold query: rows=ceil(sqrt(n)),
+        cols=ceil(n/rows), so a query is rows+cols = O(sqrt(n)) bytes."""
+        _mask_size(item_count)
+        rows = math.isqrt(item_count - 1) + 1
+        return rows, (item_count + rows - 1) // rows
+
+    def validate_gf256_2d_query(self, query: bytes) -> None:
+        """Shape check for a 2D threshold query: row share || column share,
+        exactly rows+cols bytes, same total-work cap as the 1D mode."""
+        rows, cols = self.threshold_2d_dimensions(self.item_count)
+        if not isinstance(query, bytes) or len(query) != rows + cols:
+            raise ValueError(
+                f"2D threshold query must be exactly {rows + cols} bytes")
+        if self.item_count * self.record_bytes > MAX_THRESHOLD_WORK_BYTES:
+            raise ValueError("database exceeds threshold-answer work cap")
+
+    def answer_gf256_2d(self, query: bytes) -> bytes:
+        """Linear answer sum_ij row_i * col_j * record_ij in GF(256).
+
+        With degree-t Shamir shares of the target row/column one-hots as
+        row/col, each product is a degree-2t polynomial whose value at 0
+        is the target one-hot, so any 2t+1 answers interpolate at x=0 to
+        the target record; t or fewer shares are uniform in the model."""
+        self.validate_gf256_2d_query(query)
+        rows, cols = self.threshold_2d_dimensions(self.item_count)
+        row, col = query[:rows], query[rows:]
+        # Per-record coefficients row_i*col_j, truncated past item_count.
+        coeffs = b"".join(
+            col.translate(gf256_table(r)) for r in row)[:self.item_count]
+        return self._gf256_linear_answer(coeffs)
+
+    def _gf256_linear_answer(self, coeffs: bytes) -> bytes:
+        """sum_i coeff_i*record_i, grouping records by coefficient.
+
+        Only <=255 nonzero GF(256) coefficients exist, so XOR same-
+        coefficient records first and scale <=255 aggregates instead of
+        translating every record (identical by distributivity)."""
+        # List indexed by coefficient: no hashing/dict.get per record.
+        groups = [0] * 256
+        # Branchless grouping: groups[0] accumulates coeff-0 records
+        # and is ignored below; dropping the per-record branch and
+        # zip strict check speeds the 4096-iteration loop.
+        for coeff, record in zip(coeffs, self._record_ints):
+            groups[coeff] ^= record
+        # Nibble split: coeff = lo XOR (hi << 4) in GF(256), so combine
+        # groups by nibble and scale <=30 aggregates instead of <=254
+        # (identical by distributivity; scaling conversions dominate).
+        lo_groups = [0] * 16
+        hi_groups = [0] * 16
+        for coeff in range(1, 256):
+            aggregate = groups[coeff]
+            if aggregate:
+                lo_groups[coeff & 15] ^= aggregate
+                hi_groups[coeff >> 4] ^= aggregate
+        acc = lo_groups[1]
+        for nibble in range(2, 16):
+            aggregate = lo_groups[nibble]
+            if aggregate:
+                acc ^= int.from_bytes(
+                    aggregate.to_bytes(self.record_bytes, "little").translate(
+                        gf256_table(nibble)), "little")
+        for nibble in range(1, 16):
+            aggregate = hi_groups[nibble]
+            if aggregate:
+                acc ^= int.from_bytes(
+                    aggregate.to_bytes(self.record_bytes, "little").translate(
+                        gf256_table(nibble << 4)), "little")
+        return acc.to_bytes(self.record_bytes, "little")
+
+    def answer_gf256(self, coefficients: bytes) -> bytes:
+        """Linear answer sum_i coeff_i * record_i in GF(256) (bytewise).
+
+        With Shamir shares of the one-hot vector as coefficients, any k
+        such answers interpolate at x=0 to the target record; fewer than
+        k shares are uniform and independent of the target."""
+        self.validate_gf256_query(coefficients)
+        return self._gf256_linear_answer(coefficients)
+
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
-        result = bytearray(self.record_bytes)
-        for index, record in enumerate(self._records):
-            if _is_bit_set(query_mask, index):
-                for offset, value in enumerate(record):
-                    result[offset] ^= value
-        return bytes(result)
+        # Expand mask to 0/1 selector bytes (C join over a 256-entry
+        # table) and let compress/reduce select and XOR in C loops
+        # instead of a per-record Python loop with div/mod bit tests.
+        # Selector may exceed item_count; compress stops at the
+        # shorter record tuple and validation rejects excess bits.
+        bits = b"".join(map(_MASK_BIT_TABLE.__getitem__, query_mask))
+        acc = reduce(xor, compress(self._record_ints, bits), 0)
+        return acc.to_bytes(self.record_bytes, "little")
 
 
 @dataclass(frozen=True, slots=True)

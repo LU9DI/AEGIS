@@ -200,3 +200,71 @@ def test_collusion_distinguisher_probe_n64():
     assert r["leaking_pairs"] == ["AB", "CD"]  # intra-pair collusion only
     for pair in ("AC", "AD", "BC", "BD"):
         assert r["collusion_2_of_4"][pair]["leakage"] is False
+
+
+def _gf_mul_naive(a: int, b: int) -> int:
+    result = 0
+    while b:
+        if b & 1:
+            result ^= a
+        a = (a << 1) ^ (0x11D if a & 0x80 else 0)
+        a &= 0xFF
+        b >>= 1
+    return result
+
+
+class GroupedCoefficientAnswerTests(unittest.TestCase):
+    """Grouped answer must equal the naive per-record formula exactly."""
+
+    def _naive(self, coeffs, records):
+        acc = bytearray(len(records[0]))
+        for coeff, record in zip(coeffs, records, strict=True):
+            for i, byte in enumerate(record):
+                acc[i] ^= _gf_mul_naive(coeff, byte)
+        return bytes(acc)
+
+    def test_1d_and_2d_match_naive(self):
+        rng = random.Random(20261214)
+        for n in (1, 2, 63, 64, 65, 100, 257):
+            records = tuple(rng.randbytes(13) for _ in range(n))
+            server = PirReferenceServer(records)
+            rows, cols = server.threshold_2d_dimensions(n)
+            for trial in range(6):
+                coeffs = bytearray(rng.randbytes(n))
+                if trial == 0:
+                    coeffs[0] = 0
+                    if n > 1:
+                        coeffs[1] = 1
+                self.assertEqual(server.answer_gf256(bytes(coeffs)),
+                                 self._naive(coeffs, records), f"1D n={n}")
+                query = bytearray(rng.randbytes(rows + cols))
+                if trial == 0:
+                    query[0] = 0  # zero row
+                if trial == 1:
+                    query[0] = 1
+                    query[rows] = 1  # coeff 1 at (0,0)
+                expanded = [_gf_mul_naive(query[i // cols], query[rows + i % cols])
+                            for i in range(n)]
+                self.assertEqual(server.answer_gf256_2d(bytes(query)),
+                                 self._naive(expanded, records), f"2D n={n}")
+
+
+class SingleRepresentationMaskTests(unittest.TestCase):
+    """Mask answer over int records must equal naive bytewise XOR."""
+
+    def test_mask_matches_naive(self):
+        rng = random.Random(20261214)
+        for n in (1, 7, 8, 9, 63, 65, 257):
+            records = tuple(rng.randbytes(13) for _ in range(n))
+            server = PirReferenceServer(records)
+            for _ in range(6):
+                mask = bytearray(rng.randbytes((n + 7) // 8))
+                if n % 8:
+                    mask[-1] &= (1 << (n % 8)) - 1
+                acc = bytearray(13)
+                for i, record in enumerate(records):
+                    if mask[i // 8] & (1 << (i % 8)):
+                        for j, byte in enumerate(record):
+                            acc[j] ^= byte
+                self.assertEqual(server.answer(bytes(mask)), bytes(acc), f"n={n}")
+            self.assertFalse(hasattr(server, "_records"))

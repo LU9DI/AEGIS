@@ -128,3 +128,646 @@ intra-par corrigido neste componente (limiar de conluio 2→3 de 4), ao
 custo da disponibilidade 1-bizantina do #153. Comando: `PYTHONPATH=src
 python3 -m unittest tests.test_pir_rpc.ExperimentalSharedMaskProbeTests
 tests.test_pir_rpc.ExperimentalSharedPirTests` (5 testes, ~2 s).
+
+## PIR shared-mask reutilizável N servidores — limiar pré-fixado (2026-12-13 noite, antes de implementar/rodar; só local, push de manhã)
+Consolidar o componente do #154 (fixo em 4) como caminho real reutilizável:
+recuperação shared-mask genérica para N=3..8 réplicas (máscaras frescas
+uniformes, XOR = one-hot; tag época+índice, snapshot pinado, abort
+fail-closed), API antiga de 4 servidores preservada delegando à genérica,
+e validação de endpoints/autoridade/snapshot deduplicada num único helper
+usado pelos caminhos redundante e shared-mask (sem cópias divergentes).
+Sem claim de privacidade/ZK/maturidade; conluio N/N, metadados e
+observabilidade do abort fora do escopo. Tradeoff mantido: 1 faltosa aborta.
+Limiar, aprovação exige TODOS: honesto N=3,5,8 com n=32, 16 índices cada
+= 48/48 corretos, collusion_threshold=N-1, server_ids com N entradas,
+query 4 B e resposta 20 B/servidor; distinguisher N=5, n=16, 2000
+amostras: XOR total = one-hot 2000/2000, recuperação por qualquer
+subconjunto de tamanho 2..4 (25 subconjuntos) ≤3/2000 cada, controle
+positivo par antigo 2-servidores 2000/2000; 1 réplica faltosa em N=5,
+5 posições × 2 transformações (flip dado, flip tag) × 2 índices = abort
+20/20 sem registro; config inválida (N=2, id duplicado, autoridade =
+transporte) 3/3 rejeitada com 0 requests aceitos; regressão: testes
+existentes shared-mask + redundante + integração experimental verdes.
+Abaixo = reprovado, reportado como tal.
+Resultado ciclo 1 (2026-12-13 noite, local): APROVADO — honesto N=3/5/8
+48/48 (threshold N-1, query 4 B, resposta 20 B), distinguisher N=5
+subconjuntos 25/25 ≤3/2000 e XOR total 2000/2000 vs controle positivo
+par antigo 2000/2000, abort 1 faltosa em N=5 20/20, config inválida 3/3
+com 0 requests; regressão shared/redundante/integração verde (21 testes,
+~9 s). API de 4 do #154 preservada delegando à genérica N=3..8;
+validação única `_validate_experimental_retrieval` nos dois caminhos.
+Sem claim de privacidade/ZK. Push/PR pendente para a manhã (sem cards).
+
+## Benchmark shared-mask privacidade/desempenho/conluio — limiar pré-fixado (2026-12-13 noite, antes de implementar/rodar; só local)
+Script reproduzível `experiments/pir_shared_mask_benchmark.py --check`
+(loopback, dado 32 B, tag 16 B): n∈{64,1024,4096} × N∈{3,4,5,8} × 20
+recuperações/config no caminho real genérico; probe de conluio N=4 e N=5
+(n=16, 2000 amostras, todos subconjuntos próprios ≥2) com controle
+positivo par antigo; abort com 1 faltosa N=4. Saída JSON versionada.
+Sem claim de privacidade/ZK: probe é regressão empírica do XOR de
+subconjuntos, não prova; metadados/tempo fora do escopo.
+Limiar, aprovação exige TODOS: correção 240/240; bytes exatos por
+servidor query=ceil(n/8), resposta=48, total=N×(query+48); latência
+p95 ≤250 ms em toda config e mediana (n=4096,N=8) ≤100 ms; recuperação
+máxima por subconjunto ≤3/2000 (N=4 e N=5) vs controle positivo
+2000/2000; abort 16/16 sem registro. Abaixo = reprovado, como tal.
+Correção pré-medição: n=8192 excede MAX_RECORDS=4096 do componente;
+trocado por 4096 antes de qualquer resultado (1ª execução abortou na
+validação, sem medir nada).
+Resultado ciclo 2 (2026-12-13 noite, local): APROVADO — correção 240/240
+(n=64/1024/4096 × N=3/4/5/8 × 20), bytes exatos (query 8/128/512,
+resposta 48; total máx 4480 B em n=4096,N=8), p95 máx 93,1 ms
+(≤250) e mediana n=4096,N=8 73,8 ms (≤100); conluio recuperação máx
+0/2000 (N=4) e 1/2000 (N=5) vs controle positivo 2000/2000; abort
+16/16. Artefatos: experiments/pir_shared_mask_benchmark.py (--check) e
+experiments/pir-shared-mask-benchmark.json. Auditoria: suíte
+test_pir_rpc+fail_closed 62/63 local; 1 erro pré-existente de ambiente
+(`cryptography` ausente neste VM, teste de manifest Ed25519), sem relação
+com este ciclo — CI deve confirmar. Sem claim de privacidade/ZK.
+Push/PR pendente para a manhã (sem cards).
+
+## Transporte autenticado experimental no shared-mask — limiar pré-fixado (2026-12-13 noite, antes de implementar/rodar; só local)
+Lacuna: HMAC/replay do RPC existem, mas o caminho shared-mask aceita modo
+TLS-anônimo sem PSK, a resposta não é vinculada à query/sessão da
+recuperação e não há prova ponta-a-ponta contra MITM ativo nesse caminho.
+Ciclo: entrada autenticada opt-in exigindo PSK distinta por réplica
+(rejeita TLS-anônimo antes de enviar), sessão fresca por recuperação +
+digest da query ecoados e MACados na resposta, abort sem registro em
+qualquer falha; formato legado intacto. Sem claim de privacidade/ZK,
+sem confidencialidade (HMAC não cifra), réplica com a própria chave e
+conluio N/N fora do escopo.
+Limiar, aprovação exige TODOS (N=4, n=64, loopback, proxy MITM real):
+honesto via proxy íntegro 64/64; adulteração de 1 byte na resposta
+16/16 abort sem registro; adulteração de 1 byte no request 16/16 abort
+sem registro e 0 requests aceitos a mais na réplica alvo; replay de
+request capturado (mesma réplica e cruzado) 16/16 rejeitado sem
+resposta; replay de resposta antiga em recuperação nova 16/16 abort;
+troca de respostas entre réplicas 16/16 abort; reflexão request→resposta
+16/16 abort; config sem PSK/chave repetida/autoridade=transporte 3/3
+rejeitada com 0 requests. Controle positivo: proxy íntegro entrega e
+cada adulteração altera os bytes no fio (assert no proxy). Regressão:
+test_pir_rpc + test_pir_remote_fail_closed verdes, exceto erro
+pré-existente de ambiente `cryptography` ausente (manifest Ed25519).
+Abaixo = reprovado, reportado como tal.
+Resultado ciclo 3 (2026-12-13 noite, local): APROVADO —
+`retrieve_experimental_pir_shared_mask_authenticated` (PSK distinta
+obrigatória, sessão fresca + digest da query ecoados sob MAC, abort sem
+registro; legado intacto). Honesto via proxy MITM 64/64
+(authenticated_messages=8); adulteração resposta 16/16, request 16/16
+(alvo +0 aceitos), replay request mesma/cruzada 16/16 sem resposta,
+replay resposta 16/16, troca entre réplicas 16/16, reflexão 16/16,
+config inválida 3/3 com 0 requests; controle positivo: proxy íntegro
+entrega 64/64 e `altered`=16/16 nas adulterações. Regressão
+test_pir_rpc+fail_closed 68/69; 1 erro pré-existente de ambiente
+(`cryptography` ausente neste VM, manifest Ed25519) — CI deve confirmar.
+HMAC autentica, não cifra; sem claim de privacidade/ZK. Push/PR manhã.
+
+## Transporte autenticado+cifrado no shared-mask — limiar pré-fixado (2026-12-13 noite, antes de implementar/rodar; só local)
+Lacuna: ciclo 3 autentica (HMAC) mas não cifra; observador passivo dos
+N fluxos lê as N máscaras em claro e XORa = índice, equivalente a
+conluio N/N via rede, sem tocar réplica alguma.
+Ciclo: entrada opt-in exigindo, por réplica, TLS verificado (CA+hostname,
+TLS≥1.2, já imposto no endpoint) E PSK HMAC distinta E server_hostname
+explícito distinto por réplica (cert de outra réplica não serve), sobre
+a sessão/digest do ciclo 3; legado e ciclo 3 intactos. Sem claim de
+privacidade/ZK: metadados (tamanhos/tempo/endpoints), réplica com a
+própria chave e conluio N/N de réplicas fora do escopo.
+Limiar, aprovação exige TODOS (N=4, n=64, loopback, proxy de captura
+bruta nos 4 fluxos, certs locais via openssl): honesto via proxy 64/64;
+observador passivo com os 4 fluxos capturados recupera o índice 0/64
+pelo decodificador que no controle positivo (HMAC em claro, mesmo
+proxy) recupera 16/16; plaintext do registro e marcadores do envelope
+(`"query"`) ausentes das capturas 64/64; comprimentos capturados
+cliente→réplica e réplica→cliente idênticos entre alvos (sem vazamento
+de tamanho por alvo); adulteração de 1 byte na resposta cifrada 16/16
+abort sem registro; troca de cert entre réplicas (hostname de outra)
+4/4 abort; CA errada 4/4 abort; config PSK-sem-TLS, TLS-sem-PSK e
+hostname repetido 3/3 rejeitada com 0 requests aceitos a mais.
+Regressão: test_pir_rpc + test_pir_rpc_tls + test_pir_remote_fail_closed
+verdes, exceto erro pré-existente de ambiente `cryptography` ausente
+(manifest Ed25519). Abaixo = reprovado, reportado como tal.
+Resultado ciclo 4 (2026-12-13 noite, local): APROVADO —
+`retrieve_experimental_pir_shared_mask_authenticated_encrypted` (TLS
+verificado + PSK distinta + hostname distinto por réplica, sobre
+sessão/digest do ciclo 3; legado/ciclo 3 intactos). Honesto via proxy
+de captura bruta 64/64; observador passivo com os 4 fluxos recupera
+0/64 vs controle positivo em claro 16/16 pelo mesmo decodificador;
+plaintext/`"query"` ausentes 64/64; comprimentos capturados fixos por
+réplica entre alvos; tamper 1 byte na resposta cifrada 16/16 abort
+(altered=16/16); troca de hostname/cert entre réplicas 4/4 e CA errada
+4/4 abort; config PSK-sem-TLS/TLS-sem-PSK/hostname repetido 3/3
+rejeitada com 0 requests. Regressão test_pir_rpc+tls+fail_closed
+84/85; 1 erro pré-existente de ambiente (`cryptography` ausente,
+manifest Ed25519) — CI deve confirmar. Metadados e conluio N/N de
+réplicas fora do escopo; sem claim de privacidade/ZK. Push/PR manhã.
+
+## PIR limiar k-de-N (Shamir GF(256)) tolerante a falhas — limiar pré-fixado (2026-12-13 noite, antes de implementar/rodar; só local)
+Gargalo: shared-mask XOR exige N/N respostas íntegras; 1 réplica mentirosa
+(com a própria chave) ou fora do ar aborta toda recuperação (DoS por 1).
+Ciclo: entrada opt-in sobre TLS verificado+PSK distinta+hostname distinto
+(ciclo 4), N=5, k=3: query de cada réplica é share Shamir GF(256) do
+vetor one-hot (x=1..N, polinômio grau k-1 fresco por registro), servidor
+opt-in (`allow_threshold_queries`, default off) responde Σ coeff_i·record_i
+em GF(256); cliente interpola em 0 todo subconjunto de k respostas com
+snapshot pinado e aceita só registro único com tag epoch+index válida;
+sem subconjunto válido = abort sem registro. Legado/ciclos 3-4 intactos.
+Custo declarado: query item_count bytes/réplica (8× a máscara de bits).
+Sem claim de privacidade/ZK: conluio ≥k, metadados e DoS >N-k fora.
+Limiar, aprovação exige TODOS (N=5, k=3, n=64, loopback TLS+PSK):
+honesto 64/64; 1 mentirosa (resposta adulterada, snapshot correto)
+20/20 sucesso (cada posição × 4 alvos); 2 mentirosas (=N-k) 20/20;
+3 mentirosas (>N-k) 10/10 abort sem registro; 2 fora do ar 10/10 sucesso;
+3 fora do ar 10/10 abort; consistência k-1=2 shares: todo índice
+candidato 64/64 compatível com os 2 shares (polinômio grau ≤2 por
+coordenada); servidor sem opt-in: query limiar rejeitada, 0 aceitos;
+config k<3/k≥N/PSK-sem-TLS/TLS-sem-PSK rejeitada antes de enviar.
+Regressão test_pir_rpc+tls+fail_closed verde, exceto erro pré-existente
+de ambiente `cryptography` ausente (manifest Ed25519). Abaixo=reprovado.
+Resultado ciclo 5 (2026-12-13 noite, local): APROVADO —
+`retrieve_experimental_pir_threshold_authenticated_encrypted` +
+`make_experimental_threshold_queries` + servidor opt-in
+`allow_threshold_queries` (default off, query GF(256) vinculada a
+sessão/digest com modo+x; legado/ciclos 3-4 intactos). N=5, k=3, n=64:
+honesto 64/64; 1 mentirosa 20/20 e 2 mentirosas (=N-k) 20/20 sucesso
+com registro correto; 3 mentirosas 10/10 abort; 2 fora do ar 10/10
+sucesso (replicas_answered=3), 3 fora 10/10 abort; shares k-1=2
+compatíveis com 64/64 candidatos; sem opt-in 0 aceitos; config
+k<3/k≥N/PSK-sem-TLS/TLS-sem-PSK rejeitada com 0 requests. Nota: flips
+idênticos de mentirosas podem cancelar na interpolação e reconstruir o
+registro correto tag-válido (observado na 1ª rodada); teste usa
+máscaras distintas por posição, cancelamento 0 em todo subconjunto.
+Custo: query 64 B/réplica (8× máscara). Regressão
+test_pir_rpc+tls+fail_closed 90/91; 1 erro pré-existente de ambiente
+(`cryptography` ausente, manifest Ed25519) — CI deve confirmar.
+Conluio ≥k/metadados fora; sem claim de privacidade/ZK. Push/PR manhã.
+
+## PIR limiar: saída antecipada por quorum (anti-blackhole) — limiar pré-fixado (2026-12-14 noite, antes de implementar/rodar; só local)
+Gargalo: ciclo 5 tolera N-k mentirosas/fora, mas `gather` espera TODAS;
+1-2 réplicas blackhole (aceitam TCP, nunca respondem) atrasam toda
+recuperação até o timeout (5s) mesmo com quorum k já respondido —
+DoS de latência por minoria, sem ganho: tag HMAC 128-bit do registro
+reconstruído já decide aceitação (forja desprezível), esperar as demais
+não acrescenta verificação.
+Ciclo: mesma entrada opt-in; coletar respostas conforme chegam, tentar
+subconjuntos k incrementalmente e aceitar/cancelar pendentes no 1º
+registro tag-válido único; sem quorum válido, esperar todas/timeout e
+abortar como hoje. `replicas_answered` = respostas pinadas recebidas até
+a aceitação (k..N). Legado/ciclos 3-5 intactos fora disso.
+Sem claim de privacidade/ZK: conluio ≥k, metadados (inclusive tempo de
+resposta/qual quorum fechou) e >N-k faltas fora do escopo.
+Limiar, aprovação exige TODOS (N=5, k=3, n=64, loopback TLS+PSK,
+timeout=5s): 2 blackhole (todo par) 10/10 sucesso correto em <1,0s cada;
+1 mentirosa + 1 blackhole (todo par ordenado) 20/20 sucesso <1,0s;
+honesto 64/64 correto (answered 3..5); 3 blackhole 5/5 abort sem
+registro (timeout=1s neste caso); 3 mentirosas segue abortando;
+após blackhole, recuperação honesta seguinte funciona (sem vazamento
+de tasks/conexões que quebre a próxima). Controle: código atual
+esperaria ~5s nos casos blackhole (timeout por endpoint).
+Regressão test_pir_rpc+tls+fail_closed verde, exceto erro pré-existente
+de ambiente `cryptography` ausente (manifest Ed25519). Abaixo=reprovado.
+Resultado ciclo 6 (2026-12-14 noite, local): APROVADO — coleta conforme
+chegada + subconjuntos k incrementais + cancelamento de pendentes no
+1º registro tag-válido (fail-fast se quorum impossível);
+`replicas_answered` = pinadas até aceitação. N=5, k=3, timeout=5s:
+2 blackhole 10/10 pares sucesso <1,0s (answered=3); 1 mentirosa +
+1 blackhole 20/20 ordenados <1,0s; honesto 64/64 (answered 3..5);
+3 blackhole 5/5 abort (timeout=1s); 3 mentirosas abort mantido;
+recuperação honesta pós-blackhole ok. Regressão
+test_pir_rpc+tls+fail_closed 93/94; 1 erro pré-existente de ambiente
+(`cryptography` ausente, manifest Ed25519) — CI deve confirmar.
+Conluio ≥k/metadados fora; sem claim de privacidade/ZK. Push/PR manhã.
+
+## PIR limiar 2D sublinear (linha×coluna) — limiar pré-fixado (2026-12-14 noite, antes de implementar/rodar; só local)
+Gargalo: ciclo 5/6 tolera faltas, mas query é O(n): n bytes/réplica
+(4096 B em n=4096, 8x a máscara de bits; domina banda vs resposta 48 B).
+Ciclo: entrada opt-in 2D sobre TLS+PSK+hostname (ciclo 4): grade
+rows=ceil(sqrt(n)) × cols=ceil(n/rows); share = Shamir GF(256) grau t da
+one-hot de linha ‖ idem coluna (query rows+cols bytes); servidor opt-in
+(mesmo `allow_threshold_queries`, modo novo vinculado a sessão/digest)
+responde Σ_ij R_i(x)·C_j(x)·record_ij; produto é grau 2t, logo qualquer
+2t+1 respostas interpolam em 0 ao registro e t shares são uniformes/
+independentes do alvo no modelo. t=2, N=8: reconstrução 5, tolera 3
+mentirosas/fora/blackhole (saída antecipada do ciclo 6 mantida), query
+16 B em n=64 (4x) e 128 B em n=4096 (32x). Custo declarado: 8 réplicas
+(vs 5), trabalho do servidor O(n·record) e resposta inalterados.
+Legado/ciclos 3-6 intactos. Sem claim de privacidade/ZK: conluio ≥3
+(t+1) reconstrói linha+coluna, metadados e >3 faltas fora do escopo.
+Limiar, aprovação exige TODOS (N=8, t=2, n=64, loopback TLS+PSK):
+honesto 64/64 com query_bytes=16; 3 mentirosas 20/20 (20 primeiros
+trios) sucesso correto; 4 mentirosas 10/10 (10 primeiros quartetos)
+abort sem registro; 3 blackhole 5/5 sucesso <1,0s (timeout=5s);
+4 fora do ar 5/5 abort; consistência t=2: todo candidato 64/64
+compatível com 2 shares (linha e coluna); unidade: query 16/17/128 B
+em n=64/65/4096 e reconstrução direta via servidor em n=65 e n=100
+(todos os alvos, subconjunto de 5 de 8); servidor sem opt-in rejeita
+modo 2D com 0 aceitos; query de comprimento errado rejeitada;
+config t<2 ou 2t+1≥N rejeitada antes de enviar (0 requests novos).
+Regressão test_pir_rpc+tls+fail_closed verde, exceto erro pré-existente
+de ambiente `cryptography` ausente (manifest Ed25519). Abaixo=reprovado.
+Resultado ciclo 7 (2026-12-14 noite, local): APROVADO —
+`retrieve_experimental_pir_threshold_2d_authenticated_encrypted` +
+`make_experimental_threshold_2d_queries` + servidor
+`answer_gf256_2d` (modo `gf256-shamir-2d-v1` vinculado a sessão/digest,
+mesmo opt-in; núcleo de coleta/saída antecipada compartilhado com o
+ciclo 6, 1D intacto). N=8, t=2, n=64: honesto 64/64 com query 16 B
+(4x menor; 128 B em n=4096, 32x; 17 B em n=65); 3 mentirosas 20/20
+sucesso, 4 mentirosas 10/10 abort; 3 blackhole 5/5 sucesso <1,0s,
+4 fora 5/5 abort; consistência t=2 64/64 candidatos; unidade n=65/100
+todos os alvos reconstruídos via servidor, comprimento errado
+rejeitado; sem opt-in 0 aceitos; config t<2/2t+1≥N rejeitada com
+0 requests novos. Regressão test_pir_rpc+tls+fail_closed 99/100;
+1 erro pré-existente de ambiente (`cryptography` ausente, manifest
+Ed25519) — CI deve confirmar. Custo: 8 réplicas, trabalho do servidor
+O(n·record) inalterado. Conluio ≥3/metadados fora; sem claim de
+privacidade/ZK. Push/PR manhã.
+
+## PIR limiar 2D: resposta do servidor agrupada por coeficiente — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo: query virou O(sqrt(n)) (ciclo 7), mas servidor faz translate
+GF(256) de record_bytes por registro: O(n·record) com constante alta
+(medido antes: mediana 11,3ms em n=4096×1024B, 2,6ms em 4096×48B,
+7 reps, loopback local). Coeficiente row_i·col_j só assume ≤255
+valores não-nulos: XORar registros de mesmo coeficiente primeiro e
+escalar ≤255 agregados dá resultado idêntico (distributividade GF),
+sem mudar protocolo/query/resposta/opt-in. Mesmo núcleo serve 1D.
+Sem claim de privacidade/ZK; tempo de resposta/metadados fora.
+Limiar, aprovação exige TODOS: equivalência exata vs fórmula ingênua
+independente em n=1/2/63/64/65/100/257 (queries aleatórias incl.
+coeficientes 0/1 forçados) p/ 2D e 1D; mediana (7 reps) ≥2,5x mais
+rápida em n=4096×1024B e ≥1,5x em n=4096×48B vs baseline acima;
+regressão test_pir_rpc+tls+fail_closed verde exceto erro pré-existente
+`cryptography` ausente. Abaixo=reprovado (reverter agrupamento).
+Resultado ciclo 8 (2026-12-14 noite, local): APROVADO —
+`_gf256_linear_answer` agrupado por coeficiente (≤255 translates)
+compartilhado por 1D/2D, coeficientes 2D via translate da coluna,
+registros pré-convertidos a int no construtor (custo: ~duplica
+memória do DB). Equivalência exata vs ingênua independente
+n=1/2/63/64/65/100/257, 6 trials, 1D+2D incl. coeff 0/1
+(test_pir_two_server 14/14). Mediana 7 reps: 4096×1024B
+11,3→2,05ms (5,51x ≥2,5x); 4096×48B 2,6→0,70ms (3,74x ≥1,5x).
+Regressão rpc+tls+fail_closed 99/100, 1 erro pré-existente
+`cryptography` ausente. Protocolo/query/resposta inalterados;
+sem claim privacidade/ZK. Push/PR manhã.
+
+## PIR servidor: representação única (sem duplicar DB) — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo: ciclo 8 aprovou 5,51x mas guarda `_records` (bytes) E
+`_record_ints`: memória medida (getsizeof profundo, n=4096)
+2,14x raw em 1024B e 3,61x em 48B; e `answer()` (máscara 2-servidor)
+ainda XORa byte a byte em Python: mediana 179ms (1024B) / 8,48ms
+(48B), 7 reps — ~100x o caminho GF agrupado (1,84/0,68ms).
+Hipótese: guardar só ints; máscara vira XOR de ints, GF inalterado.
+Protocolo/query/resposta inalterados; sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: equivalência exata máscara+1D+2D vs
+ingênua independente (n incl. não-múltiplo de 8); memória ≤1,15x raw
+(1024B) e ≤1,95x (48B); mediana 7 reps 2D ≤2,2ms/≤0,82ms (sem
+regredir >~20% vs 1,84/0,68) e máscara ≥10x (≤17,9/≤0,85ms);
+regressão rpc+tls+fail_closed verde exceto `cryptography` ausente.
+Abaixo=reprovado (reverter p/ representação dupla).
+Resultado ciclo 9 (2026-12-14 noite, local): APROVADO — servidor
+guarda só `_record_ints` (sem `_records`); máscara XORa ints.
+Equivalência exata máscara vs ingênua n=1/7/8/9/63/65/257 + 1D/2D
+existentes (test_pir_two_server 15/15). Memória 2,14→1,10x raw
+(1024B, ≤1,15) e 3,61→1,75x (48B, ≤1,95). Mediana de 3 medianas
+(7 reps, máquina ruidosa): 2D 1,98/0,70ms (≤2,2/≤0,82); máscara
+179→1,22ms (147x) e 8,48→0,84ms (10,1x ≥10x). Iterar só bits
+setados via int grande foi mais lento e revertido. Regressão
+rpc+tls+fail_closed 99/100, 1 erro pré-existente `cryptography`
+ausente. Protocolo inalterado; sem claim privacidade/ZK. Push/PR manhã.
+
+## PIR cliente 1D: geração de shares via XOR de ints — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo: servidor caiu p/ 1,86ms (4096x1024B), mas gerar shares 1D
+no cliente custa mediana 6,02ms (N=8,k=3) e 18,23ms (k=7), 7 reps:
+loop Python por byte em make_experimental_threshold_queries
+(N*(k-1)*n iterações). Hipótese: XOR via int.from_bytes/to_bytes
+(little-endian, bit do alvo em 8*target) sobre os mesmos
+coeffs aleatórios e tabelas GF; protocolo/query/resposta e
+distribuição das shares inalterados. Sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: interpolação em x=0 de todo
+subconjunto de k shares = one-hot exato (n=1/7/64/257/4096,
+k=3 e k=7 quando válido) e shares 2D idem se tocadas; mediana
+7 reps ≤0,60ms (k=3, ≥10x) e ≤1,82ms (k=7, ≥10x); regressão
+test_pir_two_server+rpc+tls+fail_closed verde exceto erro
+pré-existente `cryptography` ausente. Abaixo=reprovado (reverter).
+Resultado ciclo 10 (2026-12-14 noite, local): APROVADO —
+`_one_hot_shamir_shares` compartilhado 1D/2D, XOR de ints
+little-endian sobre os mesmos coeffs OS-aleatórios. Todo
+subconjunto de k shares interpola p/ one-hot exato
+(n=1/7/64/257 k=3, n=64 k=7 em teste; n=4096 k=3/7 verificado
+no bench). Mediana de 3 medianas (7 reps): k=3 6,02→0,18ms
+(33x, ≤0,60); k=7 18,23→0,47ms (39x, ≤1,82); 2D bônus
+0,33→0,033ms. Regressão two_server+rpc+tls+fail_closed
+115/116, 1 erro pré-existente `cryptography` ausente.
+Protocolo/distribuição inalterados; sem claim privacidade/ZK.
+Push/PR manhã.
+
+## PIR servidor GF: agrupamento via loops C (sorted/groupby/reduce) — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo: shares cliente caíram p/ 0,18ms; servidor GF 1D segue
+1,87ms (4096x1024B) / 0,66ms (48B), mediana 7 reps. Perfil:
+loop Python de agrupamento por coeficiente em _gf256_linear_answer
+domina (~4096 iterações + dict.get por registro); translates são
+~254x1024B em C. Hipótese: sorted(zip(coeffs,range),key=itemgetter)
++ itertools.groupby + reduce(xor, map(getitem)) move agrupamento e
+XOR p/ loops C, mesmos grupos/escala GF. Protocolo/query/resposta
+inalterados; sem claim privacidade/ZK.
+Limiar, aprovação exige TODOS: equivalência exata vs ingênua
+independente 1D+2D (n=1/2/63/64/65/100/257, coeff 0/1 incl.);
+mediana 7 reps ≤0,93ms (1024B, ≥2x) e ≤0,33ms (48B, ≥2x);
+regressão two_server+rpc+tls+fail_closed verde exceto erro
+pré-existente `cryptography` ausente. Abaixo=reprovado (reverter).
+Resultado ciclo 11 (2026-12-14 noite, local): REPROVADO — sorted/
+groupby/reduce foi MAIS LENTO: mediana de 3 medianas (7 reps)
+3,69ms (1024B) e 2,98ms (48B) vs baseline 1,87/0,66ms (limiar
+≤0,93/≤0,33). Equivalência exata passou, mas código revertido ao
+agrupamento dict original conforme pré-registro. Pista p/ próximo
+ciclo (medida, não aplicada): grupos em lista de 256 ints deu
+1,70/0,52ms (1,1x/1,35x) — abaixo de 2x, exige limiar próprio.
+Sem claim privacidade/ZK. Push/PR manhã.
+
+## PIR servidor GF: grupos em lista[256] — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Pista do ciclo 11: lista de 256 ints deu 1,70/0,52ms vs baseline
+dict 1,87/0,66ms (4096 registros, 1024B/48B) = 1,1x/1,35x, abaixo
+dos 2x então exigidos. Hipótese: groups[coeff]^=record sem hash/
+dict.get; mesmos grupos/escala GF, protocolo inalterado.
+Limiar próprio, aprovação exige TODOS: equivalência exata vs
+ingênua independente 1D+2D (n=1/2/63/64/65/100/257, coeff 0/1
+incl.); mediana de 3 medianas (7 reps) ≤1,70ms (1024B, ≥1,10x) e
+≤0,56ms (48B, ≥1,18x); regressão two_server+rpc+tls+fail_closed
+verde exceto erro pré-existente `cryptography` ausente.
+Abaixo=reprovado (reverter). Sem claim privacidade/ZK.
+Resultado ciclo 12 (2026-12-14 noite, local): APROVADO — grupos em
+lista[256] em _gf256_linear_answer (acc=groups[1], escala só
+coeff 2..255 com agregado não-zero). Equivalência exata vs ingênua
+1D+2D n=1/2/63/64/65/100/257. Mediana de 3 medianas (7 reps):
+1,667ms (1024B, ≤1,70; 1,12x vs 1,87) e 0,525ms (48B, ≤0,56;
+1,26x vs 0,66). Regressão two_server+rpc+tls+fail_closed 115/116,
+1 erro pré-existente `cryptography` ausente. Protocolo inalterado;
+sem claim privacidade/ZK. Push/PR manhã.
+
+## PIR servidor GF: escala por nibbles (16+16) — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo pós-lista[256] (1,667ms 1024B / 0,525ms 48B): fase de
+escala = até 254 agregados x (to_bytes+translate+from_bytes
+~3,5us em 1024B) ~0,89ms, maior que o agrupamento. Hipótese:
+c = lo XOR (hi<<4) em GF(256), logo somar grupos por nibble
+(512 XORs de agregados) e escalar só 15+15 agregados (lo por l,
+hi por h<<4) é idêntico por distributividade. Protocolo/query/
+resposta inalterados; sem claim privacidade/ZK.
+Limiar (CPU ruidosa à noite: razão pareada A/B intercalada no
+mesmo processo, mediana de 3 medianas de 7 reps, baseline =
+implementação atual copiada no bench), aprovação exige TODOS:
+equivalência exata vs ingênua independente 1D+2D
+(n=1/2/63/64/65/100/257, coeff 0/1/16/255 incl.); razão
+baseline/novo >=1,25x (1024B) e >=1,05x (48B); regressão
+two_server+rpc+tls+fail_closed verde exceto erro pré-existente
+`cryptography` ausente. Abaixo=reprovado (reverter).
+Resultado ciclo 13 (2026-12-14 noite, local): APROVADO — escala
+por nibbles em _gf256_linear_answer (<=30 escalas vs <=254).
+Equivalência exata vs ingênua 1D+2D n=1/2/63/64/65/100/257,
+rb=1/48/257, coeff 0/1/16/255 incl. Razão pareada A/B (mediana
+de 3 medianas 7 reps): 1,298x (1024B, >=1,25) e 1,175x (48B,
+>=1,05); confirmação intercalada chamada-a-chamada 140 pares x3:
+mediana 2,55x/2,00x (absolutos inflados por contenção noturna).
+Regressão two_server+rpc+tls+fail_closed 115/116, 1 erro
+pré-existente `cryptography` ausente. Protocolo inalterado; sem
+claim privacidade/ZK. Push/PR manhã.
+
+## PIR servidor GF: agrupamento 4096 sem branch — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo pós-nibbles: loop de agrupamento 4096 iterações
+(`if coeff: groups[coeff] ^= record`, zip strict) domina a
+resposta GF. Hipótese: branchless `groups[coeff] ^= record`
+(groups[0] acumula e é ignorado; coeff 0 ~1/256) + zip sem
+strict remove branch/check por registro, mesmos grupos/escala.
+Alternativas medidas e descartadas na sonda: compress
+bit-plane/nibble e lo/hi direto multiplicam XORs (2-4x, mais
+lentos); unroll 2/4 sem ganho. Protocolo inalterado; sem
+claim privacidade/ZK.
+Limiar (CPU noturna ruidosa: razão pareada A/B intercalada em
+process_time, mediana de 5 ensaios de 40 pares, baseline =
+implementação atual copiada no bench), aprovação exige TODOS:
+equivalência exata vs ingênua independente 1D+2D
+(n=1/2/63/64/65/100/257, coeff 0/1/16/255 incl.); razão
+baseline/novo >=1,03x (1024B) e >=1,04x (48B), 4096 registros;
+regressão two_server+rpc+tls+fail_closed verde exceto erro
+pré-existente `cryptography` ausente. Abaixo=reprovado (reverter).
+Resultado ciclo 14 (2026-12-14 noite, local): APROVADO —
+agrupamento branchless em _gf256_linear_answer (groups[0]
+ignorado). Equivalência exata vs ingênua 1D+2D
+n=1/2/63/64/65/100/257, rb=1/48/257, coeff 0/1/16/255 incl.
+Razão pareada process_time (mediana de 5 ensaios de 40 pares):
+1,038x (1024B, >=1,03) e 1,086x (48B, >=1,04). Regressão
+two_server+rpc+tls+fail_closed 115/116, 1 erro pré-existente
+`cryptography` ausente. Protocolo inalterado; sem claim
+privacidade/ZK. Push/PR manhã.
+
+## PIR servidor máscara: XOR via compress/reduce C — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo pós-branchless GF (~1,01/0,41ms): answer() máscara 2-servidores
+é o maior custo do servidor, 1,256ms (4096x1024B) / 0,819ms (48B),
+mediana 7x20 process_time; loop Python 4096 iter. c/ chamada
+_is_bit_set (div/mod) por registro. Hipótese: expandir máscara p/
+bytes 0/1 via tabela[256] pré-computada (join C) e
+reduce(xor, compress(record_ints, bits), 0) move seleção+XOR p/
+loops C; mesmos registros selecionados, protocolo/query/resposta
+inalterados. Sonda: 0,542/0,209ms (2,3x/3,9x); bits-int e byte-loop
+mais lentos que compress. Sem claim privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de 5
+ensaios de 40 pares, baseline = implementação atual copiada no
+bench), aprovação exige TODOS: equivalência exata vs ingênua
+independente (n=1/2/7/8/9/63/64/65/257, rb=1/48/257, máscaras
+zero/cheia/aleatória, bits além de n rejeitados como hoje); razão
+baseline/novo >=1,80x (1024B) e >=2,50x (48B), 4096 registros;
+regressão two_server+rpc+tls+fail_closed verde exceto erro
+pré-existente `cryptography` ausente. Abaixo=reprovado (reverter).
+Resultado ciclo 15 (2026-12-14 noite, local): APROVADO — answer()
+expande máscara via tabela[256] e reduce(xor, compress(...), 0);
+_is_bit_set removido (sem outros usos). Equivalência exata vs
+ingênua n=1/2/7/8/9/63/64/65/257, rb=1/48/257, zero/cheia/aleatória,
+excesso rejeitado. Razão pareada process_time (mediana 5x40 pares,
+baseline conservador c/ bit-test inline, sem chamada de função):
+2,045x (1024B, >=1,80) e 3,143x (48B, >=2,50). Regressão
+two_server+rpc+tls+fail_closed 119/119 + 44 subtests (venv c/
+cryptography). Protocolo inalterado; sem claim privacidade/ZK.
+Push/PR manhã.
+
+## PIR demo público (pir.py): answer/recover via compress/int — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo pós-answer 2-3x: servidor GF agrupamento é piso Python
+(unroll/sort/bit-plane/nibble-plane sondados, 1,2-4x mais lentos);
+o caminho público `aegis-pir-demo` (pir.py) ficou para trás:
+answer_query loop aninhado byte a byte 221,6ms (4096x1024B) /
+10,6ms (48B) e recover_record genexpr por byte, vs 0,47/0,21ms
+do servidor. Hipótese: mesma técnica do ciclo 15 (tabela[256]
+máscara->seletores, compress+reduce(xor) sobre int.from_bytes
+dos selecionados) + recover via XOR de ints; validação/mensagens
+e protocolo inalterados. Sonda: 4,29/0,55ms. Sem claim
+privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de 5
+ensaios, pares adaptados ao custo baseline, baseline =
+implementação atual copiada no bench), aprovação exige TODOS:
+equivalência exata vs ingênua independente (n=1/2/7/8/9/63/64/65/
+257, rb=1/48/257, máscaras zero/cheia/aleatória, excesso e
+validações rejeitados como hoje; recover idem); razão
+baseline/novo >=20x (1024B) e >=8x (48B), 4096 registros;
+regressão test_pir+two_server+rpc+tls+fail_closed verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 16 (2026-12-14 noite, local): APROVADO —
+answer_query via tabela[256]+compress/reduce(xor, int.from_bytes)
+e recover_record via XOR de ints; validação inalterada.
+Equivalência exata vs ingênua n=1/2/7/8/9/63/64/65/257,
+rb=1/48/257, zero/cheia/aleatória, rejeições idem. Razão pareada
+process_time (mediana 5 ensaios; baseline ingênuo sem validação,
+conservador): 41,31x (1024B, >=20) e 8,84x (48B, >=8).
+Regressão pir+two_server+rpc+tls+fail_closed 128/128 + 60
+subtests (venv). Protocolo inalterado; sem claim privacidade/ZK.
+Push/PR manhã.
+
+## PIR demo público (pir.py): validação set/map + map(int) little-endian — limiar pré-fixado (2026-12-14 noite, antes de implementar; só local)
+Gargalo pós-ciclo 16: answer_query segue maior custo PIR,
+3,54ms (4096x1024B) / 1,00ms (48B), mediana process_time, vs
+0,45/0,21ms servidor c/ ints pré-computados; validação varre
+4096 registros 2x em Python (all isinstance + any len, ~0,39/
+0,46ms) e genexpr int.from_bytes por selecionado. Hipótese:
+set(map(type))+issubclass (preserva subclasse de bytes) e
+set(map(len)) movem varredura p/ C; map(int.from_bytes,
+compress(...), repeat("little")) elimina genexpr e usa endian
+nativo (XOR byte a byte é invariante a endian; to_bytes
+"little" devolve mesmos bytes). Sonda: 2,73/0,57ms
+(1,30x/1,76x). Validação/mensagens/protocolo inalterados.
+Sem claim privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios de 40 pares, baseline = implementação atual copiada
+no bench incl. validação), aprovação exige TODOS: equivalência
+exata vs ingênua independente (n=1/2/7/8/9/63/64/65/257,
+rb=1/48/257, máscaras zero/cheia/aleatória, subclasse de bytes
+aceita, não-bytes/comprimentos mistos/excesso rejeitados como
+hoje); razão baseline/novo >=1,18x (1024B) e >=1,55x (48B),
+4096 registros; regressão test_pir+two_server+rpc+tls+
+fail_closed verde. Abaixo=reprovado (reverter).
+Resultado ciclo 17 (2026-12-14 noite, local): APROVADO —
+validação via set(map(type))/set(map(len)) e answer via
+map(int.from_bytes, compress(...), repeat("little")).
+Equivalência exata vs ingênua n=1/2/7/8/9/63/64/65/257,
+rb=1/48/257, zero/cheia/aleatória; subclasse aceita,
+não-bytes/mistos/excesso rejeitados. Razão pareada
+process_time (mediana 5x40 pares, baseline anterior incl.
+validação): 1,511x (1024B, >=1,18) e 1,820x (48B, >=1,55).
+Regressão pir+two_server+rpc+tls+fail_closed 128/128 + 60
+subtests (venv). Protocolo inalterado; sem claim
+privacidade/ZK. Push/PR manhã.
+
+Ciclo 18 (2026-12-14, local): gargalo = PirReferenceServer.__init__
+(pir_two_server.py), 4096 registros: 2,07ms (48B)/11,70ms (1024B);
+validação em loop Python+any() = 1,11/0,79ms e ints via genexpr
+int.from_bytes "big" = 0,68/12,08ms. Hipótese: fast-path de
+validação set(map(type))/set(map(len)) em C (fallback p/ loop
+original preserva mensagens/índice/precedência exatas) + ints via
+map(int.from_bytes, ..., repeat("little")) (XOR/GF256 byte a byte
+invariantes a endian; representação interna, respostas idênticas).
+Sonda fast: 0,74/8,46ms. Sem claim privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios de 20 pares, baseline = init atual copiado no bench),
+aprovação exige TODOS: equivalência exata answer/gf256/gf256_2d
+vs ingênua independente (n=1/2/7/8/9/63/64/65/257, rb=1/48/257,
+máscaras/coefs zero/cheia/aleatórios); erros idênticos (mensagem
++índice: não-bytes, len 0/excesso, mistos, DB excesso, subclasse
+aceita); razão baseline/novo >=1,90x (48B) e >=1,20x (1024B);
+regressão pir+two_server+rpc+tls+fail_closed verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 18 (2026-12-14, local): APROVADO — fast-path
+set(map(type))/set(map(len)) c/ fallback loop original + ints
+map/little em pir_two_server. Equivalência exata answer/gf256/
+gf256_2d vs ingênua n=1/2/7/8/9/63/64/65/257, rb=1/48/257;
+erros idênticos c/ índice, subclasse aceita. Razão pareada
+process_time (mediana 5x20 pares, baseline init anterior):
+2,614x (48B, >=1,90) e 1,408x (1024B, >=1,20), 4096 registros.
+Regressão venv: two_server+rpc+tls+fail_closed 116/116 e
+test_pir 8/8 (leakage_probe lento pré-existente fora; módulo
+pir.py intocado). Protocolo inalterado; sem claim
+privacidade/ZK. Push/PR manhã.
+
+## PIR cliente shared-mask: máscaras/combinação via XOR de ints — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo cliente pós-servidor: make_experimental_shared_masks deriva a
+última máscara em loop Python por byte (N-1 x mask_size) e
+_shared_mask_retrieve combina respostas idem (N x record_bytes).
+Sonda: máscaras N=8/n=4096 0,322->0,030ms; combinar 8x1040B
+0,735->0,012ms via int.from_bytes/to_bytes "little" (XOR byte a
+byte invariante a endian). Mesma distribuição (N-1 uniformes
+independentes c/ excesso zerado, última derivada), protocolo/
+mensagens inalterados. Sem claim privacidade/ZK; conluio N/N e
+metadados fora do escopo.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios, baseline = implementação atual copiada no bench),
+aprovação exige TODOS: XOR das N máscaras = one-hot exato e bits
+de excesso zero (n=1/7/8/9/63/64/65/257/4096, N=3..8, alvos
+extremos); combinação idêntica à ingênua (rb=1/48/257/1040);
+razão >=3,0x máscaras (N=8,n=4096) e >=5,0x combinação
+(8x1040B); regressão distinguisher shared-mask + pir_rpc verde
+(controle positivo intra-par do probe existente detectado).
+Abaixo=reprovado (reverter).
+Resultado ciclo 19 (2026-12-14, local): APROVADO — última máscara
+e combinação de respostas via XOR de ints little-endian.
+Equivalência: XOR=one-hot e excesso zero n=1/7/8/9/63/64/65/
+257/4096 x N=3..8 x alvos extremos/meio; combinação idêntica
+rb=1/48/257/1040. Razão pareada process_time (mediana 5
+ensaios): máscaras 10,34x (>=3,0), combinação 58,0x (>=5,0).
+Regressão shared-mask probe/distinguisher/shared/generic
+10/10 (controle positivo intra-par detectado no probe).
+Protocolo inalterado; sem claim privacidade/ZK. Push/PR manhã.
+
+
+## PIR limiar: verificação incremental c/ cache Lagrange/escala — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo sob respostas faltosas (sem saída antecipada):
+_retrieve_threshold_core reverifica TODOS os subconjuntos
+C(m,k) a cada chegada, recalculando Lagrange O(k^2) e
+translate/int por resposta/subconjunto (N=8,k=5: 84
+verificações de subconjunto até m=8). Hipótese: verificar só
+subconjuntos que contêm >=1 resposta nova do lote (união =
+todos os subconjuntos, mesma semântica de ambiguidade/abort),
+cache de Lagrange por conjunto de x e de resposta escalada
+(x,lagrange) como int little-endian. Sonda sequência
+faltosas-primeiro: 2,09->1,41ms. Sem claim privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios, baseline = reverificação total copiada no bench),
+aprovação exige TODOS: conjunto de registros tag-válidos
+idêntico ao ingênuo em cada m (honesto, 3 faltosas-primeiro,
+ambiguidade 2 registros tag-válidos construída, k=3/5,
+rb=64/1040); razão >=1,25x na sequência faltosas-primeiro
+(N=8,k=5,rb=1040, chegadas uma a uma); regressão threshold
+1D+2D verde. Abaixo=reprovado (reverter).
+Resultado ciclo 20 (2026-12-14, local): APROVADO — verificação
+incremental por lote (subconjuntos c/ >=1 resposta nova) +
+cache Lagrange por conjunto-x + cache resposta escalada
+(x,lagrange) int little-endian, helper _lagrange_at_zero.
+Equivalência conjunto tag-válido vs ingênuo em cada fronteira
+de lote (1 e 3): honesto/faltosas-primeiro k=3/5 rb=64/1040,
+ambiguidade construída 2 registros (k=3) detectada igual.
+Razão pareada faltosas-primeiro N=8/k=5/rb=1040: 1,517x
+(>=1,25; ensaios 1,45-1,57). Regressão threshold 1D+2D 12/12.
+Semântica ambiguidade/abort inalterada; sem claim
+privacidade/ZK. Push/PR manhã.
+
+## PIR autoridade: augment via cópia de HMAC pré-fixado — limiar pré-fixado (2026-12-14, antes de implementar; só local)
+Gargalo setup autoridade: augment_records_experimental chama
+hmac.new por registro (4096 registros: 13,2ms/48B, 22,0ms/
+1024B), reprocessando chave+domínio+época a cada tag.
+Hipótese: um hmac.HMAC da stdlib pré-alimentado c/
+domínio+época, .copy() por registro + update índice/len/dado
+(mesma primitiva, mesmos bytes de tag; sem reimplementar
+HMAC — sonda c/ pads manuais descartada por isso, e
+hmac.digest C foi mais lento: 13,8/22,7ms). Sonda copy:
+8,9/17,3ms. Validação/mensagens inalteradas. Sem claim
+privacidade/ZK.
+Limiar (razão pareada A/B intercalada process_time, mediana de
+5 ensaios, baseline = augment atual copiado no bench, 4096
+registros), aprovação exige TODOS: tags idênticas às de
+_experimental_tag ingênuo (n=1/8/257/4096, rb=1/48/257/1024,
+épocas 0/2^64-1); erros idênticos (vazio, não-bytes, mistos,
+excesso); razão >=1,25x (48B) e >=1,10x (1024B); regressão
+pir_rpc experimental verde. Abaixo=reprovado (reverter).
+Resultado ciclo 21 (2026-12-14, local): APROVADO — augment via
+hmac.HMAC stdlib pré-alimentado (domínio+época) copiado por
+registro. Tags idênticas ao ingênuo n=1/8/257/4096,
+rb=1/48/257/1024, épocas 0/2^64-1; rejeições idênticas.
+Razão pareada 4096 registros: 1,369x (48B, >=1,25) e 1,252x
+(1024B, >=1,10). Regressão integração+redundante 11/11;
+auditoria final transporte autenticado+two_server+
+fail_closed 27/27. Negativos registrados na sonda:
+hmac.digest C mais lento e pads HMAC manuais descartados
+(reimplementação de primitiva). Sem claim privacidade/ZK.
+Push/PR manhã.
