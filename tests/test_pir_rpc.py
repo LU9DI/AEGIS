@@ -2590,7 +2590,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         # Helper: 2/2 attempts even when the first succeeds.
         frame = hybrid_kem_seal(pk_a, {"a": 1}, _REQUEST_DOMAIN)
         calls = 0
-        real_open = pir_rpc._hybrid_kem_open_prepared
+        real_open = pir_rpc._hybrid_kem_open_parsed
         def counting_open(*args):
             nonlocal calls
             calls += 1
@@ -2599,7 +2599,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             pir_rpc._prepare_hybrid_private_key(sk)
             for sk in (sk_a, sk_a2))
         with mock.patch.object(
-                pir_rpc, "_hybrid_kem_open_prepared",
+                pir_rpc, "_hybrid_kem_open_parsed",
                 counting_open):
             self.assertEqual(
                 pir_rpc._hybrid_kem_open_any(
@@ -2881,7 +2881,7 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             replay_cache_capacity=64).start()
         try:
             calls = 0
-            real_open = pir_rpc._hybrid_kem_open_prepared
+            real_open = pir_rpc._hybrid_kem_open_parsed
 
             def counting_open(*args):
                 nonlocal calls
@@ -3372,3 +3372,156 @@ class HybridKemEnvelopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
             payload)
+
+    def test_hybrid_seal_frame_limit_before_kem_work(self):
+        # Cycle 72: over-limit payload rejects before derive;
+        # predicted frame length is exact across buckets.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        for n in (0, 1000, 1500, 100_000):
+            payload = {"q": "A" * n}
+            body = pir_rpc._canonical_json(payload)
+            padded = max(1024, -(-(len(body) + 4) // 1024)
+                         * 1024)
+            frame = hybrid_kem_seal(pk, payload,
+                                    _REQUEST_DOMAIN)
+            self.assertEqual(pir_rpc._hybrid_frame_len(padded),
+                             len(frame) - 4)
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_seal(pk, {"q": "A" * 1_600_000},
+                                _REQUEST_DOMAIN)
+            self.assertEqual(calls, 0)
+        # Boundary: largest fitting bucket seals/opens; the
+        # next bucket up rejects before derive.
+        padded = 1024
+        while pir_rpc._hybrid_frame_len(padded + 1024) \
+                <= pir_rpc.MAX_FRAME_BYTES:
+            padded += 1024
+        payload = {"q": "A" * (padded - 4
+                               - len('{"q":""}'))}
+        frame = hybrid_kem_seal(pk, payload, _REQUEST_DOMAIN)
+        self.assertEqual(len(frame) - 4,
+                         pir_rpc._hybrid_frame_len(padded))
+        self.assertLessEqual(len(frame) - 4,
+                             pir_rpc.MAX_FRAME_BYTES)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            payload)
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_seal(
+                    pk, {"q": "A" * (len(payload["q"]) + 1)},
+                    _REQUEST_DOMAIN)
+            self.assertEqual(calls, 0)
+
+    def test_hybrid_domain_strict_before_kem_work(self):
+        # Cycle 73: invalid domain rejects with protocol error
+        # before derive on both sides; valid wrong domain
+        # still reaches derive and rejects.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        calls = 0
+        real_derive = pir_rpc._hybrid_derive
+
+        def counting_derive(*args):
+            nonlocal calls
+            calls += 1
+            return real_derive(*args)
+
+        with mock.patch.object(pir_rpc, "_hybrid_derive",
+                               counting_derive):
+            for domain in ("x", None, bytearray(b"x"), 123,
+                           b""):
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_seal(pk, {"a": 1}, domain)
+                self.assertEqual(calls, 0)
+                calls = 0
+                with self.assertRaises(PirRpcProtocolError):
+                    hybrid_kem_open(sk, frame[4:], domain)
+                self.assertEqual(calls, 0)
+            calls = 0
+            with self.assertRaises(PirRpcProtocolError):
+                hybrid_kem_open(sk, frame[4:],
+                                _RESPONSE_DOMAIN)
+            self.assertEqual(calls, 1)
+        self.assertEqual(
+            hybrid_kem_open(sk, frame[4:], _REQUEST_DOMAIN),
+            {"a": 1})
+        reply = hybrid_kem_seal(pk, {"b": 2},
+                                _RESPONSE_DOMAIN)
+        self.assertEqual(
+            hybrid_kem_open(sk, reply[4:], _RESPONSE_DOMAIN),
+            {"b": 2})
+
+    def test_hybrid_rotation_parses_envelope_once(self):
+        # Cycle 74: parse/validate once per envelope in the
+        # rotation window; every key still attempted, parse
+        # error stays generic, ambiguous still rejects.
+        from unittest import mock
+        pk, sk = generate_hybrid_kem_keypair()
+        _, sk2 = generate_hybrid_kem_keypair()
+        frame = hybrid_kem_seal(pk, {"a": 1}, _REQUEST_DOMAIN)
+        prepared = [list(pir_rpc._prepare_hybrid_private_key(s))
+                    for s in (sk, sk2)]
+        decaps = 0
+        for entry in prepared:
+            real_sk = entry[0]
+
+            class CountingMlkemSk:
+                def __init__(self, inner):
+                    self.inner = inner
+
+                def decapsulate(self, kem_ct):
+                    nonlocal decaps
+                    decaps += 1
+                    return self.inner.decapsulate(kem_ct)
+
+            entry[0] = CountingMlkemSk(real_sk)
+        prepared = tuple(tuple(e) for e in prepared)
+        parses = 0
+        real_parse = pir_rpc._parse_envelope_json
+
+        def counting_parse(raw):
+            nonlocal parses
+            parses += 1
+            return real_parse(raw)
+
+        with mock.patch.object(pir_rpc, "_parse_envelope_json",
+                               counting_parse):
+            parses = decaps = 0
+            self.assertEqual(
+                pir_rpc._hybrid_kem_open_any(
+                    prepared, frame[4:], _REQUEST_DOMAIN),
+                {"a": 1})
+            # 1 outer + 1 inner (was 2 outer + 1 inner);
+            # both keys still decapsulate.
+            self.assertEqual((parses, decaps), (2, 2))
+            for raw in (b'{"x":1}',
+                        frame[4:].replace(b'"v":1', b'"v":1 ')):
+                parses = decaps = 0
+                with self.assertRaises(PirRpcProtocolError) as cm:
+                    pir_rpc._hybrid_kem_open_any(
+                        prepared, raw, _REQUEST_DOMAIN)
+                self.assertEqual(
+                    str(cm.exception),
+                    "hybrid envelope opening failed")
+                self.assertEqual((parses, decaps), (1, 0))
+        # Ambiguous: same prepared key twice still rejects.
+        with self.assertRaises(PirRpcProtocolError):
+            pir_rpc._hybrid_kem_open_any(
+                (prepared[0], prepared[0]), frame[4:],
+                _REQUEST_DOMAIN)

@@ -352,6 +352,34 @@ def _canonical_hybrid_payload(payload: object) -> bytes:
     return body
 
 
+def _validate_hybrid_domain(domain) -> None:
+    """Domain separation is mandatory, not optional.
+
+    Cycle 73: a non-bytes domain leaked a raw TypeError after
+    encapsulation/decapsulation, and b"" sealed with no
+    domain separation at all. Internal RPC domains are fixed
+    non-empty bytes; anything else is a caller/protocol error
+    rejected before any KEM work."""
+    if not isinstance(domain, bytes) or not domain:
+        raise PirRpcProtocolError(
+            "hybrid domain must be non-empty bytes")
+
+
+def _hybrid_frame_len(padded_len: int) -> int:
+    """Exact canonical envelope length for a padded plaintext.
+
+    Cycle 72: every field length is fixed except ct
+    (padded_len + 16B tag, canonical base64), so the frame
+    size is known before any KEM work."""
+    def b64_len(n):
+        return 4 * -(-n // 3)
+    overhead = len(_canonical_json({
+        "v": 1, "alg": HYBRID_KEM_ALG, "kem_ct": "",
+        "eph_pk": "", "nonce": "", "ct": ""}))
+    return (overhead + b64_len(1088) + b64_len(32)
+            + b64_len(12) + b64_len(padded_len + 16))
+
+
 def hybrid_kem_seal(recipient_public_key: bytes,
                     payload: dict[str, object],
                     domain: bytes,
@@ -368,6 +396,7 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     Local sender policy, never negotiated on the wire; the
     opener accepts any 1024B multiple."""
     _validate_hybrid_pad_bytes(pad_bytes)
+    _validate_hybrid_domain(domain)
     # Cycle 71: validate/serialize the payload and check
     # the exact-pad fit before any exchange, key scan or
     # encapsulation work.
@@ -378,6 +407,16 @@ def hybrid_kem_seal(recipient_public_key: bytes,
             "payload exceeds exact hybrid pad size; "
             "failing closed instead of emitting a larger "
             "bucket-sized frame")
+    padded_len = max(
+        pad_bytes,
+        -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
+        * _HYBRID_PAD_BUCKET)
+    # Cycle 72: frame length is deterministic in padded_len;
+    # reject over-limit payloads before exchange/scan/
+    # encapsulation/derive/AEAD instead of at the final check
+    # after allocating plaintext+ciphertext+base64.
+    if _hybrid_frame_len(padded_len) > MAX_FRAME_BYTES:
+        raise PirRpcProtocolError("message exceeds frame limit")
     try:
         _validate_hybrid_key(recipient_public_key,
                              HYBRID_PUBLIC_KEY_BYTES,
@@ -417,10 +456,6 @@ def hybrid_kem_seal(recipient_public_key: bytes,
     transcript = _hybrid_transcript(
         recipient_public_key, kem_ct, ephemeral_pk)
     key = _hybrid_derive(ss_mlkem + ss_x25519, transcript, domain)
-    padded_len = max(
-        pad_bytes,
-        -(-(len(body) + 4) // _HYBRID_PAD_BUCKET)
-        * _HYBRID_PAD_BUCKET)
     plaintext = (len(body).to_bytes(4, "big") + body
                  + b"\x00" * (padded_len - len(body) - 4))
     nonce = secrets.token_bytes(12)
@@ -473,10 +508,14 @@ def _hybrid_kem_open_prepared(prepared, raw: bytes,
     return _hybrid_kem_open_lazy(lambda: prepared, raw, domain)
 
 
-def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
-                          domain: bytes) -> dict[str, object]:
-    _, _, _, _, X25519PublicKey, ChaCha20Poly1305, _ = \
-        _hybrid_crypto()
+def _parse_hybrid_envelope(raw: bytes):
+    """Parse/validate envelope shape once: decoded fields.
+
+    Cycle 74: rotation opening used to re-parse, re-canonicalize
+    and re-decode the same pre-auth envelope per configured
+    key. Shape validation is key-independent; only the opening
+    below is per key."""
+    _hybrid_crypto()
     envelope = _parse_envelope_json(raw)
     if not isinstance(envelope, dict) or set(envelope) != {
             "v", "alg", "kem_ct", "eph_pk", "nonce", "ct"}:
@@ -509,7 +548,15 @@ def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
     if len(ciphertext) < _HYBRID_PAD_BUCKET + 16 or (
             len(ciphertext) - 16) % _HYBRID_PAD_BUCKET:
         raise PirRpcProtocolError("invalid hybrid envelope fields")
-    mlkem_sk, x_sk, recipient_pk = get_prepared()
+    return kem_ct, ephemeral_pk, nonce, ciphertext
+
+
+def _hybrid_kem_open_parsed(prepared, parsed,
+                            domain: bytes) -> dict[str, object]:
+    _, _, _, _, X25519PublicKey, ChaCha20Poly1305, _ = \
+        _hybrid_crypto()
+    kem_ct, ephemeral_pk, nonce, ciphertext = parsed
+    mlkem_sk, x_sk, recipient_pk = prepared
     transcript = _hybrid_transcript(
         recipient_pk, kem_ct, ephemeral_pk)
     # Cycle 70: exchange first, so a low-order ephemeral
@@ -559,6 +606,16 @@ def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
     return payload
 
 
+def _hybrid_kem_open_lazy(get_prepared, raw: bytes,
+                          domain: bytes) -> dict[str, object]:
+    _validate_hybrid_domain(domain)
+    # Parse/shape first: malformed frames reject before paying
+    # seed expansion on the one-shot path (cycle 67).
+    parsed = _parse_hybrid_envelope(raw)
+    return _hybrid_kem_open_parsed(
+        get_prepared(), parsed, domain)
+
+
 def _hybrid_kem_open_any(prepared_keys, raw: bytes,
                          domain: bytes) -> dict[str, object]:
     """Open with any of ``prepared_keys`` (rotation window).
@@ -567,12 +624,23 @@ def _hybrid_kem_open_any(prepared_keys, raw: bytes,
     gross timing does not reveal which generation matched;
     the cost is one decapsulation per configured key, paid
     only during an operator-configured rotation window. An
-    envelope valid under two keys is ambiguous: reject."""
+    envelope valid under two keys is ambiguous: reject.
+
+    Cycle 74: the envelope is parsed/validated once; every key
+    is still attempted in the opening (one decapsulation each),
+    and a parse failure keeps the generic error it had when
+    every per-key attempt failed the same way."""
+    _validate_hybrid_domain(domain)
+    try:
+        parsed = _parse_hybrid_envelope(raw)
+    except PirRpcProtocolError as exc:
+        raise PirRpcProtocolError(
+            "hybrid envelope opening failed") from exc
     payload = None
     for prepared in prepared_keys:
         try:
-            opened = _hybrid_kem_open_prepared(
-                prepared, raw, domain)
+            opened = _hybrid_kem_open_parsed(
+                prepared, parsed, domain)
         except PirRpcProtocolError:
             continue
         if payload is not None:

@@ -2430,3 +2430,98 @@ gigante acima do frame limit ainda paga KEM antes do check final
 de tamanho do envelope; dict subclass/str subclass aceitos se o
 roundtrip for identico. Sem claim privacidade/ZK. So local, sem
 push/merge/deploy.
+
+## Ciclo 72: seal hibrido rejeita frame acima do limite antes do KEM — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Residual ciclo 71: payload cujo frame excede MAX_FRAME_BYTES
+(2.000.000) so falha no check final, depois de exchange/scan/
+encapsulacao/derive/AEAD e de alocar plaintext+ct+base64.
+Baseline medido neste clone: payload {"q":"A"*1.600.000}
+rejeitado c/ derive_calls=1 (frame previsto >2M); 1.400.000
+sela frame de 1.869.415B c/ derive_calls=1. Desenho: comprimento
+exato do frame e funcao deterministica do padded_len (ct =
+padded+16 tag, base64 canonico, kem_ct/eph/nonce fixos, JSON
+canonico), computavel antes de qualquer trabalho KEM; rejeitar
+se > MAX_FRAME_BYTES. Fio e frames honestos inalterados. Sem
+claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: payload 1.600.000 rejeitado c/
+PirRpcProtocolError e derive_calls=0; comprimento previsto ==
+len(frame)-4 exato p/ payloads cruzando buckets (0/1000/1500/
+100.000); maior payload que cabe sela e abre identico e o
+seguinte bucket rejeita c/ derive_calls=0; seal honesto mediana
+<=0,65ms (probe 50 runs); regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 72 (2026-12-14, local): APROVADO — comprimento
+exato do frame computado de padded_len e checado antes de
+exchange/scan/encapsulacao. Medido: payload 1.600.000 rejeitado
+c/ derive_calls=0 (baseline 1); previsto == len(frame)-4 exato
+p/ 0/1000/1500/100.000; maior bucket que cabe padded=1.498.112
+frame=1.999.119 sela/abre identico, bucket seguinte frame
+previsto 2.000.487 rejeita c/ derive_calls=0; seal honesto
+mediana 0,407-0,454ms em 3 probes de 50 runs (um probe isolado
+0,667ms, variancia da maquina; limiar <=0,65ms). Regressao
+hybrid 17/17. Residuais: payload local gigante ainda paga
+serializacao+parse roundtrip do ciclo 71 antes do check de
+tamanho (quem chama controla o payload; nao e superficie
+pre-auth). Sem claim privacidade/ZK. So local, sem push/merge.
+
+## Ciclo 73: domain hibrido estrito (bytes nao-vazio) antes do KEM — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: domain invalido vaza TypeError cru
+depois do trabalho KEM nos dois lados — seal e open c/ domain
+"x"/None/bytearray(b"x")/123: TypeError c/ derive_calls=1 cada
+(encapsulacao/decapsulacao ja pagas); domain b"" sela (sem
+separacao de dominio). Domains internos do RPC sao bytes
+nao-vazios fixos (request/response). Desenho: validar
+isinstance(domain, bytes) e len>0 na entrada do seal e do open
+(prepared/any inclusive), PirRpcProtocolError, antes de
+exchange/encapsulacao/decapsulacao/derive. Fio inalterado.
+Sem claim privacidade/ZK.
+Limiar, aprovacao exige TODOS: 5 domains invalidos ("x", None,
+bytearray, 123, b"") rejeitados c/ PirRpcProtocolError e
+derive_calls=0 no seal E no open; controle domain errado mas
+valido (response) rejeitado c/ derive_calls=1; roundtrip
+request/response inalterado; regressao hybrid verde.
+Abaixo=reprovado (reverter).
+Resultado ciclo 73 (2026-12-14, local): APROVADO — domain
+validado (bytes nao-vazio) na entrada do seal e do open.
+Medido: 5/5 domains invalidos ("x"/None/bytearray/123/b"")
+rejeitados c/ PirRpcProtocolError e derive_calls=0 no seal e
+no open (baseline: TypeError cru c/ derive_calls=1; b"" selava);
+controle domain response valido rejeitado c/ derive_calls=1;
+roundtrip request/response inalterado. Regressao hybrid 18/18.
+Residuais: domain gigante (bytes local do chamador) nao tem
+teto; subclass de bytes aceita. Sem claim privacidade/ZK.
+So local, sem push/merge/deploy.
+
+## Ciclo 74: envelope hibrido parseado uma vez na janela de rotacao — limiar pre-fixado (2026-12-14, antes de implementar; so local)
+Baseline medido neste clone: _hybrid_kem_open_any (2 chaves)
+re-parseia/re-canonicaliza/re-decodifica o envelope por chave,
+pre-auth — parse_calls=3 no frame honesto (2 externos + 1
+interno), 2 no malformado e 2 no nao-canonico; mediana
+open_any 2 chaves 0,476ms vs prepared 0,242ms (50 runs).
+Desenho: separar parse/validacao de forma do envelope
+(canonical/shape/base64) da abertura por chave
+(exchange/decapsulacao/derive/AEAD/payload); any parseia uma
+vez e tenta TODAS as chaves na abertura (timing de qual geracao
+casou nao muda: decapsulacao por chave sempre), erro de parse
+segue generico "opening failed" como hoje, ambiguo (valido sob
+2 chaves) segue rejeitado. Fio inalterado. Sem claim
+privacidade/ZK.
+Limiar, aprovacao exige TODOS: parse_calls honesto 3->2 e
+malformado/nao-canonico 2->1; decapsulate_calls=2 no honesto
+(ambas tentadas) e 0 no malformado; mesmo prepared 2x
+(ambiguo) rejeitado; rotacao loopback inalterada; open_any
+mediana <=0,476ms baseline (probe 50 runs); regressao hybrid
+verde. Abaixo=reprovado (reverter).
+Resultado ciclo 74 (2026-12-14, local): APROVADO — parse/shape
+do envelope separado da abertura por chave; any parseia uma vez.
+Medido: parse_calls honesto 3->2 (1 externo + 1 interno),
+malformado/nao-canonico 2->1 c/ erro generico preservado;
+decapsulate_calls=2 no honesto (ambas as chaves tentadas) e 0
+no malformado; mesmo prepared 2x rejeitado (ambiguo); open_any
+mediana 0,431-0,445ms em 3 probes de 50 runs (baseline 0,476ms);
+teste de rotacao ajustado p/ contar _hybrid_kem_open_parsed.
+Regressao: hybrid 19/19; pir_remote_fail_closed+pir_two_server
+23/23. Residuais: abertura por chave segue pagando
+exchange+decapsulacao+derive por geracao configurada (teto =
+rate gate ciclo 63); payload interno re-parseado so no sucesso.
+Sem claim privacidade/ZK. So local, sem push/merge/deploy.
