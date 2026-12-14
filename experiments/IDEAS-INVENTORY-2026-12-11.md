@@ -7428,3 +7428,74 @@ multiplo de 109 recusado puro/hibrido.
 Testes: 888-907 20/20; test_simulator 814/814 local.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 908-927: limiares pre-fixados (2026-12-14, antes de implementar)
+908 superficie: partitions de 2 spaces distintas
+e exatas (partition-<id>); active = ultimo aberto.
+909 offline: engine novo refs=() e pending=().
+910 namespace: curto + teologia/theology
+(metateologia, theologymeta) recusado;
+lojateology ok.
+911 overlay: colite/colitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+912 PQ (sem claim PQ): coeficientes t multiplos de 167
+recusados puro/hibrido; legitimo valida.
+913 superficie: fechar primeiro nao-ativo mantem
+ordem dos restantes, active e tabs.
+914 offline: busca 2 tokens = uniao OR ordenada
+por ref, sem duplicar.
+915 namespace: curto + filologia/philology
+(metafilologia, philologymeta) recusado;
+lojaphilology ok.
+916 overlay: uretrite/urethritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+917 PQ (sem claim PQ): rho todos multiplos de 113
+nao-constante recusado puro/hibrido; legitimo valida.
+918 superficie: pin 2, unpin primeiro; tabs so o
+segundo, spaces/active intactos.
+919 offline: queue kind com espaco simples
+("nota fiscal") pending exato.
+920 namespace: curto + oceanografia/oceanography
+(metaoceanografia, oceanographymeta) recusado;
+lojaoceanography ok.
+921 overlay: pancreatite/pancreatitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+922 PQ (sem claim PQ): coeficientes t periodo 37
+exato recusados puro/hibrido; legitimo valida.
+923 superficie: reabrir mesma origem apos fechar
+da id novo distinto; spaces exato.
+924 offline: fetch preserva links exatos do item.
+925 namespace: curto + cartografia/cartography
+(metacartografia, cartographymeta) recusado;
+lojacartography ok.
+926 overlay: colecistite/cholecystitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+927 PQ (sem claim PQ): rho todos multiplos de 127
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 908-927 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 908 partitions distintas
+exatas, active=ultimo. 909 refs/pending vazios.
+910 metateologia/theologymeta recusados;
+lojatheology ok. 911 colite/colitis recusados.
+912 t multiplo de 167 recusado puro/hibrido.
+913 fechar primeiro nao-ativo mantem resto/active.
+914 busca 2 tokens uniao OR ordenada. 915
+metafilologia/philologymeta recusados;
+lojaphilology ok. 916 uretrite/urethritis
+recusados. 917 rho multiplo de 113 recusado
+puro/hibrido. 918 unpin primeiro, tabs so segundo.
+919 queue "nota fiscal" pending exato. 920
+metaoceanografia/oceanographymeta recusados;
+lojaoceanography ok. 921 pancreatite/pancreatitis
+recusados. 922 t periodo 37 exato recusado
+puro/hibrido. 923 reabrir mesma origem id novo.
+924 fetch preserva links. 925 metacartografia/
+cartographymeta recusados; lojacartography ok.
+926 colecistite/cholecystitis recusados. 927 rho
+multiplo de 127 recusado puro/hibrido.
+Testes: 908-927 20/20; test_simulator 834/834 local.
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
