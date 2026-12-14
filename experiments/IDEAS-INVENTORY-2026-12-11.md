@@ -6912,3 +6912,76 @@ nova executa. 764 enqueue no flush fica pendente.
 Testes: 748-767 20/20; test_simulator 674/674.
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 768-787: limiares pre-fixados (2026-12-14, antes de implementar)
+768 superficie: fechar space pinado nao-ativo remove
+so a tab dele; outra tab e active intactos.
+769 offline: export/import de cache vazio: refs ()
+e version 0 no importado.
+770 namespace: curto + acustica/acoustics
+(metaacustica, acousticsmeta) recusado;
+lojaacoustics ok.
+771 overlay: dermatite/dermatitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+772 PQ (sem claim PQ): coeficientes t multiplos de 131
+recusados puro/hibrido; legitimo valida.
+773 superficie: focus em space pinado nao reordena
+tabs; active vira o focado.
+774 offline: sync_from_peer de peer vazio retorna 0;
+refs intactas.
+775 namespace: curto + mecanica/mechanics
+(metamecanica, mechanicsmeta) recusado;
+lojamechanics ok.
+776 overlay: bronquite/bronchitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+777 PQ (sem claim PQ): rho todos multiplos de 53
+nao-constante recusado puro/hibrido; legitimo valida.
+778 superficie: overlay_paste sem grant recusado;
+com grant passa no mesmo space.
+779 offline: token numerico acha item; token numerico
+ausente retorna ().
+780 namespace: curto + hidraulica/hydraulics
+(metahidraulica, hydraulicsmeta) recusado;
+lojahydraulics ok.
+781 overlay: asma/asthma rotulado recusado
+paste+confirmacao; texto legitimo passa.
+782 PQ (sem claim PQ): coeficientes t periodo 29
+exato recusados puro/hibrido; legitimo valida.
+783 superficie: transfer para o mesmo space com grant
+self passa; sem grant recusado.
+784 offline: flush com sender falso na 1a vez mantem
+fila; retry entrega na ordem.
+785 namespace: curto + robotica/robotics
+(metarobotica, roboticsmeta) recusado;
+lojarobotics ok.
+786 overlay: sinusite/sinusitis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+787 PQ (sem claim PQ): rho todos multiplos de 59
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+Veredito 768-787 (2026-12-14): 20/20 aprovados nos
+limiares pre-registrados. 768 fechar pinado nao-ativo
+mantem outra tab/active. 769 snapshot vazio roundtrip.
+770 metaacustica/acousticsmeta recusados;
+lojaacoustics ok. 771 dermatite/dermatitis recusados
+paste+confirmacao. 772 t multiplo de 131 recusado
+puro/hibrido. 773 focus pinado sem reordenar tabs.
+774 peer vazio sync 0. 775 metamecanica/
+mechanicsmeta recusados; lojamechanics ok. 776
+bronquite/bronchitis recusados. 777 rho multiplo de
+53 recusado puro/hibrido. 778 overlay_paste exige
+grant. 779 token numerico busca. 780
+metahidraulica/hydraulicsmeta recusados;
+lojahydraulics ok. 781 asma/asthma recusados. 782 t
+periodo 29 exato recusado puro/hibrido. 783 transfer
+self exige grant. 784 flush falso mantem fila, retry
+na ordem. 785 metarobotica/roboticsmeta recusados;
+lojarobotics ok. 786 sinusite/sinusitis recusados.
+787 rho multiplo de 59 recusado puro/hibrido.
+Testes: 768-787 20/20; test_simulator 693/694 local
+(1 erro pre-existente de ambiente: cryptography
+ausente, fora do diff).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

@@ -7127,3 +7127,145 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([47 * ((7 * i) % 5 + 1) for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_768_surface_close_pinned_nonactive_keeps_tab(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.focus(a)
+        ta = s.pin_tab(a); s.pin_tab(b); s.close_space(b)
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_769_offline_empty_snapshot_roundtrip(self):
+        from anonlab.model import OfflineFirstEngine
+        imported = OfflineFirstEngine.import_cache(
+            OfflineFirstEngine().export_cache())
+        self.assertEqual(imported.refs(), ())
+        self.assertEqual(imported.version, 0)
+
+    def test_770_namespace_short_acustica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metaacustica", "acousticsmeta"))
+        self.assertEqual(normalize_alias("lojaacoustics"),
+                         "lojaacoustics")
+
+    def test_771_overlay_dermatitis_labelled(self):
+        self._overlay_bad(
+            ("dermatite: exemplo", "dermatitis: exemplo"),
+            "a dermatite do personagem esta no livro")
+
+    def test_772_pq_ml_kem_coeffs_multiple131(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [131 * ((37 * i) % 25 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_773_surface_focus_pinned_keeps_tab_order(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        ta = s.pin_tab(a); tb = s.pin_tab(b); s.focus(a)
+        self.assertEqual(s.tabs(), (ta, tb))
+        self.assertEqual(s.active_space, a)
+
+    def test_774_offline_peer_sync_empty_peer(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine(
+            (ContentItem("aurix:guia", "Guia", "conteudo", ()),))
+        self.assertEqual(
+            e.sync_from_peer(OfflineFirstEngine()), 0)
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_775_namespace_short_mecanica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metamecanica", "mechanicsmeta"))
+        self.assertEqual(normalize_alias("lojamechanics"),
+                         "lojamechanics")
+
+    def test_776_overlay_bronchitis_labelled(self):
+        self._overlay_bad(
+            ("bronquite: exemplo", "bronchitis: exemplo"),
+            "a bronquite do personagem esta no livro")
+
+    def test_777_pq_ml_kem_rho_multiple53(self):
+        rho = bytes([53 * ((7 * i) % 4 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_778_surface_overlay_paste_needs_grant(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(PermissionError):
+            s.overlay_paste(a, "ola", now=1_000)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(s.overlay_paste(a, "ola", now=1_000),
+                         "ola")
+
+    def test_779_offline_numeric_token_search(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        e = OfflineFirstEngine((ContentItem(
+            "aurix:guia", "Guia 2026", "conteudo comum", ()),))
+        self.assertEqual(
+            [i.ref for i in e.search("2026")], ["aurix:guia"])
+        self.assertEqual(e.search("1999"), ())
+
+    def test_780_namespace_short_hidraulica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metahidraulica", "hydraulicsmeta"))
+        self.assertEqual(normalize_alias("lojahydraulics"),
+                         "lojahydraulics")
+
+    def test_781_overlay_asthma_labelled(self):
+        self._overlay_bad(
+            ("asma: exemplo", "asthma: exemplo"),
+            "a asma do personagem esta no livro")
+
+    def test_782_pq_ml_kem_coeffs_period29(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 29]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_783_surface_transfer_self_needs_grant(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(PermissionError):
+            s.transfer_selection(a, a, "ola", now=1_000)
+        s.grant("loja.aegis", "loja.aegis", "paste-text", 9_999)
+        self.assertEqual(
+            s.transfer_selection(a, a, "ola", now=1_000), "ola")
+
+    def test_784_offline_flush_false_then_retry_order(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("nota", "primeira")
+        e.queue_action("nota", "segunda")
+        self.assertEqual(e.flush_actions(lambda a: False), 0)
+        self.assertEqual(e.pending_actions,
+                         (("nota", "primeira"),
+                          ("nota", "segunda")))
+        sent = []
+        self.assertEqual(e.flush_actions(
+            lambda a: sent.append(a) or True), 2)
+        self.assertEqual(sent, [("nota", "primeira"),
+                                ("nota", "segunda")])
+        self.assertEqual(e.pending_actions, ())
+
+    def test_785_namespace_short_robotica_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metarobotica", "roboticsmeta"))
+        self.assertEqual(normalize_alias("lojarobotics"),
+                         "lojarobotics")
+
+    def test_786_overlay_sinusitis_labelled(self):
+        self._overlay_bad(
+            ("sinusite: exemplo", "sinusitis: exemplo"),
+            "a sinusite do personagem esta no livro")
+
+    def test_787_pq_ml_kem_rho_multiple59(self):
+        rho = bytes([59 * ((7 * i) % 4 + 1) for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
