@@ -274,6 +274,15 @@ This is a goal, not a claim. No anonymity, privacy, or speed
 claim is made without a measurement on identical fixtures;
 a failed benchmark is recorded with the same prominence as
 a passing one, with the measured bottleneck attacked next.
+
+Historical baseline (consolidated 2026-12-11, preserved;
+recovering it is not authorization to change it): the PIR
+design baseline is four-server PIR with XOR sharing and a
+zero-knowledge parity proof, with Byzantine consensus kept
+as a separate layer. Experiments on other server counts,
+thresholds, canaries, or Merkle-bound verification are
+measurements against that baseline, not replacements for
+it, and do not by themselves amend the architecture.
 Current measured status (2026-12-14, cycles 1388-1407):
 **the 95% bar FAILED on both components, re-measured on
 the same fixtures (two runs, shared CPU).** Network

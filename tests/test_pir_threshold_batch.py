@@ -425,8 +425,11 @@ class PaddedBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(abort.replicas_answered, 20)
         self.assertEqual(abort.trailer_verifications, 40)
         # Caller cancellation early-exit: immediate, not an abort.
+        # Only 2 fast replicas (< threshold 3), so the batch cannot
+        # settle before the cancel; with 3 fast it races completion
+        # on fast machines and cancel() lands on a done task.
         task = asyncio.ensure_future(self._batch(
-            [9], delays=[0, 0, 0, 2.0, 2.0]))
+            [9], delays=[0, 0, 2.0, 2.0, 2.0]))
         await asyncio.sleep(0.05)
         start = time.monotonic()
         task.cancel()
