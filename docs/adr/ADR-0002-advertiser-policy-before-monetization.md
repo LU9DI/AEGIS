@@ -103,6 +103,22 @@ The threat model and implementation must address at least:
 
 Use relays, batching, delayed issuance/redemption, or other mitigations only after their own threat and operational analysis. Blind signatures reduce linkability under defined assumptions; they do not by themselves guarantee anonymity against timing, IP, collusion, or endpoint compromise.
 
+### Payment privacy as a first-class requirement
+
+Payment privacy must be designed to approach the privacy guarantees of the AEGIS network. AEGIS should minimize the identity and transaction data it receives, retain no unnecessary payment-to-network linkage, and avoid creating a central subscriber identity that can be correlated with browsing activity.
+
+The target is **unlinkability between payer identity, Pro entitlement redemption, and network activity**, subject to the limits of payment rails, applicable law, fraud prevention, and operational security. Do not market this as absolute or unconditional anonymity.
+
+Requirements:
+- Prefer payment methods and providers that minimize personal data disclosure to AEGIS. Where a regulated processor must identify the payer, that identity and required records remain with the processor or legally mandated billing system, isolated from the AEGIS data plane.
+- Do not place names, email addresses, card details, PIX identifiers, billing customer IDs, invoices, or stable account IDs in network, ad-selection, PIR, transport, or entitlement-redemption logs.
+- Use a separated issuer/redemption architecture with blind-signed or otherwise unlinkable, short-lived entitlement credentials where security analysis supports it. The issuer must not learn where or when a credential is redeemed; the redemption service must not learn the payer's identity.
+- Evaluate timing correlation, IP addresses, device fingerprints, payment references, support and recovery flows, token reuse, double spending, revocation, refunds, chargebacks, and issuer/redemption collusion.
+- Minimize and document retention, access controls, audit trails, and legal disclosure boundaries. Never promise that AEGIS can erase records that a payment provider or law requires it to retain.
+- Provide a clear privacy notice describing what the payment provider sees, what AEGIS sees, what is retained, and what linkage protections are actually deployed.
+
+Cash-like or privacy-preserving payment options may be evaluated, but no specific rail (including PIX, cards, cryptocurrency, or app-store billing) is presumed anonymous. Payment method selection requires legal, security, fraud, and usability review.
+
 ### Cross-tier network indistinguishability
 
 Free and Pro clients should use the same public catalog/manifest update schedule, batch structure, and network-visible ad-catalog retrieval behavior, independent of whether a creative is rendered locally. Pro suppression should occur in the local rendering/selection layer; no per-user "Pro catalog" or ad-view callback may be sent to the network.
