@@ -176,6 +176,18 @@ Draft initial profile:
 
 A hash proves payload identity, not truthfulness, legality or safety. No money or paid serving until conformance tests and governance gates pass.
 
+### Optional AEGIS Pro — proposed advertiser suppression (#173)
+
+A new proposal is tracked in [ADR-0003](ADR-0003-pro-tier-advertiser-suppression.md) and [Issue #173](https://github.com/LU9DI/AEGIS/issues/173):
+
+- A valid Pro entitlement suppresses all AEGIS-owned paid/sponsored placements across first-party surfaces, regardless of advertiser payment, bid, campaign or prior Free-tier display preference.
+- Advertisers cannot identify Pro users, buy a Pro audience, receive a suppression signal or obtain impression data for Pro users.
+- Pro does not buy stronger network blocking, tracker protection or anti-fingerprinting; those protections remain identical and free.
+- Expiration/cancellation returns the user to the Free consent state and must not silently activate ads.
+- **Product decision still open:** ADR-0002 already allows Free users to opt out and see zero ads. Thus Pro's ad-free guarantee is stronger than an opted-in Free account, but not visibly different from Free opt-out. Do not remove Free opt-out or force ads into Free merely to create a paywall. Define either additional Pro value or a separately reviewed Free-tier consent/default change before launch.
+
+ADR-0003 is Proposed; it does not silently supersede ADR-0002 or authorize billing.
+
 ## 6. External benchmark — Surface vs Tor vs AEGIS (#167)
 
 Blocked until AEGIS has a deployable external path beyond loopback. Use one controlled endpoint, identical payloads/workloads, randomized/interleaved arm order, registered warmups, immutable trials and failures. Measure TTFB, goodput, RTT/jitter, p50/p95/p99, completion, stability/errors, setup, bytes, CPU and memory across residential/mobile providers and regions.
@@ -229,7 +241,7 @@ External benchmark (#167) is blocked on a real deployable AEGIS WAN path.
 | [#167](https://github.com/LU9DI/AEGIS/issues/167) | External Surface/Tor/AEGIS benchmark | Open — blocked on WAN path |
 | [#168](https://github.com/LU9DI/AEGIS/issues/168) | Adblock v0.1 engine/profile/canary | Open — ADR implementation |
 | [#169](https://github.com/LU9DI/AEGIS/issues/169) | Safe same-origin preconnect research | Open — separate experiment |
-| [#170](https://github.com/LU9DI/AEGIS/issues/170) | Static creative conformance | Open — monetization gate |
+| [#170](https://github.com/LU9DI/AEGIS/issues/170) | Static creative conformance | Open — monetization gate |\n| [#173](https://github.com/LU9DI/AEGIS/issues/173) | Pro entitlement and absolute sponsored-placement suppression | Open — product/ADR proposal |
 
 ## 9. Completed records and uncompleted work
 
