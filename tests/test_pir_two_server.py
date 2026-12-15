@@ -709,7 +709,8 @@ class MerkleBoundPirTests(unittest.TestCase):
             set(data["results"]),
             {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
              "pir_fast_http", "pir_native_http", "direct_ka_http",
-             "pir_native_ka_http", "single_answer_inproc"})
+             "pir_native_ka_http", "direct_framed",
+             "pir_native_framed", "single_answer_inproc"})
 
 
 class PirFastAnswerTests(unittest.TestCase):
@@ -853,5 +854,103 @@ class PirKeepAliveClientTests(unittest.TestCase):
             (("127.0.0.1", pa), ("127.0.0.1", pb)), 50, 64)
         with self.assertRaises(PirTransportError):
             client.fetch(3)
+        with self.assertRaises(PirTransportError):
+            client.fetch(3)
+
+
+class PirFramedTransportTests(unittest.TestCase):
+    """Framed transport: exactness, reuse, fail-closed hardening."""
+
+    def _pair(self, records, **kw):
+        from anonlab.pir_two_server import PirFramedServer
+        a = PirFramedServer(PirReferenceServer(records), **kw)
+        b = PirFramedServer(PirReferenceServer(records), **kw)
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        return a, b
+
+    def test_fetch_exact_and_reuses_connections(self):
+        from anonlab.pir_two_server import PirFramedClient
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, b = self._pair(records)
+        with PirFramedClient(
+                (("127.0.0.1", a.port), ("127.0.0.1", b.port)),
+                50, 64) as client:
+            for idx in (0, 1, 49, 25, 25):
+                self.assertEqual(client.fetch(idx), records[idx])
+            self.assertEqual((len(a._conns), len(b._conns)), (1, 1))
+
+    def test_same_endpoint_refused(self):
+        from anonlab.pir_two_server import PirFramedClient
+        with self.assertRaises(ValueError):
+            PirFramedClient(
+                (("127.0.0.1", 9), ("127.0.0.1", 9)), 50, 64)
+
+    def test_bad_frames_close_without_oracle(self):
+        import socket
+        from anonlab.pir_two_server import PIR_FRAME_QUERY_HEADER
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, _b = self._pair(records)
+        mask_len = (50 + 7) // 8
+        for payload in (b"XX\x01\x01" + bytes(mask_len),          # magic
+                        b"AP\x02\x01" + bytes(mask_len),          # version
+                        PIR_FRAME_QUERY_HEADER
+                        + bytes(mask_len - 1) + b"\xc0"):         # bits> N
+            with socket.create_connection(
+                    ("127.0.0.1", a.port), timeout=5) as s:
+                s.sendall(payload)
+                self.assertEqual(s.recv(4096), b"")  # closed, no reply
+
+    def test_bad_answer_header_fails_closed_and_not_reused(self):
+        import socket, threading
+        from anonlab.pir_two_server import (
+            PirFramedClient, PirTransportError)
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, _b = self._pair(records)
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+
+        def evil():
+            conn, _ = listener.accept()
+            conn.recv(4096)
+            conn.sendall(b"AP\x01\x09" + bytes(64))  # wrong type
+            conn.close()
+        threading.Thread(target=evil, daemon=True).start()
+        client = PirFramedClient(
+            (("127.0.0.1", a.port),
+             ("127.0.0.1", listener.getsockname()[1])), 50, 64)
+        with self.assertRaises(PirTransportError):
+            client.fetch(3)
+        with self.assertRaises(PirTransportError):
+            client.fetch(3)
+
+    def test_connection_cap_and_request_bound(self):
+        import socket
+        from anonlab.pir_two_server import (
+            PIR_FRAME_QUERY_HEADER, PirFramedClient, PirTransportError)
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, b = self._pair(records, max_connections=1,
+                          max_requests_per_connection=2)
+        held = socket.create_connection(("127.0.0.1", a.port), timeout=5)
+        self.addCleanup(held.close)
+        # Second connection to a capped node is closed immediately.
+        with socket.create_connection(
+                ("127.0.0.1", a.port), timeout=5) as s:
+            s.sendall(PIR_FRAME_QUERY_HEADER + bytes(7))
+            try:  # closed at cap; RST ok (unread frame in flight)
+                self.assertEqual(s.recv(4096), b"")
+            except ConnectionResetError:
+                pass
+        held.close()
+        # Request bound: third fetch on one connection fails closed.
+        import time
+        for _ in range(100):  # wait for the held slot to free
+            if not a._conns:
+                break
+            time.sleep(0.01)
+        client = PirFramedClient(
+            (("127.0.0.1", a.port), ("127.0.0.1", b.port)), 50, 64)
+        self.assertEqual(client.fetch(1), records[1])
+        self.assertEqual(client.fetch(2), records[2])
         with self.assertRaises(PirTransportError):
             client.fetch(3)

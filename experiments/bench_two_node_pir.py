@@ -30,6 +30,15 @@ Modes, same fixtures/targets:
                        95% bar judged vs direct_ka_http, unchanged.
                        Persistent connection links queries to one
                        transport session (metadata limitation).
+  direct_framed        direct index lookup over the framed transport
+                       (bench-local responder in the node process;
+                       index-revealing baseline only).
+  pir_native_framed    native nodes via PirFramedClient/PirFramedServer
+                       (fixed-size frames, no HTTP parsing).
+                       Pre-registered: >=1.20x pir_native_ka_http
+                       throughput same run, 2 runs; 95% bar judged
+                       vs direct_framed, unchanged. Unauthenticated
+                       lab transport, session linkage as keep-alive.
   single_answer_inproc one replica answer() in-process (component cost;
                        alone it retrieves nothing).
 
@@ -48,7 +57,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from anonlab.pir_two_server import (  # noqa: E402
-    KeepAliveHttpConnection, PirKeepAliveClient, PirReferenceServer,
+    PIR_FRAME_ANSWER_HEADER, PIR_FRAME_QUERY_HEADER,
+    KeepAliveHttpConnection, PirFramedClient, PirFramedServer,
+    PirKeepAliveClient, PirReferenceServer,
     build_merkle_bound_records, make_query_pair)
 
 
@@ -109,7 +120,38 @@ def _node_main(kind, n, r, queue):
             self.wfile.write(body)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    queue.put((srv.server_address[1], fast_info))
+    framed = PirFramedServer(pir)  # same replica, framed transport
+    # Bench-local direct framed responder: header + 4B index ->
+    # header + record. Index-revealing baseline only, not library.
+    import socket, threading
+    direct_srv = socket.create_server(("127.0.0.1", 0))
+
+    def direct_loop():
+        while True:
+            conn, _ = direct_srv.accept()
+            conn.setsockopt(6, 1, 1)
+            threading.Thread(target=direct_conn, args=(conn,),
+                             daemon=True).start()
+
+    def direct_conn(conn):
+        try:
+            while True:
+                frame = b""
+                while len(frame) < 8:
+                    chunk = conn.recv(8 - len(frame))
+                    if not chunk:
+                        return
+                    frame += chunk
+                assert frame[:4] == PIR_FRAME_QUERY_HEADER
+                idx = int.from_bytes(frame[4:], "big")
+                conn.sendall(PIR_FRAME_ANSWER_HEADER + records[idx])
+        except (OSError, AssertionError, IndexError):
+            pass
+        finally:
+            conn.close()
+    threading.Thread(target=direct_loop, daemon=True).start()
+    queue.put((srv.server_address[1], framed.port,
+               direct_srv.getsockname()[1], fast_info))
     srv.serve_forever()
 
 
@@ -119,8 +161,8 @@ def serve(kind, n, r):
     proc = ctx.Process(target=_node_main, args=(kind, n, r, queue),
                        daemon=True)
     proc.start()
-    port, info = queue.get(timeout=60)
-    return proc, port, info
+    port, framed_port, direct_port, info = queue.get(timeout=60)
+    return proc, port, framed_port, direct_port, info
 
 
 def req(port, method, path, body=None):
@@ -167,14 +209,14 @@ def main():
     records = make_records(n, r)
     targets = [(i * 7919) % n for i in range(samples + 10)]
     aug, root = build_merkle_bound_records(records)
-    srv_a, port_a, _ = serve("plain", n, r)
-    srv_b, port_b, _ = serve("plain", n, r)
-    srv_ma, port_ma, _ = serve("merkle", n, r)
-    srv_mb, port_mb, _ = serve("merkle", n, r)
-    srv_fa, port_fa, fast_info = serve("fast", n, r)
-    srv_fb, port_fb, _ = serve("fast", n, r)
-    srv_na, port_na, native_info = serve("native", n, r)
-    srv_nb, port_nb, _ = serve("native", n, r)
+    srv_a, port_a, _fa, direct_port, _ = serve("plain", n, r)
+    srv_b, port_b, _fb, _db, _ = serve("plain", n, r)
+    srv_ma, port_ma, _fma, _dma, _ = serve("merkle", n, r)
+    srv_mb, port_mb, _fmb, _dmb, _ = serve("merkle", n, r)
+    srv_fa, port_fa, _ffa, _dfa, fast_info = serve("fast", n, r)
+    srv_fb, port_fb, _ffb, _dfb, _ = serve("fast", n, r)
+    srv_na, port_na, framed_na, _dna, native_info = serve("native", n, r)
+    srv_nb, port_nb, framed_nb, _dnb, _ = serve("native", n, r)
     pool = ThreadPoolExecutor(max_workers=2)
     results = {}
     try:
@@ -258,6 +300,40 @@ def main():
         finally:
             ka_client.close()
 
+        # Framed transport slice (pre-registered in
+        # AEGIS-PIR-FRAMED-2026-12-15.md): fixed-size frames, no HTTP
+        # parsing; direct baseline over the SAME framing.
+        import socket as _socket
+        direct_sock = _socket.create_connection(
+            ("127.0.0.1", direct_port), timeout=30)
+        direct_sock.setsockopt(6, 1, 1)
+        try:
+            def direct_framed(i):
+                direct_sock.sendall(
+                    PIR_FRAME_QUERY_HEADER
+                    + targets[i].to_bytes(4, "big"))
+                frame = b""
+                while len(frame) < 4 + r:
+                    chunk = direct_sock.recv(4 + r - len(frame))
+                    assert chunk
+                    frame += chunk
+                assert frame[:4] == PIR_FRAME_ANSWER_HEADER
+                assert frame[4:] == records[targets[i]]
+            results["direct_framed"] = stats(
+                bench(direct_framed, samples), r)
+        finally:
+            direct_sock.close()
+        framed_client = PirFramedClient(
+            (("127.0.0.1", framed_na), ("127.0.0.1", framed_nb)), n, r)
+        try:
+            def pir_native_framed(i):
+                assert framed_client.fetch(targets[i]) == records[targets[i]]
+            results["pir_native_framed"] = stats(
+                bench(pir_native_framed, samples),
+                2 * (4 + (n + 7) // 8 + 4 + r))
+        finally:
+            framed_client.close()
+
         single = PirReferenceServer(records)
         # Random masks (~half the bits set): a zero mask would take an
         # unrealistically cheap path and flatter the component cost.
@@ -319,6 +395,21 @@ def main():
             >= 0.95 * results["direct_ka_http"]["throughput_req_s"]
             and results["pir_native_ka_http"]["p50_ms"]
             <= results["direct_ka_http"]["p50_ms"] / 0.95),
+        "pir_native_framed_vs_ka_throughput": round(
+            results["pir_native_framed"]["throughput_req_s"]
+            / results["pir_native_ka_http"]["throughput_req_s"], 4),
+        "pir_native_framed_meets_preregistered_1p2x_vs_ka": bool(
+            native_info and native_info.get("native")
+            and results["pir_native_framed"]["throughput_req_s"]
+            >= 1.20 * results["pir_native_ka_http"]["throughput_req_s"]),
+        "pir_native_framed_vs_direct_framed_throughput": round(
+            results["pir_native_framed"]["throughput_req_s"]
+            / results["direct_framed"]["throughput_req_s"], 4),
+        "pir_native_framed_passes_95pct_vs_direct_framed": bool(
+            results["pir_native_framed"]["throughput_req_s"]
+            >= 0.95 * results["direct_framed"]["throughput_req_s"]
+            and results["pir_native_framed"]["p50_ms"]
+            <= results["direct_framed"]["p50_ms"] / 0.95),
     }
     out = {"n": n, "record_bytes": r, "samples": samples,
            "merkle_depth": (len(aug[0]) - r) // 32,

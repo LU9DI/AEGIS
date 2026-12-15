@@ -1401,3 +1401,223 @@ class PirKeepAliveClient:
 
     def __exit__(self, *exc):
         self.close()
+
+
+# --- Framed transport (2026-12-15, pre-registered in
+# experiments/AEGIS-PIR-FRAMED-2026-12-15.md) ---
+# Fixed-size frames, no length field: header + payload whose size is
+# fixed by configuration on both sides, so no peer-controlled length
+# can drive allocation. Lab/opt-in only: NOT a pir_rpc replacement
+# (no auth/encryption/MAC/nonce/rate-limit/TLS/hybrid envelope); run
+# only inside an already anonymous + authenticated channel. A
+# persistent connection links successive queries to one transport
+# session (metadata), as with the keep-alive client.
+PIR_FRAME_QUERY_HEADER = b"AP\x01\x01"   # magic, version 1, query
+PIR_FRAME_ANSWER_HEADER = b"AP\x01\x02"  # magic, version 1, answer
+
+
+def _framed_read_answers(conns, record_bytes: int, deadline: float):
+    """Read one exact answer frame per conn, in parallel, fail closed."""
+    import select
+    import time
+    total = len(PIR_FRAME_ANSWER_HEADER) + record_bytes
+    bodies: dict[int, bytes] = {}
+    pending = list(range(len(conns)))
+    for i in pending:
+        if conns[i].buf:
+            raise PirTransportError("unsolicited bytes on idle connection")
+    while pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PirTransportError("framed read timed out")
+        readable, _, _ = select.select(
+            [conns[i].sock for i in pending], [], [], remaining)
+        ready = set(readable)
+        nxt = []
+        for i in pending:
+            conn = conns[i]
+            if conn.sock in ready:
+                chunk = conn.sock.recv(total - len(conn.buf) + 1)
+                if not chunk:
+                    raise PirTransportError("connection closed by peer")
+                conn.buf += chunk
+            if len(conn.buf) > total:
+                raise PirTransportError("trailing bytes after answer frame")
+            if len(conn.buf) < total:
+                nxt.append(i)
+            else:
+                if bytes(conn.buf[:4]) != PIR_FRAME_ANSWER_HEADER:
+                    raise PirTransportError("bad answer frame header")
+                bodies[i] = bytes(conn.buf[4:total])
+                conn.buf.clear()
+        pending = nxt
+    return [bodies[i] for i in range(len(conns))]
+
+
+class PirFramedClient:
+    """Opt-in persistent framed-transport two-node PIR client.
+
+    Same masks/answers/model as the keep-alive client, minus HTTP
+    parsing on both sides. On any transport error both connections
+    are closed and the client is unusable; masks are never silently
+    replayed. Session-linkage limitation in the module comment above
+    applies; no anonymity/ZK/verifiability claim.
+    """
+
+    def __init__(self, endpoints, item_count: int, record_bytes: int,
+                 *, timeout: float = 30.0):
+        endpoints = tuple(endpoints)
+        if len(endpoints) != 2 or endpoints[0] == endpoints[1]:
+            raise ValueError(
+                "need two distinct replica endpoints; one endpoint "
+                "receiving both masks recovers the target index")
+        _mask_size(item_count)  # validates range/type
+        if not isinstance(record_bytes, int) \
+                or isinstance(record_bytes, bool) \
+                or not 1 <= record_bytes <= MAX_RECORD_BYTES:
+            raise ValueError("record_bytes out of range")
+        self.item_count = item_count
+        self.record_bytes = record_bytes
+        self._timeout = timeout
+        self._conns = [_KaConn(host, port, timeout)
+                       for host, port in endpoints]
+        self._broken = False
+
+    def fetch(self, target_index: int) -> bytes:
+        import time
+        if self._broken:
+            raise PirTransportError("client already failed; not reused")
+        query_a, query_b = make_query_pair(self.item_count, target_index)
+        payloads = [PIR_FRAME_QUERY_HEADER + query_a,
+                    PIR_FRAME_QUERY_HEADER + query_b]
+        try:
+            deadline = time.monotonic() + self._timeout
+            _ka_send_all(self._conns, payloads, deadline)
+            ans_a, ans_b = _framed_read_answers(
+                self._conns, self.record_bytes, deadline)
+        except (PirTransportError, OSError) as exc:
+            self._broken = True
+            self.close()
+            if isinstance(exc, PirTransportError):
+                raise
+            raise PirTransportError(str(exc)) from exc
+        return _xor_bytes(ans_a, ans_b)
+
+    def close(self) -> None:
+        for conn in self._conns:
+            conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class PirFramedServer:
+    """Opt-in framed-transport PIR node (one replica).
+
+    Thread per connection, capped concurrency (excess connections
+    closed immediately), per-read timeout, bounded requests per
+    connection. Any framing/mask deviation closes the connection
+    with no error frame (no oracle); masks are never logged. See
+    the module comment above: unauthenticated/unencrypted lab
+    transport, not a pir_rpc replacement.
+    """
+
+    def __init__(self, pir: PirReferenceServer, host: str = "127.0.0.1",
+                 port: int = 0, *, max_connections: int = 32,
+                 timeout: float = 30.0,
+                 max_requests_per_connection: int = 100_000):
+        import socket
+        import threading
+        for name, value in (("max_connections", max_connections),
+                            ("max_requests_per_connection",
+                             max_requests_per_connection)):
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        self._pir = pir
+        self._timeout = timeout
+        self._max_requests = max_requests_per_connection
+        self._slots = threading.BoundedSemaphore(max_connections)
+        self._conns: set = set()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._listener = socket.create_server((host, port))
+        self._listener.settimeout(0.5)
+        self.host, self.port = self._listener.getsockname()[:2]
+        self._thread = threading.Thread(
+            target=self._accept_loop, daemon=True)
+        self._thread.start()
+
+    def _accept_loop(self) -> None:
+        import socket
+        import threading
+        while not self._closed:
+            try:
+                conn, _addr = self._listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not self._slots.acquire(blocking=False):
+                conn.close()  # at cap: refuse, never queue unbounded
+                continue
+            with self._lock:
+                self._conns.add(conn)
+            threading.Thread(target=self._handle, args=(conn,),
+                             daemon=True).start()
+
+    def _handle(self, conn) -> None:
+        import socket
+        frame_len = len(PIR_FRAME_QUERY_HEADER) + self._pir.query_bytes
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(self._timeout)
+            for _ in range(self._max_requests):
+                frame = bytearray(frame_len)
+                view = memoryview(frame)
+                got = 0
+                while got < frame_len:
+                    n = conn.recv_into(view[got:])
+                    if n == 0:
+                        return  # EOF (clean or mid-frame): just close
+                    got += n
+                if bytes(frame[:4]) != PIR_FRAME_QUERY_HEADER:
+                    return
+                # answer() validates mask length/bits; ValueError
+                # closes the connection with no error oracle.
+                answer = self._pir.answer(bytes(frame[4:]))
+                conn.sendall(PIR_FRAME_ANSWER_HEADER + answer)
+        except (OSError, ValueError):
+            pass
+        finally:
+            with self._lock:
+                self._conns.discard(conn)
+            try:
+                conn.close()
+            except OSError:
+                pass
+            self._slots.release()
+
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self._listener.close()
+        except OSError:
+            pass
+        with self._lock:
+            conns = list(self._conns)
+        for conn in conns:
+            try:
+                conn.shutdown(2)
+            except OSError:
+                pass
+            conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
