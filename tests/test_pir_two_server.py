@@ -745,6 +745,11 @@ class PirFastAnswerTests(unittest.TestCase):
             mask[-1] &= (1 << (101 % 8)) - 1
             self.assertEqual(fast.answer(bytes(mask)),
                              plain.answer(bytes(mask)))
+        # Flat-row gather edge masks: none / all valid bits set.
+        for mask in (bytes(plain.query_bytes),
+                     bytes([0xFF] * (plain.query_bytes - 1)
+                           + [(1 << (101 % 8)) - 1])):
+            self.assertEqual(fast.answer(mask), plain.answer(mask))
         with self.assertRaises(ValueError):
             fast.precompute_numpy_blocks(4)
         with self.assertRaises(ValueError):

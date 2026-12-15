@@ -489,18 +489,29 @@ class PirReferenceServer:
         for mask in range(1, 16):
             low = mask & -mask
             subsets[:, mask] = subsets[:, mask ^ low] ^ db[:, low.bit_length() - 1]
-        self._numpy_subsets = (subsets, np.arange(blocks), np)
+        # Flat-row layout (2026-12-15, second fast slice): store the
+        # table as (blocks*16, words) plus per-block row offsets, so
+        # answer() gathers with a single 1-D fancy index instead of
+        # 2-D (block, selector) indexing. Same table bytes, same
+        # answers; micro-bench (N=10,000x1KiB, shared CPU, 4 runs)
+        # 1.19-1.31x the 2-D gather. Grouped-by-selector, uint8-view,
+        # chunked, batch-8 and unpackbits variants were measured and
+        # not integrated (slower or noise-level).
+        self._numpy_subsets = (
+            subsets.reshape(blocks * 16, words),
+            np.arange(blocks, dtype=np.intp) * 16, np)
         return estimated
 
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
         if self._numpy_subsets is not None:
-            subsets, block_index, np = self._numpy_subsets
+            subsets, block_offsets, np = self._numpy_subsets
             mask_bytes = np.frombuffer(query_mask, dtype=np.uint8)
-            selectors = np.empty(len(mask_bytes) * 2, dtype=np.uint8)
+            selectors = np.empty(len(mask_bytes) * 2, dtype=np.intp)
             selectors[0::2] = mask_bytes & 15
             selectors[1::2] = mask_bytes >> 4
-            gathered = subsets[block_index, selectors[:len(block_index)]]
+            gathered = subsets[block_offsets
+                               + selectors[:len(block_offsets)]]
             return np.bitwise_xor.reduce(
                 gathered, axis=0).tobytes()[:self.record_bytes]
         if self._block_xors is not None:
