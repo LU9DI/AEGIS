@@ -57,3 +57,32 @@ Criterion registered BEFORE measurement:
   visibility and session linkage of `fetch_many` apply unchanged.
 
 Run: `PYTHONPATH=src python3 experiments/bench_framed_rtt_pipe.py`
+
+## Result (2026-12-15, delay proxy 10 ms/direction, loadavg ~1.7-1.9)
+
+Two full runs, none discarded, exact records asserted:
+
+- run1: PIR sequential 47.8 records/s (round p50 167.4 ms) ->
+  PIR pipelined-8 356.4 records/s (p50 22.5 ms, p95 23.6 ms)
+  = **7.456x**; direct sequential 48.6 -> direct pipelined-8
+  387.5 records/s = 7.973x; PIR/direct pipelined = 0.9197x.
+- run2: PIR sequential 47.5 -> pipelined-8 356.0 records/s
+  (p50 22.5 ms, p95 23.7 ms) = **7.495x**; direct 48.5 ->
+  386.4 records/s = 7.967x; PIR/direct pipelined = 0.9213x.
+- Wire bytes/record: PIR 4,564 vs direct 1,032 (unchanged).
+
+Criterion (>=4.0x both runs): **PASS**. Interpretation, bounded:
+at 20 ms RTT the transport term dominates and pipelining depth
+recovers ~7.5x throughput for PIR and ~8.0x for direct alike —
+the gain is transport, not PIR; the residual PIR-vs-direct gap
+under pipelining (0.92x, ~1.8 ms/round) is the scan+framing term.
+This is a throughput-under-RTT result for the existing opt-in
+`fetch_many` path only: batch size/timing visibility and session
+linkage apply, single-fetch loopback surface is unchanged, and
+the integral 95%-of-direct bar remains **FAILED** (0.92x < 0.95x
+even on this RTT-dominated pipelined surface; no metric swap).
+Next P0 steps (routine, own criteria): depth sweep + short-queue
+load harness with loss/CPU/memory/TTFB split before any
+QUIC/MASQUE commitment (P0c); OHTTP (P1) and profiles (P3) need
+explicit threat models; preprocessing/hints (P2) is a Lucas
+model decision.

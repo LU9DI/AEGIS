@@ -126,3 +126,18 @@ evidence for Lucas's surface decision, not a claim.
   await GPT reply to HOF-20261215-04 and evaluate it against the
   table above; parallel-answer-thread prototype only with its own
   pre-registered criterion.
+
+## Update: GPT reply received + P0 slice executed (2026-12-15)
+
+GPT reply to HOF-20261215-04 (comment 7746711369) incorporated
+and ranked gain/cost/risk in
+`AEGIS-PIR-TRANSPORT-P0-2026-12-15.md` (P0 transport, P1 OHTTP
+small/stateless only, P2 keep 4-server XOR + ZK parity and study
+preprocessing/hints/banks/batch at total cost, P3 profiles only
+with explicit threat model, Conflux later). Smallest P0 slice
+executed there: pipelining depth 8 under emulated 20 ms RTT,
+pre-registered >=4.0x vs sequential, measured 7.456x/7.495x
+(PASS both runs) with `direct_framed` on the same delay transport
+gaining 7.97x — transport gain, not PIR gain; PIR/direct
+pipelined 0.92x, 95% bar still **FAILED**, no model/surface/
+metric change adopted.
