@@ -1416,12 +1416,18 @@ PIR_FRAME_QUERY_HEADER = b"AP\x01\x01"   # magic, version 1, query
 PIR_FRAME_ANSWER_HEADER = b"AP\x01\x02"  # magic, version 1, answer
 
 
-def _framed_read_answers(conns, record_bytes: int, deadline: float):
-    """Read one exact answer frame per conn, in parallel, fail closed."""
+def _framed_read_answers(conns, record_bytes: int, deadline: float,
+                         count: int = 1):
+    """Read `count` exact answer frames per conn, in parallel.
+
+    Fail closed on any deviation. Returns one body per conn when
+    count == 1, else a list of `count` bodies per conn.
+    """
     import select
     import time
-    total = len(PIR_FRAME_ANSWER_HEADER) + record_bytes
-    bodies: dict[int, bytes] = {}
+    frame = len(PIR_FRAME_ANSWER_HEADER) + record_bytes
+    total = frame * count
+    bodies: dict[int, list] = {}
     pending = list(range(len(conns)))
     for i in pending:
         if conns[i].buf:
@@ -1446,11 +1452,18 @@ def _framed_read_answers(conns, record_bytes: int, deadline: float):
             if len(conn.buf) < total:
                 nxt.append(i)
             else:
-                if bytes(conn.buf[:4]) != PIR_FRAME_ANSWER_HEADER:
-                    raise PirTransportError("bad answer frame header")
-                bodies[i] = bytes(conn.buf[4:total])
+                frames = []
+                for k in range(count):
+                    off = k * frame
+                    if bytes(conn.buf[off:off + 4]) \
+                            != PIR_FRAME_ANSWER_HEADER:
+                        raise PirTransportError("bad answer frame header")
+                    frames.append(bytes(conn.buf[off + 4:off + frame]))
+                bodies[i] = frames
                 conn.buf.clear()
         pending = nxt
+    if count == 1:
+        return [bodies[i][0] for i in range(len(conns))]
     return [bodies[i] for i in range(len(conns))]
 
 
@@ -1465,7 +1478,8 @@ class PirFramedClient:
     """
 
     def __init__(self, endpoints, item_count: int, record_bytes: int,
-                 *, timeout: float = 30.0):
+                 *, timeout: float = 30.0,
+                 mask_pool: PirMaskPool | None = None):
         endpoints = tuple(endpoints)
         if len(endpoints) != 2 or endpoints[0] == endpoints[1]:
             raise ValueError(
@@ -1476,9 +1490,13 @@ class PirFramedClient:
                 or isinstance(record_bytes, bool) \
                 or not 1 <= record_bytes <= MAX_RECORD_BYTES:
             raise ValueError("record_bytes out of range")
+        if mask_pool is not None \
+                and not isinstance(mask_pool, PirMaskPool):
+            raise ValueError("mask_pool must be a PirMaskPool")
         self.item_count = item_count
         self.record_bytes = record_bytes
         self._timeout = timeout
+        self._mask_pool = mask_pool  # caller-owned; not closed here
         self._conns = [_KaConn(host, port, timeout)
                        for host, port in endpoints]
         self._broken = False
@@ -1487,7 +1505,12 @@ class PirFramedClient:
         import time
         if self._broken:
             raise PirTransportError("client already failed; not reused")
-        query_a, query_b = make_query_pair(self.item_count, target_index)
+        if self._mask_pool is not None:
+            query_a, query_b = self._mask_pool.query_pair(
+                self.item_count, target_index)
+        else:
+            query_a, query_b = make_query_pair(
+                self.item_count, target_index)
         payloads = [PIR_FRAME_QUERY_HEADER + query_a,
                     PIR_FRAME_QUERY_HEADER + query_b]
         try:
@@ -1502,6 +1525,51 @@ class PirFramedClient:
                 raise
             raise PirTransportError(str(exc)) from exc
         return _xor_bytes(ans_a, ans_b)
+
+    def fetch_many(self, target_indices) -> list:
+        """Pipeline 1..64 independent queries over both connections.
+
+        Pre-registered in experiments/AEGIS-PIR-FRAMED-BATCH-2026-12-15.md.
+        All indices validated before any mask/byte is dispatched;
+        independent fresh mask pair per index. Whole batch fail-closed
+        (no partial result, no replay). Batch size/timing are visible
+        to both nodes and the K queries link to one transport session;
+        throughput mode, not a latency/95%-surface claim.
+        """
+        import time
+        if self._broken:
+            raise PirTransportError("client already failed; not reused")
+        if not isinstance(target_indices, (tuple, list)) \
+                or not 1 <= len(target_indices) <= 64:
+            raise ValueError("batch must hold 1..64 indices")
+        for idx in target_indices:
+            if not isinstance(idx, int) or isinstance(idx, bool) \
+                    or not 0 <= idx < self.item_count:
+                raise ValueError("target_index must be within the database")
+        frames_a, frames_b = [], []
+        for idx in target_indices:
+            if self._mask_pool is not None:
+                qa, qb = self._mask_pool.query_pair(self.item_count, idx)
+            else:
+                qa, qb = make_query_pair(self.item_count, idx)
+            frames_a.append(PIR_FRAME_QUERY_HEADER + qa)
+            frames_b.append(PIR_FRAME_QUERY_HEADER + qb)
+        try:
+            deadline = time.monotonic() + self._timeout
+            _ka_send_all(self._conns,
+                         [b"".join(frames_a), b"".join(frames_b)], deadline)
+            got = _framed_read_answers(
+                self._conns, self.record_bytes, deadline,
+                count=len(target_indices))
+            ans_a, ans_b = ([got[0]], [got[1]]) \
+                if len(target_indices) == 1 else got
+        except (PirTransportError, OSError) as exc:
+            self._broken = True
+            self.close()
+            if isinstance(exc, PirTransportError):
+                raise
+            raise PirTransportError(str(exc)) from exc
+        return [_xor_bytes(a, b) for a, b in zip(ans_a, ans_b)]
 
     def close(self) -> None:
         for conn in self._conns:

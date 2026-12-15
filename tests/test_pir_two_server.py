@@ -710,7 +710,8 @@ class MerkleBoundPirTests(unittest.TestCase):
             {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
              "pir_fast_http", "pir_native_http", "direct_ka_http",
              "pir_native_ka_http", "direct_framed",
-             "pir_native_framed", "single_answer_inproc"})
+             "pir_native_framed", "pir_native_framed_batch8",
+             "single_answer_inproc"})
 
 
 class PirFastAnswerTests(unittest.TestCase):
@@ -954,3 +955,66 @@ class PirFramedTransportTests(unittest.TestCase):
         self.assertEqual(client.fetch(2), records[2])
         with self.assertRaises(PirTransportError):
             client.fetch(3)
+
+
+class PirFramedBatchTests(unittest.TestCase):
+    """Batch fetch: exactness, validate-before-dispatch, fail-closed."""
+
+    def _pair(self, records, **kw):
+        from anonlab.pir_two_server import PirFramedServer
+        a = PirFramedServer(PirReferenceServer(records), **kw)
+        b = PirFramedServer(PirReferenceServer(records), **kw)
+        self.addCleanup(a.close); self.addCleanup(b.close)
+        return a, b
+
+    def test_batch_exact_duplicates_and_pool(self):
+        from anonlab.pir_two_server import PirFramedClient, PirMaskPool
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, b = self._pair(records)
+        pool = PirMaskPool(4096); self.addCleanup(pool.close)
+        with PirFramedClient((("127.0.0.1", a.port),
+                              ("127.0.0.1", b.port)), 50, 64,
+                             mask_pool=pool) as client:
+            idxs = [0, 49, 25, 25, 1]
+            self.assertEqual(client.fetch_many(idxs),
+                             [records[i] for i in idxs])
+            self.assertEqual(client.fetch(7), records[7])  # still usable
+            self.assertEqual(client.fetch_many([3]), [records[3]])
+
+    def test_invalid_batch_dispatches_nothing(self):
+        from anonlab.pir_two_server import PirFramedClient
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, b = self._pair(records)
+        with PirFramedClient((("127.0.0.1", a.port),
+                              ("127.0.0.1", b.port)), 50, 64) as client:
+            for bad in ([], [1] * 65, [1, 50], [1, -1], [1, True],
+                        [1, "2"], "12", None):
+                with self.assertRaises(ValueError):
+                    client.fetch_many(bad)
+            # No bytes were sent: stream still in sync, exact fetch.
+            self.assertEqual(client.fetch(9), records[9])
+            self.assertEqual(client.fetch_many([2, 3]),
+                             [records[2], records[3]])
+
+    def test_bad_answer_in_batch_fails_closed_no_partial(self):
+        import socket, threading
+        from anonlab.pir_two_server import (
+            PirFramedClient, PirTransportError)
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, _b = self._pair(records)
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        def evil():
+            conn, _ = listener.accept()
+            conn.recv(65536)
+            conn.sendall(b"AP\x01\x02" + bytes(64)
+                         + b"AP\x01\x09" + bytes(64))  # 2nd frame bad
+            conn.close()
+        threading.Thread(target=evil, daemon=True).start()
+        client = PirFramedClient(
+            (("127.0.0.1", a.port),
+             ("127.0.0.1", listener.getsockname()[1])), 50, 64)
+        with self.assertRaises(PirTransportError):
+            client.fetch_many([1, 2])
+        with self.assertRaises(PirTransportError):
+            client.fetch_many([1])

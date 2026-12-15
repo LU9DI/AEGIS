@@ -39,6 +39,12 @@ Modes, same fixtures/targets:
                        throughput same run, 2 runs; 95% bar judged
                        vs direct_framed, unchanged. Unauthenticated
                        lab transport, session linkage as keep-alive.
+  pir_native_framed_batch8
+                       fetch_many batches of 8 over the framed client
+                       (records/s; throughput mode, batch size/timing
+                       visible, NOT the single-fetch 95% surface).
+                       Pre-registered: >=1.50x pir_native_framed
+                       records/s same run, 2 runs.
   single_answer_inproc one replica answer() in-process (component cost;
                        alone it retrieves nothing).
 
@@ -331,6 +337,20 @@ def main():
             results["pir_native_framed"] = stats(
                 bench(pir_native_framed, samples),
                 2 * (4 + (n + 7) // 8 + 4 + r))
+            batch = 8
+            batches = max(1, samples // batch)
+            def pir_native_framed_batch8(i):
+                idxs = [targets[(i * batch + k) % len(targets)]
+                        for k in range(batch)]
+                got = framed_client.fetch_many(idxs)
+                assert got == [records[j] for j in idxs]
+            btimes = bench(pir_native_framed_batch8, batches,
+                           warmup=2)
+            bres = stats(btimes, 2 * (4 + (n + 7) // 8 + 4 + r))
+            bres["throughput_req_s"] = round(
+                batch * len(btimes) / sum(btimes), 2)  # records/s
+            bres["batch_size"] = batch
+            results["pir_native_framed_batch8"] = bres
         finally:
             framed_client.close()
 
@@ -405,6 +425,13 @@ def main():
         "pir_native_framed_vs_direct_framed_throughput": round(
             results["pir_native_framed"]["throughput_req_s"]
             / results["direct_framed"]["throughput_req_s"], 4),
+        "pir_native_framed_batch8_vs_framed_throughput": round(
+            results["pir_native_framed_batch8"]["throughput_req_s"]
+            / results["pir_native_framed"]["throughput_req_s"], 4),
+        "pir_native_framed_batch8_meets_preregistered_1p5x": bool(
+            native_info and native_info.get("native")
+            and results["pir_native_framed_batch8"]["throughput_req_s"]
+            >= 1.50 * results["pir_native_framed"]["throughput_req_s"]),
         "pir_native_framed_passes_95pct_vs_direct_framed": bool(
             results["pir_native_framed"]["throughput_req_s"]
             >= 0.95 * results["direct_framed"]["throughput_req_s"]
