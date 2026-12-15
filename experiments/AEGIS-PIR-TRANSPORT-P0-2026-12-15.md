@@ -116,3 +116,40 @@ order rotated, two full runs, none discarded, exact records asserted.
 - Limitations unchanged: fixed-delay loopback, batch size/timing
   visibility, session linkage; single-fetch surface untouched.
   Preprocessing/hints (P2) remains a Lucas model decision.
+
+### Result slice 2 (2026-12-15, loadavg ~1.5, exact records asserted)
+
+Median records/s, depth 1/2/4/8/16/32/64 (64 records/round):
+
+- run1 PIR: 47.8 / 94.1 / 185.6 / 357.5 / 670.1 / 1175.7 / 1937.8;
+  direct: 48.7 / 97.2 / 194.3 / 389.0 / 772.8 / 1536.5 / 2997.2.
+- run2 PIR: 47.7 / 94.8 / 186.6 / 355.0 / 658.6 / 1154.3 / 1982.9;
+  direct: 48.6 / 97.3 / 194.1 / 388.2 / 771.3 / 1531.7 / 3004.1.
+- PIR d32/d8 = **3.289x / 3.252x** — criterion (>=1.50x both runs):
+  **PASS**. No knee inside the range: knee (90% of best) = 64, the
+  `fetch_many` cap; throughput still RTT-amortizing at the cap.
+- PIR/direct same depth falls with depth (run1/run2): d1 0.98/0.98,
+  d8 0.92/0.91, d32 0.77/0.75, d64 0.65/0.66 — as RTT amortizes, the
+  per-query scan+mask term (absent in direct) becomes the bound.
+  Depth-1 ratio >0.95 on this RTT-dominated surface is NOT a 95%
+  pass: integral bar unchanged **FAILED**, no metric/surface swap,
+  single-fetch loopback surface untouched. PIR round p95 shows
+  contention spikes (e.g. d8 384/198 ms vs p50 ~179/180 ms; direct
+  p95 ~p50) — tail not explained here, not hidden.
+- Stall harness (p=0.02/chunk, +40 ms, seeded): retention vs clean
+  PIR d8 0.79/0.70, PIR d32 0.52/0.60, direct d8 0.88/1.00, direct
+  d32 0.51/0.51. Deeper pipelines lose more to head-of-line stalls
+  for both; d8 direct run2 ~1.00 shows chunk-coalescing noise in
+  this app-level injector — loss-like only, no packet-loss claim.
+- TTFB depth8 (15 samples): PIR p50 20.7/20.8 ms, full batch
+  22.6/23.4 ms; direct p50 20.6/20.5 ms, full 20.6/20.6 ms — first
+  byte is RTT-bound and near-identical; PIR pays ~2-3 ms after it.
+  One PIR TTFB p95 spike 47.4 ms (run2), reported as-is.
+- CPU/memory whole run: node A +1.15/+1.17 CPU-s, RSS 116.5 MiB;
+  node B +0.98/+0.97 CPU-s, RSS 116.4 MiB; client +2.00/+2.07
+  CPU-s, peak RSS 39.3 MiB. Raw deltas (node A hosts direct too).
+- `tests.test_pir_two_server`: 45 OK. Bench+doc only, no library
+  change. Next routine P0: explain PIR p95 tail (server threading/
+  client mask path under depth) with own pre-registered criterion
+  before any queue/QUIC commitment; P2 preprocessing/hints and P3
+  profiles remain Lucas decisions.
