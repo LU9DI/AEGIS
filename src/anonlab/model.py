@@ -752,6 +752,128 @@ def mine_alias_claim(alias: str, public_key: bytes) -> AliasClaim:
     return AliasClaim(canonical, public_key, nonce)
 
 
+FREE_DOMAINS_PER_IDENTITY = 2
+DOMAIN_WINDOW_SECONDS = 86_400
+MAX_DOMAINS_PER_WINDOW = 4
+SHORT_PREMIUM_MAX_LENGTH = 5
+
+
+@dataclass(frozen=True, slots=True)
+class DomainCreationDecision:
+    allowed: bool
+    free: bool
+    paid_required: bool
+    required_pow_bits: int
+    reason: str
+    creations_total: int
+    creations_in_window: int
+
+
+class DomainCreationGuard:
+    """Anti-abuse quota for domain creation (2026-12-14).
+
+    Recorded rule: the first 2 domains per identity/key
+    are free; after that creation is paid (billing is NOT
+    implemented here -- `paid` is only an external
+    attestation input, no charge happens in this code).
+    Quota per identity and time: at most 4 creations per
+    identity per 24h window, then denied until the window
+    rolls. Anti-Sybil cost without payment is escalating
+    proof of work: required bits are the name-scarcity
+    table plus 4 per creation beyond the free two plus 2
+    per creation already in the window, so a farm pays
+    exponentially more per extra name while a legitimate
+    first/second common name pays only the base table.
+    Short contested names (<=5 chars) keep the special
+    premium rule: never free, paid plus table bits.
+    State is bounded (oldest identities evicted past
+    65_536) and local to this guard; a distributed
+    deployment must share quota state or identities can
+    reset it by switching guards -- no absolute
+    anti-Sybil claim is made."""
+
+    def __init__(self, window_seconds: int = DOMAIN_WINDOW_SECONDS,
+                 max_per_window: int = MAX_DOMAINS_PER_WINDOW,
+                 free_per_identity: int = FREE_DOMAINS_PER_IDENTITY):
+        for name, value in (("window_seconds", window_seconds),
+                            ("max_per_window", max_per_window),
+                            ("free_per_identity", free_per_identity)):
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if free_per_identity > max_per_window:
+            raise ValueError("free quota exceeds window quota")
+        self._window = window_seconds
+        self._max_per_window = max_per_window
+        self._free = free_per_identity
+        # public_key -> [total, window_start, in_window]
+        self._identities: dict[bytes, list[int]] = {}
+
+    def _state(self, public_key: bytes, now: int) -> list[int]:
+        state = self._identities.get(public_key)
+        if state is None:
+            if len(self._identities) >= 65_536:
+                oldest = min(self._identities,
+                             key=lambda k: self._identities[k][1])
+                del self._identities[oldest]
+            state = self._identities[public_key] = [0, now, 0]
+        elif now - state[1] >= self._window:
+            state[1] = now
+            state[2] = 0
+        return state
+
+    def required_pow_bits(self, alias: str, public_key: bytes,
+                          *, now: int) -> int:
+        canonical = normalize_alias(alias)
+        aegis_domain_for_public_key(public_key)
+        if not isinstance(now, int) or isinstance(now, bool) or now < 0:
+            raise ValueError("now must be a non-negative integer")
+        total, _start, in_window = self._state(public_key, now)
+        return (alias_required_bits(canonical)
+                + 4 * max(0, total - self._free)
+                + 2 * in_window)
+
+    def authorize(self, alias: str, public_key: bytes, *,
+                  now: int, paid: bool = False,
+                  pow_bits: int = 0) -> DomainCreationDecision:
+        """Decide and, iff allowed, record one creation."""
+        canonical = normalize_alias(alias)
+        aegis_domain_for_public_key(public_key)
+        if not isinstance(now, int) or isinstance(now, bool) or now < 0:
+            raise ValueError("now must be a non-negative integer")
+        if not isinstance(paid, bool):
+            raise ValueError("paid must be a bool")
+        if not isinstance(pow_bits, int) or isinstance(pow_bits, bool) \
+                or pow_bits < 0:
+            raise ValueError("pow_bits must be a non-negative integer")
+        state = self._state(public_key, now)
+        total, _start, in_window = state
+        required = (alias_required_bits(canonical)
+                    + 4 * max(0, total - self._free)
+                    + 2 * in_window)
+        premium = len(canonical) <= SHORT_PREMIUM_MAX_LENGTH
+        free = not premium and total < self._free
+        paid_required = not free
+
+        def decision(allowed: bool, reason: str):
+            return DomainCreationDecision(
+                allowed, free and allowed, paid_required,
+                required, reason, state[0], state[2])
+
+        if in_window >= self._max_per_window:
+            return decision(False, "window quota exhausted")
+        if paid_required and not paid:
+            return decision(
+                False, "premium short name" if premium
+                else "free quota exhausted: paid domain")
+        if pow_bits < required:
+            return decision(False, "insufficient proof of work")
+        state[0] += 1
+        state[2] += 1
+        return decision(True, "free domain" if free
+                        else "paid domain")
+
+
 def alias_status(alias: object, claims) -> str:
     """Tab check within one view: available/taken/conflict/invalid."""
     try:

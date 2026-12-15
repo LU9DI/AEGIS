@@ -9218,3 +9218,42 @@ implementada. Sem claim anonimato/privacidade/
 velocidade/ZK/PQ. Proximo ataque: circuito real com
 cripto medido na mesma fixture e resposta PIR sem
 vazar shard, sempre mesmo limiar.
+
+## Pre-registro anti-abuso dominios (2026-12-14)
+Regra registrada: 2 primeiros dominios gratis por
+identidade/chave, depois pago (cobranca NAO implementada
+agora; guard recebe apenas atestado paid externo).
+Quota por identidade+tempo: max 4 criacoes/identidade/
+janela de 24h (2 gratis + ate 2 pagas), alem disso
+negado ate a janela virar. PoW crescente anti-Sybil sem
+pagamento: bits exigidos = tabela por escassez do nome
++ 4 por criacao alem das 2 gratis + 2 por criacao ja na
+janela; nome curto disputado (<=5) regra especial
+mantida: nunca gratis/premium, pago + bits da tabela.
+Uso legitimo nao punido: identidade nova, nome comum
+(>=6), 2 primeiros gratis so com bits base.
+Simulacao limiar pre-fixado: fazenda 1000 tentativas
+Sybil (10 identidades x 100, mesma janela, sem
+pagamento, PoW so base) contida se >=980/1000 negadas
+e no maximo 20 gratis concedidos; legitimo (1
+identidade, 2 nomes comuns) 2/2 gratis concedidos;
+identidades frescas em massa pagam PoW base por dominio
+(trabalho esperado declarado, sem claim anti-Sybil
+absoluto). README publico sem titularidade. Push PR
+#156, sem merge com check vermelho. Abaixo=reprovado.
+
+## Anti-abuso dominios: veredito (2026-12-14)
+DomainCreationGuard implementado: 2 primeiros gratis
+por identidade/chave, depois pago (cobranca nao
+implementada, paid e atestado externo), quota max
+4/identidade/24h, PoW crescente (tabela +4 alem das
+gratis +2 na janela), curto <=5 premium nunca gratis.
+Simulacao limiar pre-fixado: fazenda 1000 tentativas
+(10 identidades, sem pagamento, PoW base 8) =
+10 concedidas gratis, 990 negadas (>=980 exigido);
+legitimo 2/2 gratis. Testes novos 3/3. Sem claim
+anti-Sybil absoluto: identidade fresca paga PoW base
+por nome e quota distribuida precisa estado
+compartilhado. README publico sem titularidade,
+2 gratis/depois pago e premium curto registrados.
+43/29, AGPL nao aplicada, cobranca nao implementada.

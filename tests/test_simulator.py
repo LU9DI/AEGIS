@@ -11507,3 +11507,86 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([251 if pat[i] else 18 for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_domain_creation_quota_two_free_then_paid(self):
+        from anonlab.model import DomainCreationGuard
+        g = DomainCreationGuard()
+        key = bytes([7]) * 32
+        # Legitimate: first two common names free, base PoW.
+        d1 = g.authorize("minha-loja", key, now=1000, pow_bits=8)
+        d2 = g.authorize("meu-blog", key, now=1001, pow_bits=10)
+        self.assertTrue(d1.allowed and d1.free)
+        self.assertTrue(d2.allowed and d2.free)
+        self.assertEqual(d2.required_pow_bits, 10)  # 8 + 2*1
+        # Third: paid required, escalating PoW, not recorded.
+        d3 = g.authorize("terceiro", key, now=1002, pow_bits=99)
+        self.assertFalse(d3.allowed)
+        self.assertTrue(d3.paid_required)
+        self.assertEqual(d3.creations_total, 2)
+        d3p = g.authorize("terceiro", key, now=1002,
+                          paid=True, pow_bits=12)
+        self.assertTrue(d3p.allowed and not d3p.free)
+        self.assertEqual(d3p.required_pow_bits, 12)  # 8 + 2*2
+        # Fourth paid ok, fifth hits window quota even paid.
+        self.assertTrue(g.authorize(
+            "quarto-nome", key, now=1003, paid=True,
+            pow_bits=18).allowed)
+        d5 = g.authorize("quinto-nome", key, now=1004,
+                         paid=True, pow_bits=99)
+        self.assertFalse(d5.allowed)
+        self.assertEqual(d5.reason, "window quota exhausted")
+        # Window rolls: paid creation allowed again.
+        self.assertTrue(g.authorize(
+            "quinto-nome", key, now=1000 + 86_400,
+            paid=True, pow_bits=99).allowed)
+
+    def test_domain_creation_premium_short_and_pow(self):
+        from anonlab.model import DomainCreationGuard
+        g = DomainCreationGuard()
+        key = bytes([9]) * 32
+        # Short contested name: never free, even first.
+        d = g.authorize("loja", key, now=0, pow_bits=99)
+        self.assertFalse(d.allowed)
+        self.assertTrue(d.paid_required)
+        self.assertEqual(d.required_pow_bits, 24)
+        # Insufficient PoW denied and not recorded; legit
+        # common name then passes at base bits.
+        d = g.authorize("nome-comum", key, now=0, pow_bits=7)
+        self.assertFalse(d.allowed)
+        self.assertEqual(d.creations_total, 0)
+        d = g.authorize("nome-comum", key, now=0, pow_bits=8)
+        self.assertTrue(d.allowed and d.free)
+        for bad in (lambda: g.authorize(
+                        "nome-comum", key, now=True),
+                    lambda: g.authorize(
+                        "nome-comum", key, now=0, paid=1),
+                    lambda: g.authorize(
+                        "nome-comum", b"", now=0),
+                    lambda: DomainCreationGuard(window_seconds=0)):
+            with self.assertRaises(ValueError):
+                bad()
+
+    def test_domain_creation_sybil_farm_contained(self):
+        """Pre-fixed threshold: 1000 Sybil attempts, >=980
+        denied, <=20 free; legitimate 2/2 free."""
+        from anonlab.model import DomainCreationGuard
+        g = DomainCreationGuard()
+        allowed = free = 0
+        for identity in range(10):
+            key = bytes([identity + 1]) * 32
+            for attempt in range(100):
+                d = g.authorize(
+                    f"fazenda-{identity}-{attempt}", key,
+                    now=5000, pow_bits=8)
+                allowed += d.allowed
+                free += d.free
+        self.assertLessEqual(allowed, 20)
+        self.assertLessEqual(free, 20)
+        self.assertGreaterEqual(1000 - allowed, 980)
+        legit = bytes([200]) * 32
+        self.assertTrue(g.authorize(
+            "padaria-central", legit, now=5000,
+            pow_bits=8).free)
+        self.assertTrue(g.authorize(
+            "padaria-filial", legit, now=5000,
+            pow_bits=10).free)

@@ -16,7 +16,22 @@ The direction for AEGIS is a fast, super-private browser where:
   canonical name is self-certifying (derived from the owner's public
   key, verifiable offline with no central authority and no payment),
   with a human alias on top whose anti-squatting cost is proportional
-  proof of work (shorter name, more work). Names that already exist
+  proof of work (shorter name, more work). Creation is
+  anti-abuse limited (recorded 2026-12-14): the first 2
+  domains per identity/key are free, after that creation
+  is paid (billing not implemented yet); a per-identity
+  time quota (at most 4 creations per 24h window) and
+  escalating proof of work per extra name contain domain
+  farms without punishing legitimate use, and short
+  contested names keep the special premium rule (never
+  free). Simulated against the pre-fixed threshold: a
+  1000-attempt Sybil farm (10 identities, same window,
+  no payment) gets at most the 20 free slots and at
+  least 980 denials, while a legitimate identity's first
+  two common names pass free -- a local simulation, not
+  an absolute anti-Sybil claim (fresh identities still
+  pay base proof of work per name, and quota state must
+  be shared in a distributed deployment). Names that already exist
   — in DNS/an existing registry, reserved names, or obvious
   third-party brands — show as unavailable and cannot be registered;
   if the existence check is inconclusive, registration fails closed
@@ -119,8 +134,9 @@ profiling or tracking. Also recorded for later
 evaluation: a compatibility/certification mark separate
 from the code license; dual licensing only if AGPL is
 adopted at the end; grants and donations. Guardrails:
-premium domains only for short, contested names, without
-taking away the free common name; a Pro tier (AI/PIR
+the first 2 domains per identity are free and later
+ones paid, premium rules apply to short, contested
+names, without taking away the free common name; a Pro tier (AI/PIR
 capacity) must not degrade the free tier. No billing,
 paywall or pricing exists in this repository today, and
 the probable AGPL choice remains not applied (final
