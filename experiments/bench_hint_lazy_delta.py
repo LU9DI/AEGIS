@@ -38,7 +38,7 @@ def legacy_scan(backups, index, delta):
     updated, touched = [], 0
     for a, coords, pa, pac in backups:
         if coords[cx] == local:
-            if cx in a:
+            if (a >> cx) & 1:  # packed bitmap
                 pa ^= delta
             elif pac is not None:
                 pac ^= delta

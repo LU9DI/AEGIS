@@ -153,3 +153,119 @@ Median records/s, depth 1/2/4/8/16/32/64 (64 records/round):
   client mask path under depth) with own pre-registered criterion
   before any queue/QUIC commitment; P2 preprocessing/hints and P3
   profiles remain Lucas decisions.
+
+## Slice 3 (pre-registered before measurement): p95 tail diagnosis
+
+Slice 2 PIR round p95 spikes (d8 384/198 ms vs p50 ~179/180 ms) are
+unexplained; with 7 rounds its p95 is the max, so artifact vs real
+tail is open. Candidates: (a) n=7 artifact; (b) bench delay proxy
+(reader/writer threads + sleep in the client process, GIL/scheduling);
+(c) server per-frame recv/answer/sendall spacing; (d) client mask/xor/
+select path; (e) host scheduling under load. No library/wire/mask/
+model/surface change in this diagnostic; bench + doc only
+(`experiments/bench_framed_tail.py`, committed before any run of it).
+Depth-8 single batches, 120 measured + 10 warmup, order rotated,
+exact records asserted, two full runs, none discarded: PIR vs direct
+through the same delay proxy, PIR vs direct with no proxy (same
+nodes), and raw PIR via proxy with client phase split
+mask/send/wait_first/read_rest/xor.
+
+- Tail REAL iff PIR-proxy batch p95/p50 >= 1.50 in BOTH runs
+  (direct-proxy ratio reported on the same transport).
+- Localization: proxy/RTT path iff PIR no-proxy p95/p50 < 1.50 in
+  both runs while PIR-proxy is real; server/client path iff both
+  are real. Phase dominant iff its (p95-p50) share of total
+  (p95-p50) >= 50%; otherwise diffuse/scheduling.
+- No speedup claim either way; any fix gets its own pre-registered
+  criterion before measurement. 95% bar unchanged **FAILED**;
+  preprocessing/hints (P2) and profiles (P3) remain Lucas decisions;
+  QUIC/MASQUE (P0c) not committed on an unexplained tail.
+
+Run: `PYTHONPATH=src python3 experiments/bench_framed_tail.py`
+
+### Result slice 3 diagnosis (2026-12-15, loadavg ~1.0, exact asserted)
+
+Per-batch depth-8, n=120: PIR-proxy p50/p95 22.77/34.66 ms
+(p95/p50 **1.522**) run1, 22.05/24.84 (**1.126**) run2;
+direct-proxy same transport 1.208/1.072. Criterion (real iff
+>=1.50 both runs): **NOT REAL** — slice-2 spike was largely the
+n=7 p95=max artifact plus episodic scheduling (run1 elevated
+everywhere, incl. direct no-proxy p95/p50 8.63, max 30.7 ms;
+run2 calm). No-proxy PIR p50 2.19/1.77 ms, p95/p50 3.21/1.74.
+Phase tail share: read_rest 0.44/0.44 + wait_first 0.30/0.44
+(no phase >=50%: diffuse by the registered rule); mask ~0.10 ms
+and xor ~0.07 ms p50 are negligible — Python mask/xor overhead is
+not the tail. The remaining median cost after first byte
+(read_rest p50 1.33/1.13 ms for 7 answers) is server per-frame
+recv/answer/sendall spacing. No speedup claimed; 95% **FAILED**.
+
+## Slice 3b (pre-registered before measurement): server answer coalescing
+
+Attack the one structural term found: `PirFramedServer._handle`
+does recv-loop + answer + sendall per frame. Change: drain
+already-arrived bytes (one bounded recv), parse every complete
+frame in hand, answer in order, one joined sendall; never wait
+for more frames, partial frame retained, per-frame
+`max_requests` counting and fail-closed/no-oracle semantics
+preserved (answers collected before a deviating frame are sent,
+then close, as today). Same wire/masks/model/order; joining
+already-queued answers adds no new batch visibility beyond the
+existing `fetch_many` session linkage. A/B in one bench
+(`experiments/bench_framed_coalesce.py`, committed with this
+registration before any run): legacy `_handle` copy vs library
+server, in-process native nodes, depth-8 batches n=120 + 10
+warmup interleaved/rotated, exact records, direct connection and
+same delay proxy, direct_framed reference on same transport.
+
+- Primary PASS iff coalesced no-proxy PIR batch p50 <= 0.90x
+  legacy p50 in BOTH runs.
+- Secondary (reported): p95/p50 both paths, proxy p50/p95,
+  direct reference. If FAIL, library change is reverted and no
+  speedup claimed. 95% bar unchanged **FAILED** either way.
+
+Run: `PYTHONPATH=src python3 experiments/bench_framed_coalesce.py`
+
+### Result slice 3b (2026-12-15, loadavg ~1.0, exact asserted)
+
+Depth-8 batch p50/p95 ms, legacy -> coalesced: no-proxy
+1.922/3.776 -> 1.447/2.384 (run1), 1.876/2.518 -> 1.348/1.930
+(run2); p50 ratio **0.753 / 0.719** — criterion (<=0.90x both
+runs): **PASS**, library change kept. Via delay proxy p50
+22.19->21.94 / 22.14->21.84 ms, p95/p50 1.148->1.065 /
+1.055->1.054; direct_framed same transport p50 20.56/20.55 ms,
+so coalesced PIR/direct ~0.94x on this RTT surface — integral
+95% bar unchanged **FAILED**, no metric swap. Limitation: A/B
+nodes in-process (shared GIL; legacy p50 matches slice-3
+separate-process 1.77-2.19 ms, but absolute values are not a WAN
+or separate-host claim); gain is syscall/framing spacing, not
+scan: at depth the per-query native scan+mask term still bounds
+PIR/direct (0.65x at d64, slice 2). `tests.test_pir_two_server`:
+46 OK (new coalesced-drain/partial/deviation test).
+
+## Alternatives evaluated (2026-12-15) + recommendation
+
+- Python/syscall overhead: mask ~0.10 ms + xor ~0.07 ms p50 per
+  d8 batch (negligible, measured); server per-frame syscall
+  spacing was real and is now coalesced (3b PASS). Client select
+  loop and joined sends already batched. No further Python
+  micro-opt justified without a new measured term.
+- p95 tail: not a structural PIR tail by the registered rule
+  (slice 3); episodic host scheduling hits direct too. Short
+  queues/congestion (P0b) remain unproven until a load harness
+  with competing traffic exists; QUIC/MASQUE (P0c) deferred —
+  RTT term already amortized by pipelining, tail not transport-
+  structural in this evidence.
+- Depth: no knee <=64 cap (slice 2); raising the cap trades
+  batch-size/timing visibility + stall retention (0.5-0.6 at d32)
+  for throughput — product/privacy tradeoff, not routine.
+- Sublinear PIR / preprocessing / hints (P2): PROPOSAL only.
+  Only path that cuts the dominant per-query scan term, but it
+  changes the model (offline/epoch/hint lifecycle, total cost,
+  ZK-parity interaction, 4-server/XOR baseline) — Lucas decision,
+  not adopted here. OHTTP (P1) and Fast/Strong profiles (P3)
+  likewise need explicit threat models (Lucas).
+- Recommendation (routine next): load harness with competing
+  traffic + loss before any queue/QUIC commitment; keep 95%
+  FAILED until a Lucas-approved model change or a measured
+  scan-term cut. Next blocker is the scan term itself, not
+  transport framing.

@@ -23,6 +23,8 @@ NOT proven IT here. No 95%/ZK-parity claim.
 """
 from __future__ import annotations
 
+import array
+import bisect
 import hashlib
 import hmac
 import math
@@ -49,6 +51,55 @@ class AnswerAuthenticityError(Exception):
 _RECORD_HASH_DOMAIN = b"aegis-pir-record-v1\0"
 
 
+def _coord_array(coords, chunk_size):
+    """Packed backup coords (representation only; see
+    experiments/AEGIS-PIR-PACKED-BACKUP-STORAGE-2026-12-15.md)."""
+    code = "H" if chunk_size <= 0x10000 else \
+        "I" if chunk_size <= 0x100000000 else "Q"
+    return array.array(code, coords)
+
+
+def _bitmap(subset) -> int:
+    bits = 0
+    for ch in subset:
+        bits |= 1 << ch
+    return bits
+
+
+def _batched_randbelow(rng, m: int, k: int) -> list[int]:
+    """k iid uniform values in [0, m) from batched getrandbits
+    draws with per-value rejection: exactly the distribution of
+    k randrange(m) calls, far fewer RNG calls (production
+    SystemRandom pays os.urandom per call)."""
+    if m == 1:
+        return [0] * k
+    if m <= 256:
+        limit = (256 // m) * m
+        out = []
+        while len(out) < k:
+            need = k - len(out)
+            raw = rng.getrandbits(8 * (need + need // 2 + 1)) \
+                .to_bytes(need + need // 2 + 1, "little")
+            for v in raw:
+                if v < limit:
+                    out.append(v % m)
+                    if len(out) == k:
+                        break
+        return out
+    bits = m.bit_length()
+    mask = (1 << bits) - 1
+    out: list[int] = []
+    while len(out) < k:
+        need = k - len(out)
+        draw = rng.getrandbits(bits * (need + need // 2 + 1))
+        while draw and len(out) < k:
+            v = draw & mask
+            draw >>= bits
+            if v < m:
+                out.append(v)
+    return out
+
+
 def record_hash(index: int, record: bytes) -> bytes:
     return hashlib.sha256(_RECORD_HASH_DOMAIN
                           + index.to_bytes(8, "big")
@@ -69,10 +120,14 @@ class BackupSwapHintClient:
                  hints: int, backups: int, servers: int = 4,
                  rng=None, allow_insecure_rng_for_testing: bool = False,
                  single_sided: bool = False,
-                 authenticate_answers: bool = False):
+                 authenticate_answers: bool = False,
+                 fast_client_layout: bool = False):
         if rng is not None and type(rng) is not random.SystemRandom \
                 and not allow_insecure_rng_for_testing:
             raise ValueError("rng must be exact SystemRandom")
+        if fast_client_layout and chunks > 256:
+            raise ValueError("fast_client_layout needs chunks<=256")
+        self.fast_client_layout = fast_client_layout
         n = len(records)
         if chunks % 2 or chunks < servers or chunks % servers \
                 or n % chunks:
@@ -93,30 +148,34 @@ class BackupSwapHintClient:
         self.hint_chunks: list[list[int]] = []
         self.hint_coord: list[dict[int, int]] = []
         self.parity: list[int] = []
-        self.pos: list[set[int]] = [set() for _ in range(n)]
+        self.pos = [[] for _ in range(n)] if fast_client_layout \
+            else [set() for _ in range(n)]
         for h in range(hints):
             subset = sorted(self._rng.sample(range(c), c // 2 + 1))
             coord = {ch: self._rng.randrange(m) for ch in subset}
             p = 0
             for ch in subset:
                 p ^= ints[ch * m + coord[ch]]
-                self.pos[ch * m + coord[ch]].add(h)
+                (self.pos[ch * m + coord[ch]].append(h)
+                 if fast_client_layout else
+                 self.pos[ch * m + coord[ch]].add(h))
             self.hint_chunks.append(subset)
             self.hint_coord.append(coord)
             self.parity.append(p)
         # Backups: subset A size c/2, coords all chunks, both parities.
-        self.backups: list[tuple[frozenset[int], list[int], int, int]] = []
+        # Packed: (A-side bitmap int, array coords, pa, pac).
+        self.backups: list[tuple[int, array.array, int, int]] = []
         for _ in range(backups):
-            a = frozenset(self._rng.sample(range(c), c // 2))
+            a = _bitmap(self._rng.sample(range(c), c // 2))
             coords = [self._rng.randrange(m) for _ in range(c)]
             pa = pac = 0
             for ch in range(c):
-                if ch in a:
+                if (a >> ch) & 1:
                     pa ^= ints[ch * m + coords[ch]]
                 elif not single_sided:
                     pac ^= ints[ch * m + coords[ch]]
             # single-sided: pac=None, eligible only when cx not in a
-            self.backups.append((a, coords, pa,
+            self.backups.append((a, _coord_array(coords, m), pa,
                                  None if single_sided else pac))
         self.misses = 0
         self.queries = 0
@@ -137,8 +196,19 @@ class BackupSwapHintClient:
         self._eligible = [0] * c
         for a, *_ in self.backups:
             for ch in range(c):
-                if ch not in a:
+                if not (a >> ch) & 1:
                     self._eligible[ch] += 1
+        self._backup_sides = self._make_sides() \
+            if fast_client_layout else None
+
+    def _make_sides(self):
+        # (A-side bytes, complement bytes) per backup, aligned
+        # with self.backups; representation only, opt-in.
+        c = self.chunks
+        return [(bytes(ch for ch in range(c) if (a >> ch) & 1),
+                 bytes(ch for ch in range(c)
+                       if not (a >> ch) & 1))
+                for a, *_ in self.backups]
 
     @classmethod
     def from_stream(cls, record_iter, *, n: int, rec_len: int,
@@ -146,7 +216,8 @@ class BackupSwapHintClient:
                     servers: int = 4, rng=None,
                     allow_insecure_rng_for_testing: bool = False,
                     single_sided: bool = False,
-                    authenticate_answers: bool = False):
+                    authenticate_answers: bool = False,
+                    fast_client_layout: bool = False):
         """Streaming epoch build: one pass over the DB, coords
         chosen client-side first (never sent), parities and
         record hashes accumulated per streamed record. Same
@@ -162,7 +233,10 @@ class BackupSwapHintClient:
             raise ValueError("need even chunks, servers|chunks|n")
         if hints < 1 or backups < 0 or rec_len < 1:
             raise ValueError("hints>=1, backups>=0, rec_len>=1")
+        if fast_client_layout and chunks > 256:
+            raise ValueError("fast_client_layout needs chunks<=256")
         self = cls.__new__(cls)
+        self.fast_client_layout = fast_client_layout
         self.n, self.chunks, self.servers = n, chunks, servers
         self.single_sided = single_sided
         self.chunk_size = n // chunks
@@ -171,21 +245,24 @@ class BackupSwapHintClient:
         m, c = self.chunk_size, chunks
         self.hint_chunks, self.hint_coord = [], []
         self.parity = [0] * hints
-        self.pos = [set() for _ in range(n)]
+        self.pos = [[] for _ in range(n)] if fast_client_layout \
+            else [set() for _ in range(n)]
         for h in range(hints):
             subset = sorted(self._rng.sample(range(c), c // 2 + 1))
             coord = {ch: self._rng.randrange(m) for ch in subset}
             for ch in subset:
-                self.pos[ch * m + coord[ch]].add(h)
+                (self.pos[ch * m + coord[ch]].append(h)
+                 if fast_client_layout else
+                 self.pos[ch * m + coord[ch]].add(h))
             self.hint_chunks.append(subset)
             self.hint_coord.append(coord)
         backup_a, backup_coords = [], []
         pa_list, pac_list = [0] * backups, [0] * backups
         for b in range(backups):
-            a = frozenset(self._rng.sample(range(c), c // 2))
+            a = _bitmap(self._rng.sample(range(c), c // 2))
             coords = [self._rng.randrange(m) for _ in range(c)]
             backup_a.append(a)
-            backup_coords.append(coords)
+            backup_coords.append(_coord_array(coords, m))
         self._record_hashes = [b""] * n \
             if authenticate_answers else None
         # Chunk-buffered pass (iter2): no per-record reverse
@@ -201,7 +278,7 @@ class BackupSwapHintClient:
                 if coord is not None:
                     self.parity[h] ^= ints[coord]
             for b in range(backups):
-                if ch in backup_a[b]:
+                if (backup_a[b] >> ch) & 1:
                     pa_list[b] ^= ints[backup_coords[b][ch]]
                 elif not single_sided:
                     pac_list[b] ^= ints[backup_coords[b][ch]]
@@ -228,8 +305,10 @@ class BackupSwapHintClient:
         self._eligible = [0] * c
         for a, *_ in self.backups:
             for ch in range(c):
-                if ch not in a:
+                if not (a >> ch) & 1:
                     self._eligible[ch] += 1
+        self._backup_sides = self._make_sides() \
+            if fast_client_layout else None
         return self
 
     def state_bytes(self) -> int:
@@ -262,8 +341,14 @@ class BackupSwapHintClient:
         if not containing:
             self.misses += 1
             raise HintMiss(f"target {target} in no hint")
-        hint_id = self._rng.choice(sorted(containing))
         cx = target // self.chunk_size
+        if self.fast_client_layout:
+            # Uniform index into containing list: exactly the
+            # uniform-over-containing distribution, no sort.
+            hint_id = containing[
+                self._rng.randrange(len(containing))]
+            return self._begin_fast(target, hint_id, cx)
+        hint_id = self._rng.choice(sorted(containing))
         real = frozenset(ch for ch in self.hint_chunks[hint_id]
                          if ch != cx)
         m = self.chunk_size
@@ -273,6 +358,26 @@ class BackupSwapHintClient:
             for ch in range(self.chunks))
         flip = tuple(bool(self._rng.getrandbits(1))
                      for _ in range(self.servers))
+        return PendingQuery(target, hint_id, vector, real, flip)
+
+    def _begin_fast(self, target: int, hint_id: int,
+                    cx: int) -> PendingQuery:
+        # Same distributions as begin_query: junk coords iid
+        # uniform, flips iid fair bits; fewer RNG calls.
+        coord = self.hint_coord[hint_id]
+        real = frozenset(ch for ch in coord if ch != cx)
+        vector: list = [None] * self.chunks
+        for ch in real:
+            vector[ch] = coord[ch]
+        junk = _batched_randbelow(
+            self._rng, self.chunk_size,
+            self.chunks - len(real))
+        it = iter(junk)
+        vector = tuple(next(it) if v is None else v
+                       for v in vector)
+        bits = self._rng.getrandbits(self.servers)
+        flip = tuple(bool((bits >> s) & 1)
+                     for s in range(self.servers))
         return PendingQuery(target, hint_id, vector, real, flip)
 
     def server_buckets(self, pending: PendingQuery):
@@ -312,34 +417,56 @@ class BackupSwapHintClient:
         # Burn used hint; promote backup side not containing cx.
         cx = pending.target // self.chunk_size
         m = self.chunk_size
-        for ch in self.hint_chunks[pending.hint_id]:
-            self.pos[ch * m + self.hint_coord[pending.hint_id][ch]] \
-                .discard(pending.hint_id)
+        fast = self.fast_client_layout
+        if fast:
+            pos = self.pos
+            for ch, co in self.hint_coord[pending.hint_id].items():
+                pos[ch * m + co].remove(pending.hint_id)
+        else:
+            for ch in self.hint_chunks[pending.hint_id]:
+                self.pos[ch * m
+                         + self.hint_coord[pending.hint_id][ch]] \
+                    .discard(pending.hint_id)
         if self.single_sided:
             idx = next(i for i in range(len(self.backups) - 1, -1, -1)
-                       if cx not in self.backups[i][0])
+                       if not (self.backups[i][0] >> cx) & 1)
             a, coords, pa, pac = self.backups.pop(idx)
         else:
+            idx = len(self.backups) - 1
             a, coords, pa, pac = self.backups.pop()
-        for ch in range(self.chunks):
-            if ch not in a:
+        cx_in_a = bool((a >> cx) & 1)
+        if fast:
+            side_a, side_c = self._backup_sides.pop(idx)
+            for ch in side_c:
                 self._eligible[ch] -= 1
-        side = [ch for ch in range(self.chunks)
-                if (ch in a) == (cx not in a)]
-        # side = A if cx not in A else complement; size c/2, cx absent
-        new_chunks = sorted(side + [cx])
+            side = side_c if cx_in_a else side_a
+            # side = A if cx not in A else complement; cx absent
+            new_chunks = list(side)
+            bisect.insort(new_chunks, cx)
+        else:
+            for ch in range(self.chunks):
+                if not (a >> ch) & 1:
+                    self._eligible[ch] -= 1
+            side = [ch for ch in range(self.chunks)
+                    if bool((a >> ch) & 1) == (not cx_in_a)]
+            new_chunks = sorted(side + [cx])
         new_coord = {ch: coords[ch] for ch in side}
         new_coord[cx] = pending.target - cx * m
         self.hint_chunks[pending.hint_id] = new_chunks
         self.hint_coord[pending.hint_id] = new_coord
-        side_parity = pa if cx not in a else pac
-        for ch in side:  # apply lazy deltas for side coordinates
-            d = self._delta_by_record.get(ch * m + coords[ch])
-            if d:
-                side_parity ^= d
+        side_parity = pac if cx_in_a else pa
+        if self._delta_by_record:
+            for ch in side:  # lazy deltas for side coordinates
+                d = self._delta_by_record.get(ch * m + coords[ch])
+                if d:
+                    side_parity ^= d
         self.parity[pending.hint_id] = side_parity ^ record_int
-        for ch in new_chunks:
-            self.pos[ch * m + new_coord[ch]].add(pending.hint_id)
+        if fast:
+            for ch, co in new_coord.items():
+                pos[ch * m + co].append(pending.hint_id)
+        else:
+            for ch in new_chunks:
+                self.pos[ch * m + new_coord[ch]].add(pending.hint_id)
         self.queries += 1
         return record
 
