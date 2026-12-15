@@ -127,7 +127,16 @@ class CachedHintClient:
         if pending is not self._pending_obj:
             raise RuntimeError(
                 "pending is not the outstanding slot")
-        record = self.client.finish_query(pending, answers)
+        try:
+            record = self.client.finish_query(pending, answers)
+        except Exception:
+            # Slot is spent; never wedge the wrapper or
+            # cache/serve on a failed finish.
+            self._pending_obj = None
+            self._pending_target = None
+            self._pending_cached = None
+            self._pending_stale = False
+            raise
         kind, target = self.last_kind, self._pending_target
         cached, stale = self._pending_cached, self._pending_stale
         self._pending_obj = None

@@ -23,6 +23,8 @@ NOT proven IT here. No 95%/ZK-parity claim.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import math
 import random
 import secrets
@@ -38,6 +40,21 @@ class EpochExhausted(Exception):
     """No backups left; rebuild epoch explicitly."""
 
 
+class AnswerAuthenticityError(Exception):
+    """Recovered record fails its stored hash; no state was
+    mutated (hint not burned, backup not promoted). Fail
+    closed / fall back explicitly; do not silently retry."""
+
+
+_RECORD_HASH_DOMAIN = b"aegis-pir-record-v1\0"
+
+
+def record_hash(index: int, record: bytes) -> bytes:
+    return hashlib.sha256(_RECORD_HASH_DOMAIN
+                          + index.to_bytes(8, "big")
+                          + record).digest()
+
+
 @dataclass
 class PendingQuery:
     target: int
@@ -51,7 +68,8 @@ class BackupSwapHintClient:
     def __init__(self, records: Sequence[bytes], *, chunks: int,
                  hints: int, backups: int, servers: int = 4,
                  rng=None, allow_insecure_rng_for_testing: bool = False,
-                 single_sided: bool = False):
+                 single_sided: bool = False,
+                 authenticate_answers: bool = False):
         if rng is not None and type(rng) is not random.SystemRandom \
                 and not allow_insecure_rng_for_testing:
             raise ValueError("rng must be exact SystemRandom")
@@ -102,6 +120,13 @@ class BackupSwapHintClient:
                                  None if single_sided else pac))
         self.misses = 0
         self.queries = 0
+        # Opt-in verifiable retrieval (NOT ZK parity): hash
+        # list priced 32 B/record in state_bytes. Records
+        # must carry in-payload salt/entropy; the list
+        # confirms guesses for low-entropy records.
+        self._record_hashes = [record_hash(i, r) for i, r
+                               in enumerate(records)] \
+            if authenticate_answers else None
         # Lazy backup deltas: index -> accumulated XOR delta since
         # epoch start, applied to a backup side only at promotion.
         # One entry per distinct updated record (disclosed state,
@@ -114,6 +139,98 @@ class BackupSwapHintClient:
             for ch in range(c):
                 if ch not in a:
                     self._eligible[ch] += 1
+
+    @classmethod
+    def from_stream(cls, record_iter, *, n: int, rec_len: int,
+                    chunks: int, hints: int, backups: int,
+                    servers: int = 4, rng=None,
+                    allow_insecure_rng_for_testing: bool = False,
+                    single_sided: bool = False,
+                    authenticate_answers: bool = False):
+        """Streaming epoch build: one pass over the DB, coords
+        chosen client-side first (never sent), parities and
+        record hashes accumulated per streamed record. Same
+        rng order/state as __init__ for the same seed. Fail
+        closed on short/extra stream or wrong record length;
+        no client is returned on error. See experiments/
+        AEGIS-PIR-STREAMING-EPOCH-TOTAL-COST-2026-12-15.md."""
+        if rng is not None and type(rng) is not random.SystemRandom \
+                and not allow_insecure_rng_for_testing:
+            raise ValueError("rng must be exact SystemRandom")
+        if chunks % 2 or chunks < servers or chunks % servers \
+                or n % chunks or n < 1:
+            raise ValueError("need even chunks, servers|chunks|n")
+        if hints < 1 or backups < 0 or rec_len < 1:
+            raise ValueError("hints>=1, backups>=0, rec_len>=1")
+        self = cls.__new__(cls)
+        self.n, self.chunks, self.servers = n, chunks, servers
+        self.single_sided = single_sided
+        self.chunk_size = n // chunks
+        self.rec_len = rec_len
+        self._rng = rng if rng is not None else secrets.SystemRandom()
+        m, c = self.chunk_size, chunks
+        self.hint_chunks, self.hint_coord = [], []
+        self.parity = [0] * hints
+        self.pos = [set() for _ in range(n)]
+        for h in range(hints):
+            subset = sorted(self._rng.sample(range(c), c // 2 + 1))
+            coord = {ch: self._rng.randrange(m) for ch in subset}
+            for ch in subset:
+                self.pos[ch * m + coord[ch]].add(h)
+            self.hint_chunks.append(subset)
+            self.hint_coord.append(coord)
+        backup_a, backup_coords = [], []
+        pa_list, pac_list = [0] * backups, [0] * backups
+        for b in range(backups):
+            a = frozenset(self._rng.sample(range(c), c // 2))
+            coords = [self._rng.randrange(m) for _ in range(c)]
+            backup_a.append(a)
+            backup_coords.append(coords)
+        self._record_hashes = [b""] * n \
+            if authenticate_answers else None
+        # Chunk-buffered pass (iter2): no per-record reverse
+        # index; buffer one chunk, scan hint/backup structures
+        # for refs into it. XOR accumulation is order-free, so
+        # state matches __init__ exactly for the same seed.
+        count = 0
+        chunk_buf: list[bytes] = []
+        def flush(ch, buf):
+            ints = [int.from_bytes(r, "little") for r in buf]
+            for h in range(hints):
+                coord = self.hint_coord[h].get(ch)
+                if coord is not None:
+                    self.parity[h] ^= ints[coord]
+            for b in range(backups):
+                if ch in backup_a[b]:
+                    pa_list[b] ^= ints[backup_coords[b][ch]]
+                elif not single_sided:
+                    pac_list[b] ^= ints[backup_coords[b][ch]]
+        for record in record_iter:
+            if count >= n:
+                raise ValueError("stream longer than n records")
+            if len(record) != rec_len:
+                raise ValueError("record length mismatch in stream")
+            if self._record_hashes is not None:
+                self._record_hashes[count] = record_hash(count, record)
+            chunk_buf.append(record)
+            count += 1
+            if len(chunk_buf) == m:
+                flush(count // m - 1, chunk_buf)
+                chunk_buf = []
+        if count != n:
+            raise ValueError("stream shorter than n records")
+        self.backups = [(backup_a[b], backup_coords[b], pa_list[b],
+                         None if single_sided else pac_list[b])
+                        for b in range(backups)]
+        self.misses = 0
+        self.queries = 0
+        self._delta_by_record = {}
+        self._eligible = [0] * c
+        for a, *_ in self.backups:
+            for ch in range(c):
+                if ch not in a:
+                    self._eligible[ch] += 1
+        return self
 
     def state_bytes(self) -> int:
         # Packed accounting, same formula both variants: coord =
@@ -129,7 +246,8 @@ class BackupSwapHintClient:
         sides = 1 if self.single_sided else 2
         backup = len(self.backups) * (sides * self.rec_len
                                       + bitmap_b + coord_b)
-        return regular + backup
+        auth = 32 * self.n if self._record_hashes else 0
+        return regular + backup + auth
 
     def begin_query(self, target: int) -> PendingQuery:
         if not 0 <= target < self.n:
@@ -184,6 +302,13 @@ class BackupSwapHintClient:
                 "little")
         record_int = real_xor ^ self.parity[pending.hint_id]
         record = record_int.to_bytes(self.rec_len, "little")
+        if self._record_hashes is not None and not \
+                hmac.compare_digest(
+                    record_hash(pending.target, record),
+                    self._record_hashes[pending.target]):
+            # Before burn/promote: zero state mutation.
+            raise AnswerAuthenticityError(
+                "record hash mismatch; answer not trusted")
         # Burn used hint; promote backup side not containing cx.
         cx = pending.target // self.chunk_size
         m = self.chunk_size
@@ -229,8 +354,15 @@ class BackupSwapHintClient:
             raise ValueError("record length mismatch")
         if not 0 <= index < self.n:
             raise ValueError("index out of range")
+        if self._record_hashes is not None and not \
+                hmac.compare_digest(record_hash(index, old),
+                                    self._record_hashes[index]):
+            raise AnswerAuthenticityError(
+                "update old-record hash mismatch")
         delta = int.from_bytes(old, "little") \
             ^ int.from_bytes(new, "little")
+        if self._record_hashes is not None:
+            self._record_hashes[index] = record_hash(index, new)
         if not delta:
             return 0
         touched = 0
