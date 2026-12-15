@@ -17,7 +17,7 @@ import secrets
 from typing import Sequence
 import random
 
-MAX_RECORDS = 4096
+MAX_RECORDS = 16384  # raised 2026-12-15 for 10k-entry two-node benchmark; DB byte cap still bounds memory/work
 MAX_RECORD_BYTES = 1_048_576
 MAX_DATABASE_BYTES = 64 * 1024 * 1024
 # Threshold (k-of-N Shamir over GF(256), poly 0x11d) answer work cap:
@@ -888,3 +888,71 @@ def retrieve_two_server_pir_checked(
                 "canary answer mismatch; record withheld")
     return PirCheckedTransfer(record=record, canary_count=len(items),
                               query_count=len(batch))
+
+
+# --- Merkle-bound records: deterministic result verification (2026-12-15) ---
+# Each augmented record is record || sibling_0 || ... || sibling_{d-1}
+# (d = ceil(log2(N)) Merkle siblings from AuthenticatedSnapshot; sides are
+# derived from the index bits, so they are not stored). PIR retrieves the
+# augmented record without revealing the index to either replica, and the
+# client verifies the recovered record against an authenticated root.
+# Honest boundary: this verifies the *result* (recovered bytes are exactly
+# DB[index] under that root, up to SHA-256 collision resistance) -- any
+# corruption of the recovered record or path is detected deterministically,
+# unlike canary detection (probabilistic). It does NOT prove a replica
+# computed its answer correctly, is NOT zero-knowledge, requires the root
+# to be authenticated out of band (e.g. signed snapshot manifest), and
+# aborting on mismatch is observable (privacy-with-abort). Cost:
+# +32*d bytes per record, answer work scales with the larger record.
+@dataclass(frozen=True)
+class PirMerkleTransfer:
+    record: bytes
+    proof_bytes: int
+    depth: int
+
+
+def _merkle_depth(item_count: int) -> int:
+    depth, width = 0, item_count
+    while width > 1:
+        depth += 1
+        width = (width + 1) // 2
+    return depth
+
+
+def build_merkle_bound_records(records):
+    """Return (augmented_records, root) for Merkle-checked PIR retrieval."""
+    from anonlab.pir_commitment import AuthenticatedSnapshot
+    validated = _validate_records(records)
+    snapshot = AuthenticatedSnapshot.build(validated)
+    augmented = tuple(
+        record + b"".join(sib for _side, sib in snapshot.proof(i).siblings)
+        for i, record in enumerate(validated))
+    return augmented, snapshot.root
+
+
+def retrieve_two_server_pir_merkle_checked(
+    server_a, server_b, target_index, root, record_bytes, *,
+    rng=None, allow_insecure_rng_for_testing=False,
+) -> PirMerkleTransfer:
+    """Two-server PIR over Merkle-bound records; fail closed on mismatch."""
+    from anonlab.pir_commitment import InclusionProof, verify_inclusion
+    if not isinstance(record_bytes, int) or isinstance(record_bytes, bool) \
+            or record_bytes < 1:
+        raise ValueError("record_bytes must be a positive int")
+    depth = _merkle_depth(server_a.item_count)
+    if server_a.record_bytes != record_bytes + 32 * depth:
+        raise ValueError("servers must hold Merkle-bound records "
+                         "(record_bytes + 32*depth)")
+    transfer = retrieve_two_server_pir(
+        server_a, server_b, target_index, rng=rng,
+        allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
+    record, path = transfer.record[:record_bytes], transfer.record[record_bytes:]
+    siblings = tuple(
+        ("left" if (target_index >> level) & 1 else "right",
+         path[level * 32:(level + 1) * 32])
+        for level in range(depth))
+    proof = InclusionProof(target_index, server_a.item_count, record, siblings)
+    if not verify_inclusion(root, proof):
+        raise PirCanaryError(
+            "Merkle verification failed; record withheld")
+    return PirMerkleTransfer(record=record, proof_bytes=len(path), depth=depth)

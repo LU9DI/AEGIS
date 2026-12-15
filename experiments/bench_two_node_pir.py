@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Two-node PIR vs direct HTTP benchmark (loopback, reproducible).
+
+Two HTTP nodes on 127.0.0.1 hold identical replicas of N records.
+Modes, same fixtures/targets:
+  direct_http_single   GET /record/<i> from node A (single server;
+                       reveals the index -- measured baseline only.
+                       Single-server information-theoretic PIR is
+                       impossible; no such claim is made.)
+  pir_two_node_http    POST a random mask to each node in parallel,
+                       XOR answers (non-colluding replicas assumed).
+  pir_merkle_http      same, over Merkle-bound records, verifying the
+                       recovered record against the snapshot root.
+  single_answer_inproc one replica answer() in-process (component cost;
+                       alone it retrieves nothing).
+
+Reports p50/p95 latency, sequential throughput, bytes on the wire, and
+the ratio vs direct HTTP against the pre-registered 95% bar
+(throughput >= 0.95x direct AND p50 <= direct/0.95). Loopback only:
+not a WAN, anonymity, or production claim.
+
+Run: PYTHONPATH=src python3 experiments/bench_two_node_pir.py [--n 10000]
+     [--record-bytes 1024] [--samples 200] [--json]
+"""
+from __future__ import annotations
+import argparse, hashlib, http.client, json, multiprocessing, statistics, time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from anonlab.pir_two_server import (  # noqa: E402
+    PirReferenceServer, build_merkle_bound_records, make_query_pair)
+
+
+
+def make_records(n, r):
+    return [hashlib.shake_256(i.to_bytes(4, "big")).digest(r)
+            for i in range(n)]
+
+
+def _node_main(kind, n, r, queue):
+    # Each node is its own process (own GIL/CPU), building its replica
+    # deterministically from the same fixture recipe.
+    records = make_records(n, r)
+    if kind == "merkle":
+        records, _root = build_merkle_bound_records(records)
+    pir = PirReferenceServer(records)
+
+    class H(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.setsockopt(6, 1, 1)  # TCP_NODELAY
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            body = records[int(self.path.rsplit("/", 1)[1])]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            mask = self.rfile.read(int(self.headers["Content-Length"]))
+            body = pir.answer(mask)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    queue.put(srv.server_address[1])
+    srv.serve_forever()
+
+
+def serve(kind, n, r):
+    ctx = multiprocessing.get_context("fork")
+    queue = ctx.Queue()
+    proc = ctx.Process(target=_node_main, args=(kind, n, r, queue),
+                       daemon=True)
+    proc.start()
+    return proc, queue.get(timeout=60)
+
+
+def req(port, method, path, body=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    c.connect()
+    c.sock.setsockopt(6, 1, 1)  # TCP_NODELAY: avoid 40ms delayed-ACK tail
+    c.request(method, path, body=body)
+    resp = c.getresponse()
+    data = resp.read()
+    c.close()
+    assert resp.status == 200
+    return data
+
+
+def stats(times, wire_bytes):
+    s = sorted(times)
+    return {
+        "p50_ms": round(statistics.median(s) * 1e3, 4),
+        "p95_ms": round(s[min(len(s) - 1, int(0.95 * len(s)))] * 1e3, 4),
+        "throughput_req_s": round(len(s) / sum(s), 2),
+        "wire_bytes_per_req": wire_bytes,
+    }
+
+
+def bench(fn, samples, warmup=10):
+    for i in range(warmup):
+        fn(i)
+    times = []
+    for i in range(samples):
+        t = time.perf_counter()
+        fn(i)
+        times.append(time.perf_counter() - t)
+    return times
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=10_000)
+    ap.add_argument("--record-bytes", type=int, default=1024)
+    ap.add_argument("--samples", type=int, default=200)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    n, r, samples = args.n, args.record_bytes, args.samples
+    records = make_records(n, r)
+    targets = [(i * 7919) % n for i in range(samples + 10)]
+    aug, root = build_merkle_bound_records(records)
+    srv_a, port_a = serve("plain", n, r)
+    srv_b, port_b = serve("plain", n, r)
+    srv_ma, port_ma = serve("merkle", n, r)
+    srv_mb, port_mb = serve("merkle", n, r)
+    pool = ThreadPoolExecutor(max_workers=2)
+    results = {}
+    try:
+        def direct(i):
+            assert req(port_a, "GET", f"/record/{targets[i]}") == records[targets[i]]
+        results["direct_http_single"] = stats(
+            bench(direct, samples), r)
+
+        def pir(i):
+            qa, qb = make_query_pair(n, targets[i])
+            fa = pool.submit(req, port_a, "POST", "/pir", qa)
+            fb = pool.submit(req, port_b, "POST", "/pir", qb)
+            rec = bytes(x ^ y for x, y in zip(fa.result(), fb.result()))
+            assert rec == records[targets[i]]
+        results["pir_two_node_http"] = stats(
+            bench(pir, samples), 2 * ((n + 7) // 8 + r))
+
+        # Merkle mode measured through the library path over HTTP-shaped
+        # replicas would need mask transport per augmented record; reuse
+        # the same HTTP nodes holding augmented records + local verify.
+        from anonlab.pir_commitment import InclusionProof, verify_inclusion
+        depth = (len(aug[0]) - r) // 32
+
+        def pir_merkle(i):
+            idx = targets[i]
+            qa, qb = make_query_pair(n, idx)
+            fa = pool.submit(req, port_ma, "POST", "/pir", qa)
+            fb = pool.submit(req, port_mb, "POST", "/pir", qb)
+            got = bytes(x ^ y for x, y in zip(fa.result(), fb.result()))
+            rec, path = got[:r], got[r:]
+            siblings = tuple(
+                ("left" if (idx >> lv) & 1 else "right",
+                 path[lv * 32:(lv + 1) * 32]) for lv in range(depth))
+            assert verify_inclusion(
+                root, InclusionProof(idx, n, rec, siblings))
+            assert rec == records[idx]
+        results["pir_merkle_http"] = stats(
+            bench(pir_merkle, samples), 2 * ((n + 7) // 8 + len(aug[0])))
+
+        single = PirReferenceServer(records)
+        # Random masks (~half the bits set): a zero mask would take an
+        # unrealistically cheap path and flatter the component cost.
+        import secrets
+        masks = [secrets.token_bytes((n + 7) // 8)
+                 for _ in range(samples + 10)]
+        results["single_answer_inproc"] = stats(
+            bench(lambda i: single.answer(masks[i]), samples), 0)
+    finally:
+        for s in (srv_a, srv_b, srv_ma, srv_mb):
+            s.terminate()
+    d = results["direct_http_single"]
+    for name, res in results.items():
+        if name != "direct_http_single":
+            res["throughput_vs_direct"] = round(
+                res["throughput_req_s"] / d["throughput_req_s"], 4)
+            res["p50_vs_direct"] = round(res["p50_ms"] / d["p50_ms"], 2)
+    pir_res = results["pir_two_node_http"]
+    verdict = {
+        "bar": "throughput >= 0.95x direct AND p50 <= direct/0.95",
+        "pir_passes_95pct": bool(
+            pir_res["throughput_vs_direct"] >= 0.95
+            and pir_res["p50_ms"] <= d["p50_ms"] / 0.95),
+    }
+    out = {"n": n, "record_bytes": r, "samples": samples,
+           "merkle_depth": (len(aug[0]) - r) // 32,
+           "results": results, "verdict": verdict}
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        print(f"N={n} R={r}B samples={samples} loopback HTTP, exact "
+              f"record asserted every sample")
+        for name, res in results.items():
+            print(name, res)
+        print("95% bar:", verdict)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

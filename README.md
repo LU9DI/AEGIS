@@ -306,6 +306,35 @@ crypto/anonymity, PIR in-process without network/TLS
 Full fixtures and verdicts are in
 `experiments/IDEAS-INVENTORY-2026-12-11.md`.
 
+Update (2026-12-15): a reproducible two-node benchmark
+(`experiments/bench_two_node_pir.py`, two loopback HTTP node
+processes, N=10,000 records of 1 KiB, 200 samples, exact record
+asserted per sample; report in
+`experiments/AEGIS-TWO-NODE-PIR-BENCH-2026-12-15.md`) still
+**fails the 95% bar by a wide margin**: two-server PIR
+throughput was roughly 0.1-0.2x direct single-server HTTP and
+p50 latency roughly 5-8x direct (shared-CPU loopback; see the
+report for run-by-run numbers). Direct single-server fetch
+reveals the index and is only a speed baseline --
+single-server information-theoretic PIR is impossible, and no
+single-server PIR or anonymity claim is made. On
+verifiability: canary-checked PIR detects a cheating replica
+probabilistically (704/800 = 88% at 7 canaries, 0/200 false
+positives, 8x query cost) and is explicitly not
+zero-knowledge. Merkle-bound records now add deterministic
+*result* verification: each record carries its Merkle sibling
+path, PIR retrieves it without revealing the index to either
+replica, and the client verifies the recovered record against
+an authenticated snapshot root, failing closed on any
+corruption. That verifies the recovered bytes are exactly
+`DB[index]` under that root (up to SHA-256 collision
+resistance); it does not prove a replica computed its answer
+correctly, is not zero-knowledge, needs the root authenticated
+out of band, and aborting is observable. The ZK /
+verifiable-computation construction choice remains open, as
+does multi-operator deployment. No anonymity claim is made
+for the current prototype.
+
 ## Install and use (research prototype)
 
 Requires Python >= 3.11. From a checkout:

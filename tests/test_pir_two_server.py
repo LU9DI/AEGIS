@@ -439,7 +439,7 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PirMaskPool(True)
         with self.assertRaises(ValueError):
-            pool.next_mask(513)
+            pool.next_mask(2049)  # > MAX_RECORDS/8 mask cap (16384/8)
         pool.close()
         with self.assertRaises(ValueError):
             pool.next_mask(4)
@@ -640,3 +640,72 @@ class CanaryCheckedPirTests(unittest.TestCase):
         with self.assertRaises(ValueError):  # seeded rng on prod path
             retrieve_two_server_pir_checked(
                 a, b, 20, self.canaries, rng=random.Random(1))
+
+
+class MerkleBoundPirTests(unittest.TestCase):
+    """Deterministic result verification; not ZK, not proof of computation."""
+
+    def setUp(self):
+        import hashlib
+        self.records = [hashlib.shake_256(i.to_bytes(4, "big")).digest(256)
+                        for i in range(1000)]
+        from anonlab.pir_two_server import build_merkle_bound_records
+        self.aug, self.root = build_merkle_bound_records(self.records)
+
+    def test_honest_retrieval_verifies(self):
+        from anonlab.pir_two_server import (
+            retrieve_two_server_pir_merkle_checked)
+        a, b = PirReferenceServer(self.aug), PirReferenceServer(self.aug)
+        for idx in (0, 1, 500, 999):
+            t = retrieve_two_server_pir_merkle_checked(
+                a, b, idx, self.root, 256)
+            self.assertEqual(t.record, self.records[idx])
+            self.assertEqual((t.depth, t.proof_bytes), (10, 320))
+
+    def test_any_answer_corruption_detected(self):
+        from anonlab.pir_two_server import (
+            PirCanaryError, retrieve_two_server_pir_merkle_checked)
+        honest = PirReferenceServer(self.aug)
+        for pos in (0, 255, 256, len(self.aug[0]) - 1):
+            class Cheat(PirReferenceServer):
+                def answer(self, q, _pos=pos):
+                    r = bytearray(super().answer(q))
+                    r[_pos] ^= 1
+                    return bytes(r)
+            with self.assertRaises(PirCanaryError):
+                retrieve_two_server_pir_merkle_checked(
+                    Cheat(self.aug), honest, 42, self.root, 256)
+
+    def test_wrong_root_and_shape_fail_closed(self):
+        from anonlab.pir_two_server import (
+            PirCanaryError, retrieve_two_server_pir_merkle_checked)
+        a, b = PirReferenceServer(self.aug), PirReferenceServer(self.aug)
+        with self.assertRaises(PirCanaryError):
+            retrieve_two_server_pir_merkle_checked(
+                a, b, 42, bytes(32), 256)
+        plain = PirReferenceServer(self.records)
+        with self.assertRaises(ValueError):
+            retrieve_two_server_pir_merkle_checked(
+                plain, plain, 42, self.root, 256)
+
+    def test_ten_thousand_records_accepted(self):
+        # Cap raised 4096 -> 16384 for the 10k two-node benchmark;
+        # the 64 MiB database cap still bounds memory/work.
+        server = PirReferenceServer([b"x" * 16] * 10_000)
+        self.assertEqual(server.item_count, 10_000)
+        with self.assertRaises(ValueError):
+            PirReferenceServer([b"x" * 16] * 16_385)
+
+    def test_bench_script_smoke(self):
+        import json, subprocess, sys
+        out = subprocess.run(
+            [sys.executable, "experiments/bench_two_node_pir.py",
+             "--n", "64", "--record-bytes", "64", "--samples", "5",
+             "--json"], capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertIn("pir_passes_95pct", data["verdict"])
+        self.assertEqual(
+            set(data["results"]),
+            {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
+             "single_answer_inproc"})
