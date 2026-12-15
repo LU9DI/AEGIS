@@ -157,12 +157,11 @@ Do not transfer flow-control credits saved by blocked ad requests: those credits
 ## 5. Monetization and advertiser governance
 
 ADR-0002 is binding design direction, not a launched marketplace:
-- User pays zero for core browser and default blocking.
-- Ads blocked by default; separate AEGIS-owned inventory only with explicit, revocable opt-in.
+- Free pays zero money, blocks ordinary ads/trackers, and sees company-paid ads in the separate AEGIS channel with **no opt-out** (Lucas final model, supersedes opt-in/opt-out). Optional Pro (never forced) blocks everything incl. paid ads + capacity/control benefits (20 domains, short-domain priority, larger quotas, expanded encrypted sync, more devices/profiles, larger bounded PIR quotas, advanced local controls, support); no Free degradation, no untested network-priority/latency promise.
 - Payment never creates exceptions to blocker, tracker, anti-fingerprinting or site rules.
 - No tracking, fingerprinting, cookies, pixels, beacons, per-user impression callbacks or user-level reports.
 - Company payment may later use per permitted impression or monthly subscription. CPM anchor and percentage X remain undecided.
-- No billing or paid inventory until public eligibility/creative/review/appeal rules, technical isolation, opt-in/revocation, aggregate anti-fraud accounting, audit and legal review exist.
+- No billing or paid inventory until public policy (eligibility/creative/review/appeal), technical isolation, identified+capped no-tracking ads, aggregate anti-fraud accounting, audit and legal review exist. Honest risk: Free-no-opt-out is more coercive than Brave's opt-in Rewards; expect rejection/churn — measure it (ADOPTION-RISKS R5).
 
 ### Static creative standard (#170)
 
