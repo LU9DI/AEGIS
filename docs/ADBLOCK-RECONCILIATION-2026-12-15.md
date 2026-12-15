@@ -41,21 +41,27 @@ ADR-0001 (merged via PR #159) mandates Brave **adblock-rust**
 
 ## Money / tiers (ADR-0002; proposals #174 ADR-0003, #175)
 
-Encoded in `adblock_bridge.sponsored_placement_allowed` + tests:
+NOTE: `adblock_bridge.sponsored_placement_allowed` + tests still
+encode the superseded opt-in/opt-out logic — code/test update is
+a follow-up; monetization is disabled, so nothing serves ads.
+Policy now is:
 
 - **Monetization disabled** until public advertiser policy and all
   ADR-0002 prerequisites exist (`MONETIZATION_ENABLED = False`).
-- Free user never pays for blocking; **Free opt-out = zero ads**,
-  never weakened to manufacture Pro demand.
+- Free never pays money; **Free sees company-paid ads with no
+  opt-out** (Lucas final model, supersedes opt-in/opt-out);
+  Free core privacy/blocking never degraded to push Pro.
 - Companies pay: % of ad value (CPM by segment/format/country) per
   permitted impression, or monthly company subscription. Payment
   buys eligibility in the separate AEGIS inventory only — **never**
   a blocker/tracker exception, tracking, or targeting
   (`blocker_exception_for_payment` is always `False`).
-- Optional **Pro (B2C, #174/#175)**: absolute suppression of
-  AEGIS-sponsored placements even if opted-in/paid; differentiation
-  is capacity/controls (e.g. 20 domains, priority for short domains), not removal of ads Free already removes and
-  not privacy (Free/Pro blocking identical). Billing unlinkability
+- Optional **Pro (B2C, #174/#175)**: blocks everything including
+  paid ads; plus capacity/controls (20 domains, short-domain
+  priority, larger custom quotas, expanded encrypted sync, more
+  devices/profiles, larger bounded PIR quotas, advanced local
+  controls, support). Tracker/privacy protection identical
+  Free vs Pro; no network-priority/latency promise untested. Billing unlinkability
   (blind-signed entitlements, issuer/redemption split) is a
   requirement before launch, per #175 — not implemented here.
 - No price/%/tier approved by this reconciliation.
@@ -70,7 +76,7 @@ real-list pinning remain open gates, stated plainly.
 
 - **Pro = 20 domains** + priority for short domains + other
   capacity/control advantages. No forced subscription: Free keeps
-  full privacy/blocking and zero-ad opt-out.
+  full privacy/blocking; Free sees paid ads, no opt-out.
 - Original vision was "first 2 domains free, further domains paid".
   Reconciled with the dual policy (#174/#175): domain quota is a
   **capacity** differentiation (Free quota TBD by cost/abuse data,

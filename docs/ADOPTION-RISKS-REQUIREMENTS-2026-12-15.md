@@ -9,14 +9,17 @@ the ADRs or Lucas's corrections below, those win.
 
 ## Non-negotiable course correction (Lucas, 2026-12-15)
 
-- **Free keeps integral blocking**: full ad/tracker blocking
-  (network, cosmetic, social, in-video per spec arms-race honesty)
-  and the **zero-ads opt-out** are never paywalled, degraded, or
-  used as upsell pressure. No forced subscription, ever.
-- **Pro = capacity and controls only**: 20 domains, priority on
-  short domains, extra capacity/controls (PRs #174/#175).
-  Pro does **not** sell privacy: privacy, blocking and anonymity
-  properties are identical free vs Pro.
+- **Final model (Lucas, supersedes opt-in/opt-out)**: Free blocks
+  ordinary ads/trackers but **sees company-paid AEGIS-channel ads
+  with no opt-out** and never pays money. **Pro** (optional, never
+  forced) blocks everything including paid ads. Free's core
+  privacy/blocking must not be degraded to push upgrades.
+- **Pro = total ad suppression + capacity/controls**: 20 domains,
+  priority on short domains, larger custom rule/domain quotas,
+  expanded encrypted sync, more devices/profiles, larger bounded
+  PIR quotas, advanced local controls, support (PRs #174/#175).
+  Tracker/privacy protection itself is identical Free vs Pro —
+  payment never unlocks a tracker or blocker exception.
 - **No network-priority/latency promise** for Pro (or anyone) until
   fairness/classification are implemented and measured on a fresh
   slice (see `FAIRNESS_METRICS_V0.21.0.md`); marketing copy must
@@ -31,8 +34,10 @@ the ADRs or Lucas's corrections below, those win.
 2. **Ad-fatigued mainstream** — switch only if day-one browsing
    just works: sites load, logins pass, migration is one click.
    Gates: R1 + R2 below.
-3. **Pro professionals** — pay for capacity/controls (20 domains,
-   short-domain priority), never for privacy. Gate: Pro policy
+3. **Pro professionals** — pay for total ad suppression plus
+   capacity/controls (20 domains, short-domain priority, quotas,
+   sync, devices/profiles, PIR quota, controls, support), never
+   for tracker/privacy protection (identical in Free). Gate: Pro policy
    (#174/#175) + fairness honesty above; no latency claims until
    measured.
 
@@ -120,6 +125,27 @@ obligation; falling behind = shipping known-vulnerable browser.
   named, funded workstream (person-hours/milestone recorded),
   not assumed free; if unfunded, scope/launch wave shrinks —
   security SLA does not.
+
+## R5 — Free without opt-out: trust/churn risk (final model)
+
+Risk: Free sees company-paid ads with no opt-out; only optional
+Pro removes them. This is more coercive than Brave (Rewards ads
+are opt-in) and reads as pay-to-remove to exactly the ad-fatigued
+users of wave 2. Expect rejection/churn, negative reviews, forks/
+circumvention and consent/consumer-law scrutiny; do not project
+mainstream adoption or revenue as if Free were zero-ad.
+
+- **ADOPT-16** Before any monetization: public policy published
+  (eligibility, categories, identified format/frequency caps,
+  no-tracking/aggregate-only reporting, allowlist, review/
+  appeals, pricing formula); paid ads only in AEGIS spaces, never
+  over third-party content without authorization; payment never
+  creates a tracker/blocker exception — each verified by tests/
+  audit, not asserted.
+- **ADOPT-17** Measure, don't assume: pre-launch user research +
+  post-launch churn/complaint/conversion metrics on fresh slices,
+  published honestly; if Free churn kills the funnel, that is
+  evidence against the model, to be reported to Lucas as-is.
 
 ## Backlog order (suggested)
 

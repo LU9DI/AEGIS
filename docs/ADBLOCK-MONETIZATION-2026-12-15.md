@@ -3,9 +3,60 @@
 # Adblock monetization — Lucas's idea, initial design (2026-12-15)
 
 Status: recorded design only. **No billing, payment, ad serving or
-allowlist enforcement is implemented.** Corrected by Lucas the same
-day: **the user never pays — the company pays.** Decisions flagged
+allowlist enforcement is implemented.** Final model by Lucas the same day (below) **supersedes the
+earlier opt-in/opt-out versions**: Free sees company-paid ads
+with no opt-out; optional Pro blocks everything. Decisions flagged
 below are Lucas's. Companion: `docs/ADBLOCK-SPEC-2026-12-15.md`.
+
+## Final model (Lucas, 2026-12-15 — supersedes all opt-in/opt-out versions)
+
+- **Free:** blocks ordinary/third-party ads and trackers, but **sees
+  company-paid ads** in the AEGIS channel, **with no opt-out**.
+  Free never pays money for the browser, privacy or blocking.
+- **Pro (optional subscription, never forced):** blocks
+  **everything, including company-paid ads**; 20 domains with
+  priority for short domains; plus capacity/control benefits —
+  larger custom rule/domain quotas, expanded encrypted sync, more
+  devices/profiles, larger bounded PIR quotas, advanced local
+  controls, and support. Free must not be degraded to push
+  upgrades, and no network-priority/latency benefit is promised
+  until implemented and measured (fairness/classification risk).
+- **Companies pay:** a percentage of the ad's own value
+  (segment/format/country CPM) per permitted display, or a monthly
+  company subscription anchored the same way.
+
+### Guardrails (non-negotiable)
+
+- Paid ads: **no tracking** (no profiling, identifiers,
+  fingerprinting, beacons, per-user reporting; local selection,
+  aggregate-only reporting), **clearly identified** as ads, with
+  **frequency/format caps** (no autoplay/in-stream interruption).
+- **Payment never unlocks a tracker or a blocker exception** —
+  paid placements live only in the separate AEGIS channel, never
+  as an exception (`@@`) in filter rules.
+- The channel starts in **AEGIS's own spaces**; **no ads over
+  third-party content without that party's authorization**.
+- **Monetization only after a public policy** (eligibility,
+  categories, creative/format rules, allowlist, review/appeals,
+  pricing formula) is published and reviewed; until then it stays
+  disabled. No billing/ad-serving is implemented by this decision.
+
+### Honest trust/adoption risk
+
+Free-without-opt-out is the riskiest part of this model and may
+simply be rejected: users chose an ad blocker to see no ads, and
+"pay Pro to remove ads we insert" reads as pay-to-remove/extortion
+optics, however clean the guardrails. Brave, the closest
+comparison, made its ads **opt-in** (Rewards) — AEGIS Free would be
+strictly more coercive than Brave on this axis, and reviewers/
+communities will say so. Expect churn, forks/circumvention, and
+consent/consumer-law scrutiny in some jurisdictions; revenue
+projections must assume a smaller, self-selected Free base, not
+the whole ad-fatigued mainstream. Mitigations are only the
+guardrails above plus radical transparency (public policy,
+allowlist, caps, aggregate reporting) — they reduce, not remove,
+the risk. This risk is recorded, not solved, by this decision.
+
 
 ## Idea
 Block **all** advertising by default (network, cosmetic, social
@@ -27,17 +78,17 @@ Payment buys eligibility for the *permitted, respectful* channel
 below — never a bypass of the blocker for tracking ads, and never
 user data.
 
-## User side (free, no paid plan, no reward axis)
-- Default state: block everything, zero ads, no account, no fee.
-- Permitted ads appear only if the user explicitly opts in
-  (revocable anytime); opting out returns to zero ads. There is
-  no user subscription, no pay-to-remove-ads tier, and user
-  rewards/revenue-share are not the model — the company's payment
-  funds AEGIS, the user's benefit is the free private browser
-  with total blocking by default.
+## User side
+See "Final model" above: Free blocks ordinary ads/trackers, sees
+company-paid AEGIS-channel ads with no opt-out, and never pays
+money; optional Pro (never forced) blocks everything including
+paid ads and adds capacity/control benefits. No rewards/
+revenue-share axis.
 
 ## Permitted-ads rules (the trust core)
-- **Opt-in only**, per user, revocable; never dark-patterned.
+- **Free: no opt-out** from the paid channel (final model above);
+  **Pro: absolute suppression** of paid placements. No dark
+  patterns in how either tier is presented.
 - **No tracking**: ads are delivered and matched **locally** — a
   signed ad catalog is fetched (via PIR, like filter lists) and
   selected on-device from coarse, local-only context (e.g.
@@ -47,7 +98,7 @@ user data.
   blind-token redemption), never per-user.
 - **Respectful format caps**: frequency cap, no autoplay video,
   no in-stream interruption of user video, clearly labeled "ad",
-  dismissible, no fingerprinting scripts (scriptlet rules apply
+  no fingerprinting scripts (scriptlet rules apply
   to permitted ads too).
 - **Transparent allowlist**: the permitted-advertiser/catalog list
   is public, signed and versioned like filter lists; inclusion
@@ -77,15 +128,16 @@ user data.
   from any user's browsing (aggregate counts only).
 - Open code: monetization is a service/catalog layer; the blocker
   and browser stay open (license decision still pending, likely
-  AGPL) and fully functional with zero ads and no account.
+  AGPL) and fully functional with no account (Free sees paid-channel ads;
+  Pro sees none).
   Anyone can run their own catalog; AEGIS's is one signed source.
 - This is the "profit without charging the end user" goal
-  literally: revenue comes from companies, not users.
+  literally: revenue comes from companies, plus optional Pro subscriptions.
 
 ## Risks (honest)
 - **Trust/pay-to-play optics**: "companies pay to unblock" reads
   as extortion if criteria, caps or the public allowlist slip;
-  the separate-channel + transparency + opt-in rules above are
+  the separate-channel + transparency + guardrail rules above are
   load-bearing, and one opaque deal destroys the brand.
 - **Advertiser pressure** to add tracking/targeting "just a
   little"; needs a written never-list and technical impossibility
@@ -120,10 +172,11 @@ proceeds independently.
    Enforced in code (`FilterEngine.should_block` checks tracker rules
    first; `permitted_ad_hosts` only relaxes non-tracker ad rules)
    and covered by tests.
-2. **The user never pays.** Revenue is B2B only: the company pays a
-   percentage of the ad's own value (segment/format/country CPM) per
-   permitted display, or a monthly company subscription anchored the
-   same way. No user tier, ever.
+2. **Free never pays money; Pro is optional, never forced.**
+   Companies pay a percentage of the ad's own value
+   (segment/format/country CPM) per permitted display, or a monthly
+   company subscription anchored the same way. Free sees paid ads
+   with no opt-out; Pro blocks everything including paid ads.
 3. **The commercial channel starts in AEGIS's own spaces** (e.g. new
    tab / AEGIS surfaces). **No ads are inserted over third-party
    content without that party's authorization.** Replacing or

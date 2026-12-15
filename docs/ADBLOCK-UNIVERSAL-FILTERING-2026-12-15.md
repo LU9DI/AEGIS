@@ -62,8 +62,9 @@ local — no browsing history leaves the device.
   proxies, rotating DOM/class names, anti-adblock walls; rule
   updates from distributed learning **without browsing history**
   (aggregate, opt-in, on-device signals only).
-- **Policy** — per-site/per-category user policy, opt-in permitted
-  channel, review-band handling; local-only state.
+- **Policy** — per-site/per-category user policy; paid channel
+  per final model (Free sees paid ads, no opt-out; Pro blocks
+  all), review-band handling; local-only state.
 - **Internal rule format + per-platform compiler** — one canonical
   rule IR compiled to network/DOM/semantic/video targets per
   platform adapter, signed as lists (built: signed format + PIR
