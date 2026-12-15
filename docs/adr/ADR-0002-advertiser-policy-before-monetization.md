@@ -51,6 +51,37 @@ A company pays a published monthly fee based on a stated permitted-volume tier o
 
 No price, percentage, CPM table, subscription tier or billing integration is approved by this ADR.
 
+### Draft technical standard for any future permitted creative
+
+This is a **design-time constraint**, not authorization to launch an ad marketplace. No paid placement may be served until the prerequisites below are implemented and independently reviewed.
+
+#### Payload profile
+
+1. The initial permitted format is a static creative composed only of plain-text fields plus a raster image from a strict MIME allowlist (initially JPEG, PNG or WebP). Do not accept HTML documents, JavaScript, inline event handlers, CSS, SVG, WebAssembly, iframes, embedded media, fonts, workers, service workers or other executable/active content.
+2. Creative rendering must not load remote subresources. No third-party scripts, stylesheets, fonts, video streams, embeds, tracking URLs or network callbacks may run when an ad is displayed.
+3. No cookies, pixels, beacons, impression callbacks, unique per-user URLs, fingerprinting, referrer collection or per-view network request is allowed. The ad catalog is fetched/cached as a batch; selection and rendering happen locally. A catalog download must not identify which creative was selected or viewed.
+4. A creative may link to one declared landing URL. Opening it requires an explicit user action and uses direct navigation, not an AEGIS click-tracking redirect. The general AEGIS blocker remains active on the destination.
+5. **Draft maximum: 128 KiB per creative**, including text, raster media and creative metadata after decoding the catalog entry. This is a proposed initial hard cap, not a measured optimum; it must be tested against legibility, accessibility, compression-bomb handling and real device constraints before production. Any increase requires a public ADR change and a new performance review.
+6. Reject malformed, oversized, unsupported-MIME, mismatched-digest, expired, unsigned or incorrectly signed creatives before rendering. Never execute a creative payload.
+
+#### Public integrity and governance record
+
+Each approved creative must have a public, versioned record containing at least:
+- creative identifier and SHA-256 digest of the exact payload;
+- advertiser identity/key and verified legal entity reference (public display identity may be privacy-preserving where lawful, but accountability must exist);
+- AEGIS approval signature and policy version;
+- content category and declared format/MIME;
+- payload byte length;
+- declared landing-domain and URL policy result;
+- campaign validity window, expiry and revocation status;
+- source catalog version and signing-key identifier.
+
+The allowlist and revocation data must be publicly auditable and signed. A hash proves payload identity, not that the ad is truthful, safe, lawful or non-deceptive; substantive review and appeals remain required. Historical approvals/revocations should be retained in an append-only transparency record.
+
+#### Aggregate reporting boundary
+
+No per-user or per-device impression receipts may be exposed to advertisers. Any later aggregate accounting protocol must define minimum cohort thresholds, anti-fraud controls, replay/double-counting resistance, and the privacy leakage of rare categories before it can support billing. A cryptographic token or aggregate counter is not automatically anonymous.
+
 ### Prerequisites before accepting money
 
 AEGIS must not charge an advertiser or publish paid placements until all of the following exist and have been reviewed:
