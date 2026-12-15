@@ -450,6 +450,7 @@ def make_shard_server_pairs(
     shard_size: int,
     *,
     declared_shard_opt_in: bool = False,
+    precompute_block_records: int | None = None,
 ) -> tuple[tuple[PirReferenceServer, PirReferenceServer], ...]:
     """Split records into declared public shards (opt-in only).
 
@@ -461,16 +462,29 @@ def make_shard_server_pairs(
     and refuses without explicit declared_shard_opt_in=True.
     Within a shard the two-server non-collusion model is the
     same as retrieve_two_server_pir; no broader privacy or
-    speed claim is made."""
+    speed claim is made.
+
+    Cycles 1268-1287: precompute_block_records optionally
+    amortizes answer-block precomputation over the shard
+    servers at construction (setup paid once, bounded by
+    MAX_PRECOMPUTE_BYTES per server, identical answers).
+    Smaller declared shards make larger blocks fit the cap;
+    the shard leak above is unchanged."""
     _require_shard_opt_in(declared_shard_opt_in)
     validated = _validate_records(records)
     if not isinstance(shard_size, int) or isinstance(
             shard_size, bool) or not 1 <= shard_size <= len(validated):
         raise ValueError("shard_size must be within the database")
-    return tuple(
+    pairs = tuple(
         (PirReferenceServer(validated[base:base + shard_size]),
          PirReferenceServer(validated[base:base + shard_size]))
         for base in range(0, len(validated), shard_size))
+    if precompute_block_records is not None:
+        for pair in pairs:
+            for server in pair:
+                server.precompute_answer_blocks(
+                    precompute_block_records)
+    return pairs
 
 
 def retrieve_two_server_pir_sharded(

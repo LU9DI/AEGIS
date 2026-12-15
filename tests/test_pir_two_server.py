@@ -372,3 +372,30 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
             big.precompute_answer_blocks(8)  # 128 MiB > cap
         with self.assertRaises(ValueError):
             big.precompute_answer_blocks(True)
+
+    def test_shard_precompute_amortized_exact(self):
+        """Cycles 1268-1287: declared shard + precompute."""
+        from anonlab.pir_two_server import (
+            make_shard_server_pairs,
+            retrieve_two_server_pir_sharded)
+        rng = random.Random(20261214)
+        records = tuple(rng.randbytes(64) for _ in range(130))
+        with self.assertRaises(ValueError):
+            make_shard_server_pairs(
+                records, 64, precompute_block_records=8)
+        pairs = make_shard_server_pairs(
+            records, 64, declared_shard_opt_in=True,
+            precompute_block_records=8)
+        self.assertEqual([p[0].item_count for p in pairs],
+                         [64, 64, 2])
+        for index in (0, 63, 64, 129):
+            got = retrieve_two_server_pir_sharded(
+                pairs, index, shard_size=64,
+                declared_shard_opt_in=True,
+                rng=random.Random(index),
+                allow_insecure_rng_for_testing=True)
+            self.assertEqual(got.record, records[index])
+        with self.assertRaises(ValueError):
+            make_shard_server_pairs(
+                records, 64, declared_shard_opt_in=True,
+                precompute_block_records=3)

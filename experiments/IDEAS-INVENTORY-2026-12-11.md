@@ -8793,3 +8793,132 @@ e pipeline de navegacao (prefetch especulativo depth>=2
 antes do clique), sempre mesma fixture e limiar.
 43/29. AGPL provavel nao aplicada. Sem claim
 anonimato/privacidade/velocidade/ZK/PQ.
+
+## Ciclos 1268-1287: limiares pre-registrados (2026-12-14)
+1268 superficie: unpin sem pin/desconhecido ValueError,
+spaces/tabs/active intactos; unpin legitimo depois ok.
+1269 offline especulativo: speculative_prefetch candidatos
+(alfa,beta) depth=1 budget=4 traz candidatos+links antes
+do clique, retorna 4, refs exatas em ordem.
+1270 namespace: curto + cicloestratigrafia/
+cyclostratigraphy vestido recusado;
+lojacyclostratigraphy ok.
+1271 overlay: hipermetropia/hyperopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1272 PQ (sem claim PQ): coeficientes t multiplos de 283
+recusados puro/hibrido; legitimo valida.
+1273 superficie: close_space bool/999 ValueError,
+spaces/tabs/active intactos; close legitimo depois ok.
+1274 offline especulativo: budget=3 total entre
+candidatos+links retorna 3, refs exatas, resto fora.
+1275 namespace: curto + aloestratigrafia/
+allostratigraphy vestido recusado;
+lojaallostratigraphy ok.
+1276 overlay: miopia/myopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1277 PQ (sem claim PQ): rho todos congruentes a 13
+mod 239 ({13,252}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1278 superficie: pin_tab bool ValueError, spaces/tabs/
+active intactos; pin legitimo depois ok.
+1279 offline especulativo: candidato em cache nao consome
+budget e links sao andados; duplicado busca uma vez.
+1280 namespace: curto + pedoestratigrafia/
+pedostratigraphy vestido recusado;
+lojapedostratigraphy ok.
+1281 overlay: daltonismo/dyschromatopsia rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1282 PQ (sem claim PQ): coeficientes t periodo 55 exato
+(divisores proprios excluidos) recusados puro/hibrido;
+legitimo valida.
+1283 superficie: unpin+re-pin gera tab id novo, spaces/
+active intactos, tabs exatas.
+1284 offline especulativo: candidato/budget/depth
+invalidos ValueError sem nenhum fetch; legitimo depois ok.
+1285 namespace: curto + morfoestratigrafia/
+morphostratigraphy vestido recusado;
+lojamorphostratigraphy ok.
+1286 overlay: estrabismo/strabismus rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1287 PQ (sem claim PQ): rho todos congruentes a 14
+mod 239 ({14,253}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Ataque ao gargalo neste ciclo: (1) prefetch especulativo
+de candidatos antes do clique (budget total, depth BFS,
+fail-closed sem fetch em entrada invalida) + cache;
+(2) PIR precomputacao amortizada: setup uma vez medido
+separado e custo amortizado por consulta em N consultas,
+incl. combinada com shard declarado opt-in menor
+(64/32/16, vaza o shard, nao e default) e bloco 8 dentro
+do teto; correcao exata vs PIR puro. Bounds: loopback,
+relay cru sem cripto/anonimato, PIR em processo sem
+rede/TLS. Reprovacao com mesmo destaque; sem claim
+anonimato/privacidade/velocidade/ZK/PQ. 43/29 mantidos,
+sem modulos/test files novos, sem workflow, AGPL provavel
+nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1268-1287 + benchmark 95%: veredito (2026-12-14)
+1268 unpin sem pin/desconhecido/bool ValueError, resto
+intacto, unpin ok. 1269 speculative_prefetch candidatos
+depth=1 retorna 4, refs exatas. 1270 cicloestratigrafia/
+cyclostratigraphy vestido recusado. 1271 hipermetropia/
+hyperopia recusados. 1272 t multiplo de 283 recusado
+puro/hibrido. 1273 close bool/999 ValueError, resto
+intacto. 1274 speculative budget=3 total retorna 3,
+resto fora. 1275 aloestratigrafia/allostratigraphy
+vestido recusado. 1276 miopia/myopia recusados. 1277 rho
+congruente a 13 mod 239 recusado puro/hibrido. 1278 pin
+bool ValueError, resto intacto, pin ok. 1279 candidato
+em cache gratis + duplicado uma vez, retorna 3. 1280
+pedoestratigrafia/pedostratigraphy vestido recusado.
+1281 daltonismo/dyschromatopsia recusados. 1282 t
+periodo 55 exato recusado puro/hibrido (legitimo
+valida). 1283 unpin+re-pin tab id novo exato. 1284
+speculative invalido sem fetch, legitimo ok. 1285
+morfoestratigrafia/morphostratigraphy vestido recusado.
+1286 estrabismo/strabismus recusados. 1287 rho
+congruente a 14 mod 239 recusado puro/hibrido.
+Testes: 1268-1287 20/20; test_simulator+test_pir_two_server
+1212/1213 local (1 erro pre-existente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido mesma
+fixture: rede (quem) direto 2740,0 Mbps mediana vs 3
+relays crus 365,6 Mbps = 0,133x throughput (limiar
+>=0,95x; trials direto 1051,5-4113,9, relay 93,6-544,7);
+RTT p50 direto 0,044 ms vs relay 0,201 ms = 4,57x
+latencia (limiar <=1,053x). PIR (o que) fetch direto
+0,0002 ms mediana (piso do timer) vs PIR 2 servidores
+N=1024/R=4096 0,9231 ms. Variancia extrema CPU
+compartilhada: numero de componente loopback/em
+processo, nao claim WAN/producao/velocidade.
+Ataque ao gargalo, medido: (1) prefetch especulativo de
+candidatos antes do clique implementado (budget total,
+depth BFS, fail-closed sem fetch): setup 0,2155 ms para
+4 itens na fixture, fetch em cache 0,0066 ms -- mas so
+quando a predicao acerta; frio continua relay+PIR.
+(2) shard declarado opt-in menor: 64=0,0802 ms,
+32=0,0722 ms, 16=0,0839 ms por consulta -- piso virou
+overhead cliente/mascara, shard menor para de ajudar;
+vaza o shard, nao e default. (3) precomputacao
+amortizada NAO compensou nesta escala: DB inteiro bloco4
+setup 273,6 ms e consulta 0,9562 ms nesta rodada
+(amortizado Q=1000: 1,2298 ms, pior que puro); shard+
+bloco8 consulta 0,0663-0,0799 ms mas setup de todos os
+shards 191,4 ms (shard16) a 4289,8 ms (shard32),
+amortizado Q=1000 ainda acima do shard puro. Conclusao
+honesta: cache/prefetch especulativo e o unico caminho
+medido perto da velocidade direta, e so para conteudo
+predito/ja no dispositivo; frio (relay+PIR) segue
+ordens de magnitude abaixo de 95% neste prototipo
+Python/loopback. Proximo ataque: circuito real com
+cripto (cryptography ausente aqui), reduzir overhead
+cliente/mascara do PIR (piso do shard) e predicao de
+navegacao, sempre mesma fixture e limiar.
+43/29. AGPL provavel nao aplicada. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.

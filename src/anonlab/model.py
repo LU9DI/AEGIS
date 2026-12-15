@@ -630,7 +630,11 @@ def normalize_alias(alias: object) -> str:
                  "cronoestratigrafia", "chronostratigraphy",  # 1250
                  "magnetostratigrafia", "magnetostratigraphy",  # 1255
                  "quimioestratigrafia", "chemostratigraphy",  # 1260
-                 "sismoestratigrafia", "seismostratigraphy")  # 1265
+                 "sismoestratigrafia", "seismostratigraphy",  # 1265
+                 "cicloestratigrafia", "cyclostratigraphy",  # 1270
+                 "aloestratigrafia", "allostratigraphy",  # 1275
+                 "pedoestratigrafia", "pedostratigraphy",  # 1280
+                 "morfoestratigrafia", "morphostratigraphy")  # 1285
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1126,7 +1130,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:astenopia|asthenopia)\s*[:=]\s*\S+"  # 1251
     r"|\b(?:nistagmo|nystagmus)\s*[:=]\s*\S+"  # 1256
     r"|\b(?:micropsia|macropsia)\s*[:=]\s*\S+"  # 1261
-    r"|\b(?:presbiopia|presbyopia)\s*[:=]\s*\S+")  # 1266
+    r"|\b(?:presbiopia|presbyopia)\s*[:=]\s*\S+"  # 1266
+    r"|\b(?:hipermetropia|hyperopia)\s*[:=]\s*\S+"  # 1271
+    r"|\b(?:miopia|myopia)\s*[:=]\s*\S+"  # 1276
+    r"|\b(?:daltonismo|dyschromatopsia)\s*[:=]\s*\S+"  # 1281
+    r"|\b(?:estrabismo|strabismus)\s*[:=]\s*\S+")  # 1286
 
 
 @dataclass(frozen=True, slots=True)
@@ -2394,6 +2402,67 @@ class OfflineFirstEngine:
                     for next_link in item.links[:4096])
         return fetched
 
+    def speculative_prefetch(self, source: ContentEngine,
+                             candidate_refs,
+                             budget: int = 8,
+                             depth: int = 1) -> int:
+        """Speculative prefetch of likely-next candidates.
+
+        Cycles 1269/1274/1279/1284 (benchmark attack): cache
+        candidate items (e.g. top search results / likely
+        next navigation) and their links BEFORE the click,
+        so the click itself is a cache fetch. Budget is the
+        total fetch-attempt bound across candidates+links;
+        duplicates fetch once and cached items are free but
+        their links are still walked. All inputs validate
+        before any fetch (fail closed, no partial speculation
+        on malformed input). This only helps navigation that
+        was predicted correctly; a cold/unpredicted fetch
+        still pays the full source cost -- no speed claim."""
+        if not isinstance(budget, int) or isinstance(budget, bool) \
+                or not 1 <= budget <= 64:
+            raise ValueError("budget must be an integer in 1..64")
+        if not isinstance(depth, int) or isinstance(depth, bool) \
+                or not 1 <= depth <= 4:
+            raise ValueError("depth must be an integer in 1..4")
+        if not callable(getattr(source, "fetch", None)):
+            raise ValueError("source must provide fetch")
+        if not isinstance(candidate_refs, (tuple, list)) \
+                or not 1 <= len(candidate_refs) <= 64:
+            raise ValueError("candidate_refs must be 1..64 refs")
+        for ref in candidate_refs:
+            _check_local_ref(ref)
+        fetched = 0
+        attempts = 0
+        seen = set()
+        frontier = [(ref, 0) for ref in candidate_refs]
+        index = 0
+        while index < len(frontier):
+            link, level = frontier[index]
+            index += 1
+            if link in seen:
+                continue
+            seen.add(link)
+            item = self._cache.get(link)
+            if item is None:
+                if attempts >= budget:
+                    continue
+                attempts += 1
+                try:
+                    item = _validate_content_item(
+                        source.fetch(link))
+                except Exception:
+                    continue
+                if item.ref != link:
+                    continue
+                self.put(item)
+                fetched += 1
+            if level < depth and len(frontier) < 4096:
+                frontier.extend(
+                    (next_link, level + 1)
+                    for next_link in item.links[:4096])
+        return fetched
+
     # Offline work: drafts + queued actions, flushed in order.
     def save_draft(self, ref: str, text: str) -> None:
         _check_local_ref(ref)
@@ -2878,6 +2947,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 277 == 0 for c in coeffs):  # cycle 1252
         return True
+    if all(c % 283 == 0 for c in coeffs):  # cycle 1272
+        return True
+    if all(coeffs[i] == coeffs[i % 55]  # cycle 1282 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 5, 11)):
+        return True
     if all(coeffs[i] == coeffs[i % 54]  # cycle 1262 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3332,6 +3409,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1267
             b % 239 == 12 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1277
+            b % 239 == 13 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1287
+            b % 239 == 14 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

@@ -109,27 +109,30 @@ This is a goal, not a claim. No anonymity, privacy, or speed
 claim is made without a measurement on identical fixtures;
 a failed benchmark is recorded with the same prominence as
 a passing one, with the measured bottleneck attacked next.
-Current measured status (2026-12-14, cycles 1248-1267):
+Current measured status (2026-12-14, cycles 1268-1287):
 **the 95% bar FAILED on both components, re-measured on
-the same fixtures.** Network (who): direct echo 1875.2
-Mbps median vs 3 raw relays 739.0 Mbps = 0.394x
-throughput; RTT p50 0.047 ms vs 0.252 ms = 5.34x latency
-(three runs of the same fixture gave ratios 0.057x /
-0.203x / 0.394x -- extreme shared-CPU variance). PIR
-(what): direct in-process fetch 0.0002 ms median (timer
-floor) vs two-server PIR (N=1024, R=4096) 0.9405 ms.
-Attacks measured this cycle: relay TCP_NODELAY +
-backpressure-only drain kept, 256 KiB chunks measured
-worse and reverted; declared opt-in PIR sharding (leaks
-the shard, never the default) at shard 64 = 0.1131 ms;
-bounded opt-in PIR answer-block precomputation = 0.5291
-ms; offline prefetch pipeline (depth=2) + cache fetch =
-0.0076 ms, but only for repeated/prefetched navigation --
-a cold fetch still pays relay + PIR. Bounds: loopback,
-raw relay without crypto/anonymity, PIR in-process
-without network/TLS -- component numbers, not WAN or
-production claims. Full fixtures and verdicts are in
-`experiments/IDEAS-INVENTORY-2026-12-11.md`.
+the same fixtures.** Network (who): direct echo 2740.0
+Mbps median vs 3 raw relays 365.6 Mbps = 0.133x
+throughput; RTT p50 0.044 ms vs 0.201 ms = 4.57x latency
+(same-fixture ratios across cycles 0.057x-0.394x --
+extreme shared-CPU variance). PIR (what): direct
+in-process fetch 0.0002 ms median (timer floor) vs
+two-server PIR (N=1024, R=4096) 0.9231 ms. Attacks
+measured this cycle: speculative prefetch of likely-next
+candidates before the click + cache fetch = 0.0066 ms,
+but only when the prediction is right -- a cold fetch
+still pays relay + PIR; declared opt-in PIR sharding
+(leaks the shard, never the default) shard 64/32/16 =
+0.0802/0.0722/0.0839 ms per query (floor is client/mask
+overhead, smaller shards stop helping); amortized
+answer-block precomputation did NOT pay off at these
+scales (full-DB block4 setup 273.6 ms, query 0.9562 ms
+in this run; shard+block8 setup 0.19-4.29 s, amortized
+cost still above plain shard at Q=1000). Bounds:
+loopback, raw relay without crypto/anonymity, PIR
+in-process without network/TLS -- component numbers,
+not WAN or production claims. Full fixtures and
+verdicts are in `experiments/IDEAS-INVENTORY-2026-12-11.md`.
 
 ## Repository layout
 
