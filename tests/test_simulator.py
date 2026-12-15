@@ -10585,3 +10585,175 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([247 if pat[i] else 8 for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1228_surface_pin_bool_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.pin_tab(True)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        ta = s.pin_tab(a)
+        self.assertEqual(s.tabs(), (tb, ta))
+
+    def test_1229_offline_search_body_token_exact_order(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        beta = ContentItem("aurix:beta", "Mapa", "rio pedra", ())
+        alfa = ContentItem("aurix:alfa", "Guia", "pedra mar", ())
+        gama = ContentItem("aurix:gama", "Outro", "montanha", ())
+        e = OfflineFirstEngine((beta, gama, alfa))
+        self.assertEqual(e.search("pedra"), (alfa, beta))
+
+    def test_1230_namespace_short_geocronologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metageocronologia", "geochronologymeta"))
+        self.assertEqual(normalize_alias("lojageochronology"),
+                         "lojageochronology")
+
+    def test_1231_overlay_amblyopia_labelled(self):
+        self._overlay_bad(
+            ("ambliopia: exemplo", "amblyopia: exemplo"),
+            "a ambliopia do personagem esta no livro")
+
+    def test_1232_pq_ml_kem_coeffs_multiple271(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [271 * ((37 * i) % 12 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1233_surface_unpin_bool_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.unpin_tab(True)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        s.unpin_tab(b)
+        self.assertEqual(s.tabs(), ())
+
+    def test_1234_offline_prefetch_budget1_two_missing(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        alfa = ContentItem("aurix:alfa", "Alfa", "um", ())
+        beta = ContentItem("aurix:beta", "Beta", "dois", ())
+        guia = ContentItem("aurix:guia", "Guia", "texto",
+                           ("aurix:alfa", "aurix:beta"))
+        e = OfflineFirstEngine((guia,))
+        fonte = OfflineFirstEngine((alfa, beta))
+        self.assertEqual(e.prefetch(fonte, "aurix:guia", budget=1), 1)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:alfa"))
+
+    def test_1235_namespace_short_termocronologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatermocronologia", "thermochronologymeta"))
+        self.assertEqual(normalize_alias("lojathermochronology"),
+                         "lojathermochronology")
+
+    def test_1236_overlay_diplopia_labelled(self):
+        self._overlay_bad(
+            ("diplopia: exemplo",),
+            "a diplopia do personagem esta no livro")
+
+    def test_1237_pq_ml_kem_rho_congruent9_mod239(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([248 if pat[i] else 9 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1238_surface_pin_unknown_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.pin_tab(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        ta = s.pin_tab(a)
+        self.assertEqual(s.tabs(), (tb, ta))
+
+    def test_1239_offline_flush_all_exact_order(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.queue_action("enviar", "primeira")
+        e.queue_action("arquivar", "segunda")
+        e.queue_action("revisar", "terceira")
+        seen = []
+        self.assertEqual(
+            e.flush_actions(lambda a: seen.append(a) or True), 3)
+        self.assertEqual(seen, [("enviar", "primeira"),
+                                ("arquivar", "segunda"),
+                                ("revisar", "terceira")])
+        self.assertEqual(e.pending_actions, ())
+
+    def test_1240_namespace_short_bioestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metabioestratigrafia", "biostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojabiostratigraphy"),
+                         "lojabiostratigraphy")
+
+    def test_1241_overlay_photophobia_labelled(self):
+        self._overlay_bad(
+            ("fotofobia: exemplo", "photophobia: exemplo"),
+            "a fotofobia do personagem esta no livro")
+
+    def test_1242_pq_ml_kem_coeffs_period53(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(53)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 53]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1243_surface_close_unknown_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.close_space(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        s.close_space(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1244_offline_sync_from_peer_missing_only(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        alfa = ContentItem("aurix:alfa", "Alfa", "original", ())
+        beta = ContentItem("aurix:beta", "Beta", "dois", ())
+        gama = ContentItem("aurix:gama", "Gama", "tres", ())
+        e = OfflineFirstEngine((alfa,))
+        peer = OfflineFirstEngine((
+            ContentItem("aurix:alfa", "Alfa", "alterado", ()),
+            beta, gama))
+        self.assertEqual(e.sync_from_peer(peer), 2)
+        self.assertEqual(e.refs(),
+                         ("aurix:alfa", "aurix:beta", "aurix:gama"))
+        self.assertEqual(e.fetch("aurix:alfa").body, "original")
+
+    def test_1245_namespace_short_litoestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metalitoestratigrafia", "lithostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojalithostratigraphy"),
+                         "lojalithostratigraphy")
+
+    def test_1246_overlay_scotoma_labelled(self):
+        self._overlay_bad(
+            ("escotoma: exemplo", "scotoma: exemplo"),
+            "o escotoma do personagem esta no livro")
+
+    def test_1247_pq_ml_kem_rho_congruent10_mod239(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([249 if pat[i] else 10 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

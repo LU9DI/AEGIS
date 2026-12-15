@@ -38,7 +38,12 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
             if not data:
                 break
             writer.write(data)
-            await writer.drain()
+            # Cycle 1228-1247 benchmark attack: drain per
+            # chunk serializes the pipe on loopback; drain
+            # only under backpressure (bounded buffer).
+            if writer.transport.get_write_buffer_size() \
+                    > CHUNK_BYTES * 4:
+                await writer.drain()
         with contextlib.suppress(AttributeError, OSError, RuntimeError):
             writer.write_eof()
             await writer.drain()

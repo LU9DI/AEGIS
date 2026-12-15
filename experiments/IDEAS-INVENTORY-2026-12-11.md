@@ -8534,3 +8534,131 @@ Testes: 1208-1227 20/20; test_simulator 1133/1134 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Meta dupla + velocidade 95% (Lucas, 2026-12-14)
+Meta: os dois juntos -- anonimato de rede (quem acessa) +
+PIR (o que e acessado) -- com velocidade de pelo menos
+95% da navegacao direta (ou proximo). Meta registrada,
+nao claim: nenhum claim de anonimato/privacidade/
+velocidade sem medicao nas mesmas condicoes/fixtures.
+Limiar pre-fixado do ciclo benchmark abaixo: throughput
+>= 0,95 x direto E latencia mediana <= direto / 0,95.
+Abaixo disso = REPROVADO, com o numero no mesmo destaque
+e ataque ao gargalo medido no mesmo ciclo.
+
+## Ciclos 1228-1247: limiares pre-registrados (2026-12-14)
+1228 superficie: pin_tab(True) ValueError, spaces/tabs/
+active intactos; pin legitimo depois ok.
+1229 offline: busca token so no corpo, ordem exata por
+ref; item sem token fora.
+1230 namespace: curto + geocronologia/geochronology
+(metageocronologia, geochronologymeta) recusado;
+lojageochronology ok.
+1231 overlay: ambliopia/amblyopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1232 PQ (sem claim PQ): coeficientes t multiplos de 271
+recusados puro/hibrido; legitimo valida.
+1233 superficie: unpin_tab(True) ValueError, spaces/tabs/
+active intactos; unpin legitimo depois ok.
+1234 offline: prefetch budget=1 com 2 links faltantes
+retorna 1, refs exatas (so o primeiro link).
+1235 namespace: curto + termocronologia/
+thermochronology (metatermocronologia,
+thermochronologymeta) recusado; lojathermochronology ok.
+1236 overlay: diplopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1237 PQ (sem claim PQ): rho todos congruentes a 9 mod 239
+({9,248}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1238 superficie: pin_tab id desconhecido ValueError,
+spaces/tabs/active intactos; pin legitimo depois ok.
+1239 offline: flush completo retorna 3, ordem exata
+entregue, pendentes vazios.
+1240 namespace: curto + bioestratigrafia/
+biostratigraphy (metabioestratigrafia,
+biostratigraphymeta) recusado; lojabiostratigraphy ok.
+1241 overlay: fotofobia/photophobia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1242 PQ (sem claim PQ): coeficientes t periodo 53 exato
+recusados puro/hibrido; legitimo valida.
+1243 superficie: close_space id desconhecido ValueError,
+spaces/tabs/active intactos; fechar legitimo depois ok.
+1244 offline: sync_from_peer traz so faltantes, retorna
+contagem exata, refs exatas, item existente intacto.
+1245 namespace: curto + litoestratigrafia/
+lithostratigraphy (metalitoestratigrafia,
+lithostratigraphymeta) recusado; lojalithostratigraphy ok.
+1246 overlay: escotoma/scotoma rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1247 PQ (sem claim PQ): rho todos congruentes a 10
+mod 239 ({10,249}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% (mesmas fixtures/condicoes, loopback):
+rede (quem): echo TCP direto vs cadeia de 3 relays crus,
+payload 1 MiB/direcao, 5 trials, RTT 30 amostras de
+16 bytes; PIR (o que): fetch direto em processo vs PIR
+2 servidores, N=1024, R=4096, 9 repeticoes, mesmo alvo/
+registros. Passa so com throughput >=0,95x direto e
+latencia mediana <= direto/0,95 nos dois componentes.
+Bounds honestos: relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS; numero nao vira claim de
+velocidade/anonimato/privacidade. Se reprovar, atacar
+gargalo medido e remediar na mesma fixture.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1228-1247 + benchmark 95%: veredito (2026-12-14)
+1228 pin bool ValueError, resto intacto, pin ok. 1229
+busca token no corpo ordem exata. 1230 geocronologia/
+geochronology vestido recusado. 1231 ambliopia/
+amblyopia recusados. 1232 t multiplo de 271 recusado
+puro/hibrido. 1233 unpin bool ValueError, resto intacto,
+unpin ok. 1234 prefetch budget=1 retorna 1, refs exatas.
+1235 termocronologia/thermochronology vestido recusado.
+1236 diplopia recusada. 1237 rho congruente a 9 mod 239
+recusado puro/hibrido. 1238 pin desconhecido ValueError,
+resto intacto, pin ok. 1239 flush completo 3, ordem
+exata, pendentes vazios. 1240 bioestratigrafia/
+biostratigraphy vestido recusado. 1241 fotofobia/
+photophobia recusados. 1242 t periodo 53 exato recusado
+puro/hibrido (legitimo valida). 1243 close desconhecido
+ValueError, resto intacto, fechar ok. 1244 sync_from_peer
+so faltantes, retorna 2, existente intacto. 1245
+litoestratigrafia/lithostratigraphy vestido recusado.
+1246 escotoma/scotoma recusados. 1247 rho congruente a
+10 mod 239 recusado puro/hibrido.
+Testes: 1228-1247 20/20; test_simulator 1153/1154 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+BENCHMARK 95% REPROVADO (mesmo destaque): rede (quem)
+direto 2634,5 Mbps mediana vs 3 relays crus 563,6 Mbps
+= 0,214x throughput (limiar >=0,95x); RTT p50 direto
+0,048 ms vs relay 0,433 ms = 8,94x latencia (limiar
+<=1,053x). PIR (o que) fetch direto 0,0015 ms mediana
+vs PIR 2 servidores N=1024/R=4096 0,6506 ms = 0,0024x
+throughput, 425x latencia. Fixtures: payload 1.000.000
+bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR 9 repeticoes mesmo alvo/registros.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR
+em processo sem rede/TLS, CPU compartilhada com
+variancia alta entre trials (direto 146-5288 Mbps);
+numero de componente, nao claim WAN/producao.
+Gargalo medido + ataque: PIR compress+reduce XOR =
+0,30 de 0,33 ms por resposta (trabalho O(N*R/2)
+fundamental); replicas em threads PIORARAM (0,12x,
+GIL/overhead), nao adotado. Shard publico N=64:
+0,0625 ms; N=16: 0,0414 ms (vaza shard/categoria,
+tradeoff registrado, nao adotado como default).
+Cache offline (navegacao repetida/prefetch): fetch
+0,0067 ms. Relay: drain por chunk -> drain so sob
+backpressure >256 KiB (buffer limitado); remedicao
+mesma fixture: RTT p50 0,433->0,299 ms, throughput
+mediana 563,6->524,2 Mbps com direto caindo
+2634,5->1300,7 Mbps (razao 0,214->0,403) -- latencia
+melhorou, throughput inconclusivo na variancia;
+segue REPROVADO vs 95%. Proximo ataque: circuito real
+com cripto (cryptography ausente neste ambiente),
+pipeline/prefetch/cache e PIR com shard opt-in
+declarado ou precomputacao, sempre mesma fixture.
+43/29. AGPL provavel nao aplicada. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.

@@ -88,6 +88,43 @@ browser/surface, registry distribution, and overlay above are
 prototypes and
 models at this stage, not a shipped product.
 
+## Dual goal: network anonymity + PIR, at >=95% of direct speed
+
+Lucas's goal for AEGIS (recorded 2026-12-14) is both halves
+together, not either alone:
+
+- **Network anonymity — who is accessing.** The relay/circuit
+  layer hides who is talking to whom.
+- **PIR — what is accessed.** Private information retrieval
+  hides which record/content is fetched, even from the
+  serving replicas (under each PIR scheme's stated model,
+  e.g. non-colluding replicas for two-server XOR PIR).
+- **Speed target: at least 95% of direct navigation** (or
+  close). The pre-registered pass bar for benchmark cycles
+  is throughput >= 0.95x direct **and** median latency
+  <= direct / 0.95, measured under the same conditions and
+  fixtures for the direct and AEGIS paths.
+
+This is a goal, not a claim. No anonymity, privacy, or speed
+claim is made without a measurement on identical fixtures;
+a failed benchmark is recorded with the same prominence as
+a passing one, with the measured bottleneck attacked next.
+Current measured status (2026-12-14, cycles 1228–1247):
+**the 95% bar FAILED on both components.** Network (who):
+direct echo 2634.5 Mbps median vs 3 raw relays 563.6 Mbps
+= 0.214x throughput; RTT p50 0.048 ms vs 0.433 ms = 8.94x
+latency. PIR (what): direct in-process fetch 0.0015 ms
+median vs two-server PIR (N=1024, R=4096) 0.6506 ms
+= 0.0024x throughput, 425x latency. Bounds: loopback,
+raw relay without crypto/anonymity, PIR in-process without
+network/TLS, shared CPU with high trial variance —
+component numbers, not WAN or production claims. Full
+fixtures, bottleneck analysis (PIR O(N*R/2) XOR work;
+relay per-chunk drain, since changed to backpressure-only
+drain, RTT p50 0.433 -> 0.299 ms on re-measure, still
+failing) and next attacks are recorded in
+`experiments/IDEAS-INVENTORY-2026-12-11.md`.
+
 ## Repository layout
 
 Production code and research artifacts are kept in separate folders:

@@ -622,7 +622,11 @@ def normalize_alias(alias: object) -> str:
                  "tefrocronologia", "tephrochronology",  # 1210
                  "esclerocronologia", "sclerochronology",  # 1215
                  "liquenometria", "lichenometry",  # 1220
-                 "arqueometria", "archaeometry")  # 1225
+                 "arqueometria", "archaeometry",  # 1225
+                 "geocronologia", "geochronology",  # 1230
+                 "termocronologia", "thermochronology",  # 1235
+                 "bioestratigrafia", "biostratigraphy",  # 1240
+                 "litoestratigrafia", "lithostratigraphy")  # 1245
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1110,7 +1114,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:buftalmia|buphthalmia)\s*[:=]\s*\S+"  # 1211
     r"|\b(?:acromatopsia|achromatopsia)\s*[:=]\s*\S+"  # 1216
     r"|\b(?:hemeralopia)\s*[:=]\s*\S+"  # 1221
-    r"|\b(?:nictalopia|nyctalopia)\s*[:=]\s*\S+")  # 1226
+    r"|\b(?:nictalopia|nyctalopia)\s*[:=]\s*\S+"  # 1226
+    r"|\b(?:ambliopia|amblyopia)\s*[:=]\s*\S+"  # 1231
+    r"|\b(?:diplopia)\s*[:=]\s*\S+"  # 1236
+    r"|\b(?:fotofobia|photophobia)\s*[:=]\s*\S+"  # 1241
+    r"|\b(?:escotoma|scotoma)\s*[:=]\s*\S+")  # 1246
 
 
 @dataclass(frozen=True, slots=True)
@@ -2834,6 +2842,13 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 269 == 0 for c in coeffs):  # cycle 1212
         return True
+    if all(c % 271 == 0 for c in coeffs):  # cycle 1232
+        return True
+    if all(coeffs[i] == coeffs[i % 53]  # cycle 1242 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 52]  # cycle 1222 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3265,6 +3280,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1227
             b % 239 == 8 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1237
+            b % 239 == 9 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1247
+            b % 239 == 10 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
