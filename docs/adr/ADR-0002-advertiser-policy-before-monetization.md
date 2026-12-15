@@ -189,7 +189,7 @@ Until these prerequisites are met, the permitted-ad channel and all billing rema
 
 - **Pay to whitelist an advertiser's normal web ads:** rejected; it creates a direct pay-to-play exception to the privacy layer.
 - **Sell tracking-based targeting or user profiles:** rejected; incompatible with AEGIS's privacy objectives.
-- **User subscription to remove ads:** rejected; the user must not pay for the default protection.
+- **Subscription whose sole purpose is to remove ads:** rejected; Free users can already opt out and receive a zero-ad experience. This does not reject the separately proposed optional Pro tier for additional premium capabilities and absolute exclusion of AEGIS-sponsored inventory. Pro must never be required for basic privacy or the free ad opt-out.
 - **Auction for access to individual users:** rejected; no user-level targeting, bidding or impression data may be exposed.
 - **Unlabeled or automatically enabled sponsored content:** rejected; opt-in and disclosure are required.
 
