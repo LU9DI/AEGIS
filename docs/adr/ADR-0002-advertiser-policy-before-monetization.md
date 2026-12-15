@@ -51,6 +51,19 @@ A company pays a published monthly fee based on a stated permitted-volume tier o
 
 No price, percentage, CPM table, subscription tier or billing integration is approved by this ADR.
 
+### Proposed premium user tier: AEGIS Pro
+
+The product may offer a higher-priced, deliberately selective premium subscription for users who want a stronger commercial-independence guarantee.
+
+1. **Absolute advertiser exclusion:** no advertiser, campaign, sponsor, agency, or commercial partner may purchase placement, targeting, recommendation priority, exception, or any other visibility inside an AEGIS Pro user's experience. This exclusion applies regardless of advertiser spend, subscription level, negotiated contract, or campaign status.
+2. **No paid override:** the ad-selection system must enforce Pro exclusion as a hard policy boundary, not as a preference that an advertiser or sales operator can override. Pro status must not be disclosed to advertisers at user or device level.
+3. **No degradation of protection:** Pro must not be required for tracker blocking, privacy protection, or core browser functionality. Those remain available without payment.
+4. **Premium positioning and price:** Pro is intended to be priced materially above the free tier and positioned as a selective premium product. The price must be justified by additional premium value and the cost of maintaining the stronger commercial-independence guarantee; it must not be an arbitrary penalty or a charge for basic privacy.
+5. **No price linked to advertiser bids:** Pro pricing must not be calculated as a share of advertiser spend, CPM, or the value of a user's attention. Advertiser revenue must never influence Pro eligibility or the strength of the exclusion.
+6. **No launch or price approval:** this ADR does not set a Pro price, discount, billing period, subscriber cap, or premium feature bundle. These require separate market research, cost modelling, product definition, and a later decision.
+
+**Important product consistency issue:** the existing rule above already gives every free user who opts out a zero-ad experience. Therefore, ad removal alone cannot honestly be marketed as the unique benefit of Pro while that rule remains unchanged. The free-tier opt-out must not be weakened merely to manufacture demand for Pro. Before pricing or launch, AEGIS must define additional premium benefits and explain precisely what the stronger Pro guarantee adds beyond the existing free opt-out. This is an open product decision, not permission to show ads to users who have opted out.
+
 ### Draft technical standard for any future permitted creative
 
 This is a **design-time constraint**, not authorization to launch an ad marketplace. No paid placement may be served until the prerequisites below are implemented and independently reviewed.
