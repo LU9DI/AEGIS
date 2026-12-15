@@ -11,6 +11,12 @@ Modes, same fixtures/targets:
                        XOR answers (non-colluding replicas assumed).
   pir_merkle_http      same, over Merkle-bound records, verifying the
                        recovered record against the snapshot root.
+  pir_fast_http        same as pir_two_node_http but nodes enable the
+                       optional numpy subset-gather answer
+                       (pir-fast extra; plain fallback, flagged in
+                       output, when numpy is absent). Pre-registered:
+                       >=1.5x plain PIR throughput in the same run;
+                       95%-of-direct bar unchanged.
   single_answer_inproc one replica answer() in-process (component cost;
                        alone it retrieves nothing).
 
@@ -45,6 +51,15 @@ def _node_main(kind, n, r, queue):
     if kind == "merkle":
         records, _root = build_merkle_bound_records(records)
     pir = PirReferenceServer(records)
+    fast_info = None
+    if kind == "fast":
+        try:
+            import numpy
+            fast_info = {"numpy": numpy.__version__,
+                         "precompute_bytes_per_node":
+                             pir.precompute_numpy_blocks(4)}
+        except Exception as exc:  # flagged, never silently claimed
+            fast_info = {"numpy": None, "error": type(exc).__name__}
 
     class H(BaseHTTPRequestHandler):
         def setup(self):
@@ -70,7 +85,7 @@ def _node_main(kind, n, r, queue):
             self.wfile.write(body)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    queue.put(srv.server_address[1])
+    queue.put((srv.server_address[1], fast_info))
     srv.serve_forever()
 
 
@@ -80,7 +95,8 @@ def serve(kind, n, r):
     proc = ctx.Process(target=_node_main, args=(kind, n, r, queue),
                        daemon=True)
     proc.start()
-    return proc, queue.get(timeout=60)
+    port, info = queue.get(timeout=60)
+    return proc, port, info
 
 
 def req(port, method, path, body=None):
@@ -127,10 +143,12 @@ def main():
     records = make_records(n, r)
     targets = [(i * 7919) % n for i in range(samples + 10)]
     aug, root = build_merkle_bound_records(records)
-    srv_a, port_a = serve("plain", n, r)
-    srv_b, port_b = serve("plain", n, r)
-    srv_ma, port_ma = serve("merkle", n, r)
-    srv_mb, port_mb = serve("merkle", n, r)
+    srv_a, port_a, _ = serve("plain", n, r)
+    srv_b, port_b, _ = serve("plain", n, r)
+    srv_ma, port_ma, _ = serve("merkle", n, r)
+    srv_mb, port_mb, _ = serve("merkle", n, r)
+    srv_fa, port_fa, fast_info = serve("fast", n, r)
+    srv_fb, port_fb, _ = serve("fast", n, r)
     pool = ThreadPoolExecutor(max_workers=2)
     results = {}
     try:
@@ -143,7 +161,8 @@ def main():
             qa, qb = make_query_pair(n, targets[i])
             fa = pool.submit(req, port_a, "POST", "/pir", qa)
             fb = pool.submit(req, port_b, "POST", "/pir", qb)
-            rec = bytes(x ^ y for x, y in zip(fa.result(), fb.result()))
+            rec = (int.from_bytes(fa.result(), "little")
+                   ^ int.from_bytes(fb.result(), "little")).to_bytes(r, "little")
             assert rec == records[targets[i]]
         results["pir_two_node_http"] = stats(
             bench(pir, samples), 2 * ((n + 7) // 8 + r))
@@ -159,7 +178,8 @@ def main():
             qa, qb = make_query_pair(n, idx)
             fa = pool.submit(req, port_ma, "POST", "/pir", qa)
             fb = pool.submit(req, port_mb, "POST", "/pir", qb)
-            got = bytes(x ^ y for x, y in zip(fa.result(), fb.result()))
+            got = (int.from_bytes(fa.result(), "little")
+                   ^ int.from_bytes(fb.result(), "little")).to_bytes(len(aug[0]), "little")
             rec, path = got[:r], got[r:]
             siblings = tuple(
                 ("left" if (idx >> lv) & 1 else "right",
@@ -170,6 +190,16 @@ def main():
         results["pir_merkle_http"] = stats(
             bench(pir_merkle, samples), 2 * ((n + 7) // 8 + len(aug[0])))
 
+        def pir_fast(i):
+            qa, qb = make_query_pair(n, targets[i])
+            fa = pool.submit(req, port_fa, "POST", "/pir", qa)
+            fb = pool.submit(req, port_fb, "POST", "/pir", qb)
+            rec = (int.from_bytes(fa.result(), "little")
+                   ^ int.from_bytes(fb.result(), "little")).to_bytes(r, "little")
+            assert rec == records[targets[i]]
+        results["pir_fast_http"] = stats(
+            bench(pir_fast, samples), 2 * ((n + 7) // 8 + r))
+
         single = PirReferenceServer(records)
         # Random masks (~half the bits set): a zero mask would take an
         # unrealistically cheap path and flatter the component cost.
@@ -179,7 +209,7 @@ def main():
         results["single_answer_inproc"] = stats(
             bench(lambda i: single.answer(masks[i]), samples), 0)
     finally:
-        for s in (srv_a, srv_b, srv_ma, srv_mb):
+        for s in (srv_a, srv_b, srv_ma, srv_mb, srv_fa, srv_fb):
             s.terminate()
     d = results["direct_http_single"]
     for name, res in results.items():
@@ -188,11 +218,23 @@ def main():
                 res["throughput_req_s"] / d["throughput_req_s"], 4)
             res["p50_vs_direct"] = round(res["p50_ms"] / d["p50_ms"], 2)
     pir_res = results["pir_two_node_http"]
+    fast_res = results["pir_fast_http"]
     verdict = {
         "bar": "throughput >= 0.95x direct AND p50 <= direct/0.95",
         "pir_passes_95pct": bool(
             pir_res["throughput_vs_direct"] >= 0.95
             and pir_res["p50_ms"] <= d["p50_ms"] / 0.95),
+        "pir_fast_passes_95pct": bool(
+            fast_res["throughput_vs_direct"] >= 0.95
+            and fast_res["p50_ms"] <= d["p50_ms"] / 0.95),
+        "pir_fast_vs_pir_throughput": round(
+            fast_res["throughput_req_s"]
+            / pir_res["throughput_req_s"], 4),
+        "pir_fast_meets_preregistered_1p5x": bool(
+            fast_info and fast_info.get("numpy")
+            and fast_res["throughput_req_s"]
+            >= 1.5 * pir_res["throughput_req_s"]),
+        "pir_fast_setup": fast_info,
     }
     out = {"n": n, "record_bytes": r, "samples": samples,
            "merkle_depth": (len(aug[0]) - r) // 32,

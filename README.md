@@ -335,6 +335,22 @@ verifiable-computation construction choice remains open, as
 does multi-operator deployment. No anonymity claim is made
 for the current prototype.
 
+Update (2026-12-15, second slice): an opt-in numpy subset-gather
+answer (`pir-fast` extra, identical wire/answers) reached
+1.64-1.73x plain PIR throughput in the same two-node fixture
+(pre-registered 1.5x bar met), i.e. 0.17-0.24x direct -- the 95%
+bar still fails; see
+`experiments/AEGIS-PIR-FAST-ADBLOCK-2026-12-15.md`. Also new:
+Brave-style local ad blocking is part of the integral goal
+(sponsored social-feed posts, in-player video ads), spec in
+`docs/ADBLOCK-SPEC-2026-12-15.md`, first engine slice in
+`src/anonlab/adblock.py` (EasyList subset, local-only filtering,
+signed lists via PIR/reputation planned). Synthetic corpus:
+recall 1.0 / false-positive 0.0 on 30 labeled cases -- a
+regression gate, not a real-world rate; server-side ad insertion
+and obfuscated DOM make social/video an arms race and no 100%
+blocking is promised.
+
 ## Install and use (research prototype)
 
 Requires Python >= 3.11. From a checkout:

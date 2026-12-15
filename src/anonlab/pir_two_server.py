@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import reduce
 from itertools import compress, repeat
 import math
-from operator import xor
+from operator import getitem, xor
 import secrets
 from typing import Sequence
 import random
@@ -200,6 +200,13 @@ class PirMaskPool:
 # Mask byte -> its 8 selector bytes (0/1, LSB first) for compress().
 _MASK_BIT_TABLE = tuple(
     bytes((byte >> bit) & 1 for bit in range(8)) for byte in range(256))
+# Mask byte -> per-block subset selectors (LSB-first) for block widths
+# 2 and 4; width 8 selectors are the mask bytes themselves.
+_BLOCK_SELECTOR_TABLES = {
+    2: tuple(bytes((byte >> shift) & 3 for shift in (0, 2, 4, 6))
+             for byte in range(256)),
+    4: tuple(bytes((byte & 15, byte >> 4)) for byte in range(256)),
+}
 
 
 def _validate_records(records: Sequence[bytes]) -> tuple[bytes, ...]:
@@ -247,6 +254,7 @@ class PirReferenceServer:
         self._gf_xtime_masks: tuple[int, int] | None = None
         self._block_xors: tuple[tuple[int, ...], ...] | None = None
         self._block_records = 0
+        self._numpy_subsets = None  # (array, block_index, np module)
 
     def validate_query_mask(self, query_mask: bytes) -> None:
         """Side-effect-free query-shape check (issue #18).
@@ -439,28 +447,78 @@ class PirReferenceServer:
         self._block_records = block_records
         return estimated
 
+    def precompute_numpy_blocks(self, block_records: int = 4) -> int:
+        """Optional numpy-accelerated answer (2026-12-15 throughput slice).
+
+        Pre-registered bar (before measurement): in the unchanged
+        two-node bench fixture (N=10,000 x 1 KiB, 200 samples), the
+        fast mode must reach >=1.5x the plain PIR mode's throughput
+        in the same run, exact record every sample; the integral
+        95%-of-direct bar is unchanged and reported separately.
+        Same queries, wire bytes, answers and non-collusion model --
+        only the server-side XOR reduction moves to a vectorized
+        gather+reduce over precomputed 4-record subset XORs, so no
+        per-record Python allocation. Opt-in, bounded by
+        MAX_PRECOMPUTE_BYTES, requires the optional ``pir-fast``
+        extra (numpy); without it this raises and answer() keeps
+        the stdlib path. Returns estimated stored bytes."""
+        if block_records != 4:
+            raise ValueError("numpy fast answer supports block_records=4")
+        if self._numpy_subsets is not None:
+            raise ValueError("numpy fast answer already enabled")
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise RuntimeError(
+                "numpy fast answer needs the optional pir-fast extra"
+            ) from exc
+        blocks = (self.item_count + 3) // 4
+        words = (self.record_bytes + 7) // 8
+        estimated = blocks * 16 * words * 8
+        if estimated > MAX_PRECOMPUTE_BYTES:
+            raise ValueError(
+                "precomputation exceeds memory cap "
+                f"({estimated} > {MAX_PRECOMPUTE_BYTES} bytes)")
+        padded = b"".join(
+            value.to_bytes(self.record_bytes, "little")
+            + bytes(words * 8 - self.record_bytes)
+            for value in self._record_ints)
+        padded += bytes((blocks * 4 - self.item_count) * words * 8)
+        db = np.frombuffer(padded, dtype="<u8").reshape(blocks, 4, words)
+        subsets = np.zeros((blocks, 16, words), dtype="<u8")
+        for mask in range(1, 16):
+            low = mask & -mask
+            subsets[:, mask] = subsets[:, mask ^ low] ^ db[:, low.bit_length() - 1]
+        self._numpy_subsets = (subsets, np.arange(blocks), np)
+        return estimated
+
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
+        if self._numpy_subsets is not None:
+            subsets, block_index, np = self._numpy_subsets
+            mask_bytes = np.frombuffer(query_mask, dtype=np.uint8)
+            selectors = np.empty(len(mask_bytes) * 2, dtype=np.uint8)
+            selectors[0::2] = mask_bytes & 15
+            selectors[1::2] = mask_bytes >> 4
+            gathered = subsets[block_index, selectors[:len(block_index)]]
+            return np.bitwise_xor.reduce(
+                gathered, axis=0).tobytes()[:self.record_bytes]
         if self._block_xors is not None:
-            # Cycles 1308-1327 answer attack: slice the mask
-            # by byte/nibble instead of shifting a growing
-            # mask int per block (each shift copies it).
-            # Query bit i (LSB-first per byte) is record i;
-            # block width divides 8, so blocks never cross
-            # a mask byte. Identical subsets, identical XOR.
+            # Selector expansion in C (table join) + map/getitem +
+            # reduce/xor in C loops instead of a per-block Python
+            # loop (2026-12-15: block-4 loop was slower than the
+            # plain path). Query bit i (LSB-first) is record i;
+            # block width divides 8, so blocks never cross a mask
+            # byte; map stops at the shorter block tuple.
             width = self._block_records
-            per_byte = 8 // width
-            selector = (1 << width) - 1
-            blocks = self._block_xors
-            acc = 0
-            index = 0
-            for byte in query_mask:
-                for _ in range(per_byte):
-                    if index >= len(blocks):
-                        break
-                    acc ^= blocks[index][byte & selector]
-                    byte >>= width
-                    index += 1
+            if width == 8:
+                selectors = query_mask
+            else:
+                selectors = b"".join(map(
+                    _BLOCK_SELECTOR_TABLES[width].__getitem__,
+                    query_mask))
+            acc = reduce(xor, map(getitem, self._block_xors,
+                                  selectors), 0)
             return acc.to_bytes(self.record_bytes, "little")
         # Expand mask to 0/1 selector bytes (C join over a 256-entry
         # table) and let compress/reduce select and XOR in C loops

@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 onion-lab = ["cryptography>=50.0.0"]
+pir-fast = ["numpy>=1.26"]
 
 [project.scripts]
 rea-anon-lab = "anonlab.cli:main"

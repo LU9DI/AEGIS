@@ -708,4 +708,44 @@ class MerkleBoundPirTests(unittest.TestCase):
         self.assertEqual(
             set(data["results"]),
             {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
-             "single_answer_inproc"})
+             "pir_fast_http", "single_answer_inproc"})
+
+
+class PirFastAnswerTests(unittest.TestCase):
+    """2026-12-15 throughput slice: identical answers, opt-in only."""
+
+    def test_block_widths_exact_after_map_reduce(self):
+        import secrets
+        records = [secrets.token_bytes(37) for _ in range(101)]
+        plain = PirReferenceServer(records)
+        masks = []
+        for _ in range(20):
+            mask = bytearray(secrets.token_bytes(plain.query_bytes))
+            mask[-1] &= (1 << (101 % 8)) - 1
+            masks.append(bytes(mask))
+        for width in (2, 4, 8):
+            fast = PirReferenceServer(records)
+            fast.precompute_answer_blocks(width)
+            for mask in masks:
+                self.assertEqual(fast.answer(mask), plain.answer(mask))
+
+    def test_numpy_fast_exact_and_capped(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy optional extra absent")
+        import secrets
+        # Odd record count and non-multiple-of-8 record length.
+        records = [secrets.token_bytes(37) for _ in range(101)]
+        plain = PirReferenceServer(records)
+        fast = PirReferenceServer(records)
+        self.assertGreater(fast.precompute_numpy_blocks(4), 0)
+        for _ in range(20):
+            mask = bytearray(secrets.token_bytes(plain.query_bytes))
+            mask[-1] &= (1 << (101 % 8)) - 1
+            self.assertEqual(fast.answer(bytes(mask)),
+                             plain.answer(bytes(mask)))
+        with self.assertRaises(ValueError):
+            fast.precompute_numpy_blocks(4)
+        with self.assertRaises(ValueError):
+            PirReferenceServer(records).precompute_numpy_blocks(8)
