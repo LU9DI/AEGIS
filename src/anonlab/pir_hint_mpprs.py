@@ -48,7 +48,8 @@ class MpprsHintClient:
 
     def __init__(self, records: Sequence[bytes], *,
                  ell: Sequence[int], hints: int, backups: int,
-                 rng=None, allow_insecure_rng_for_testing=False):
+                 rng=None, allow_insecure_rng_for_testing=False,
+                 promotion: str = "unconditional"):
         if rng is not None and type(rng) is not random.SystemRandom \
                 and not allow_insecure_rng_for_testing:
             raise ValueError("rng must be exact SystemRandom")
@@ -86,8 +87,17 @@ class MpprsHintClient:
             for idx in st:
                 if idx < n:
                     self.backup_pos[idx].add(b)
+        if promotion not in ("unconditional", "conditioned",
+                             "greedy", "greedy_consume"):
+            raise ValueError("unknown promotion policy")
+        self.promotion = promotion
         self.misses = 0
         self.queries = 0
+        self.promotions = 0
+        self.fallbacks = 0
+        # hint slot -> target whose query caused its conditioned
+        # promotion (audit hook; empty under unconditional)
+        self.hint_origin: dict[int, int] = {}
 
     # -- mPPRS primitives -------------------------------------
     def _gen_entry(self, i: int, x: int) -> int:
@@ -199,7 +209,16 @@ class MpprsHintClient:
         if not containing:
             self.misses += 1
             raise HintMiss(f"target {target} in no hint")
-        hint_id = self._rng.choice(sorted(containing))
+        if self.promotion in ("greedy", "greedy_consume"):
+            # sacrifice the hint whose other members are best
+            # covered elsewhere (coverage = len(pos[idx]))
+            hint_id = max(
+                sorted(containing),
+                key=lambda h: sum(
+                    len(self.pos[i]) for i in self.hints[h][2]
+                    if i < self.n and i != target))
+        else:
+            hint_id = self._rng.choice(sorted(containing))
         msk, _, _ = self.hints[hint_id]
         ys, residual = self.get_index(msk, target)
         assert residual == 0
@@ -222,17 +241,50 @@ class MpprsHintClient:
         for idx in old_set:
             if idx < self.n:
                 self.pos[idx].discard(pending.hint_id)
-        b = len(self.backups) - 1
-        new_hint = self.backups.pop()
+        b, conditioned = self._pick_backup(pending.target)
+        self.promotions += 1
+        last = len(self.backups) - 1
+        new_hint = self.backups[b]
+        if b != last:
+            moved = self.backups[last]
+            self.backups[b] = moved
+            for idx in moved[2]:
+                if idx < self.n:
+                    self.backup_pos[idx].discard(last)
+                    self.backup_pos[idx].add(b)
+        self.backups.pop()
         for idx in new_hint[2]:
             if idx < self.n:
                 self.backup_pos[idx].discard(b)
+        if conditioned:
+            self.hint_origin[pending.hint_id] = pending.target
+        else:
+            self.hint_origin.pop(pending.hint_id, None)
         self.hints[pending.hint_id] = new_hint
         for idx in new_hint[2]:
             if idx < self.n:
                 self.pos[idx].add(pending.hint_id)
         self.queries += 1
         return record
+
+    def _pick_backup(self, target: int):
+        """Return (backup index, conditioned?) per policy.
+        Conditioned/greedy pick from backups containing target;
+        empty pool = starvation fallback to unconditional."""
+        if self.promotion in ("unconditional", "greedy_consume"):
+            return len(self.backups) - 1, False
+        pool = self.backup_pos[target]
+        if not pool:
+            self.fallbacks += 1
+            return len(self.backups) - 1, False
+        if self.promotion == "conditioned":
+            return self._rng.choice(sorted(pool)), True
+        # greedy: maximize sum of 1/(1+coverage) over set
+        return max(
+            sorted(pool),
+            key=lambda b: sum(
+                1.0 / (1 + len(self.pos[i]))
+                for i in self.backups[b][2] if i < self.n)), True
 
     def apply_update(self, index: int, old: bytes, new: bytes) -> int:
         delta = int.from_bytes(old, "little") \

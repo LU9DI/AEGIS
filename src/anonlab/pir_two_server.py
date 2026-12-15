@@ -1646,21 +1646,41 @@ class PirFramedServer:
         try:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(self._timeout)
-            for _ in range(self._max_requests):
-                frame = bytearray(frame_len)
-                view = memoryview(frame)
-                got = 0
-                while got < frame_len:
-                    n = conn.recv_into(view[got:])
-                    if n == 0:
-                        return  # EOF (clean or mid-frame): just close
-                    got += n
-                if bytes(frame[:4]) != PIR_FRAME_QUERY_HEADER:
+            # Slice 3b: drain already-arrived bytes per bounded recv,
+            # answer every complete frame in hand in order, one
+            # joined sendall. Never waits for more frames; a partial
+            # frame is retained. Per-frame max_requests counting and
+            # fail-closed/no-oracle semantics as before: answers
+            # collected before a deviating frame are sent, then close.
+            buf = bytearray()
+            served = 0
+            while served < self._max_requests:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    return  # EOF (clean or mid-frame): just close
+                buf += chunk
+                answers = []
+                deviated = False
+                while len(buf) >= frame_len \
+                        and served < self._max_requests:
+                    frame = bytes(buf[:frame_len])
+                    del buf[:frame_len]
+                    if frame[:4] != PIR_FRAME_QUERY_HEADER:
+                        deviated = True
+                        break
+                    try:
+                        # answer() validates mask length/bits;
+                        # ValueError closes with no error oracle.
+                        answers.append(PIR_FRAME_ANSWER_HEADER
+                                       + self._pir.answer(frame[4:]))
+                    except ValueError:
+                        deviated = True
+                        break
+                    served += 1
+                if answers:
+                    conn.sendall(b"".join(answers))
+                if deviated or served >= self._max_requests:
                     return
-                # answer() validates mask length/bits; ValueError
-                # closes the connection with no error oracle.
-                answer = self._pir.answer(bytes(frame[4:]))
-                conn.sendall(PIR_FRAME_ANSWER_HEADER + answer)
         except (OSError, ValueError):
             pass
         finally:

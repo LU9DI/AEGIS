@@ -996,6 +996,36 @@ class PirFramedBatchTests(unittest.TestCase):
             self.assertEqual(client.fetch_many([2, 3]),
                              [records[2], records[3]])
 
+    def test_coalesced_drain_partial_and_deviation(self):
+        # Slice 3b: frames arriving in one segment are answered in
+        # order; a partial frame is retained across segments; a
+        # deviating frame after a good one yields the good answer
+        # then close (legacy observable semantics, no error oracle).
+        import socket
+        from anonlab.pir_two_server import (
+            PIR_FRAME_ANSWER_HEADER, PIR_FRAME_QUERY_HEADER,
+            make_query_pair)
+        records = [bytes([i]) * 64 for i in range(50)]
+        a, _b = self._pair(records)
+        qa, _qb = make_query_pair(50, 7)
+        frame = PIR_FRAME_QUERY_HEADER + qa
+        with socket.create_connection(("127.0.0.1", a.port),
+                                      timeout=5) as s:
+            s.sendall(frame + frame[:3])  # one whole + partial
+            got = b""
+            while len(got) < 68:
+                got += s.recv(4096)
+            self.assertEqual(got[:4], PIR_FRAME_ANSWER_HEADER)
+            s.sendall(frame[3:] + b"BAD!" + qa)  # complete, then bad
+            got = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                got += chunk
+            self.assertEqual(len(got), 68)  # good answer, then close
+            self.assertEqual(got[:4], PIR_FRAME_ANSWER_HEADER)
+
     def test_bad_answer_in_batch_fails_closed_no_partial(self):
         import socket, threading
         from anonlab.pir_two_server import (
