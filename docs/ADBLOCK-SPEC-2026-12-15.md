@@ -37,7 +37,8 @@ list. Per-site user allowlisting is local-only state.
 Block-all by default; the user never pays. Companies pay --
 per permitted display or a monthly company subscription -- only
 for respectful, locally-delivered ads shown to opted-in users,
-priced from the CPM range of their segment/format/country.
+charged as a percentage (to define/test) of the ad's
+value at the CPM range of their segment/format/country.
 Full design, trust rules and risks:
 `docs/ADBLOCK-MONETIZATION-2026-12-15.md`.
 

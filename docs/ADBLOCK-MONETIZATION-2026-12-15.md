@@ -11,14 +11,16 @@ sponsored posts, in-video ads — arms-race honesty in the spec),
 and monetize B2B on top of that default. The user pays nothing,
 ever, for blocking or for the browser. A company that wants its
 ads to appear to AEGIS users pays, in one of two ways:
-1. **Pay per permitted display** — priced from the value of the
-   ads themselves: the market CPM (cost per thousand impressions)
-   range for that ad's segment, format and country; or
+1. **Pay per permitted display** — the fee is **a percentage of
+   the ad's own value**, not the full value: fee = X% x (market
+   CPM range for that ad's segment, format and country) x
+   impressions / 1000. The percentage X is to be defined and
+   tested (Lucas's decision; possibly tiered by segment/format);
+   or
 2. **Monthly company subscription** — a flat monthly fee for the
-   company to run permitted ads, likewise anchored to the CPM
-   range of its segment/format/country (e.g. expected monthly
-   permitted impressions x reference CPM / 1000, published
-   formula).
+   company to run permitted ads, likewise derived as that same
+   percentage of the expected monthly ad value at the
+   segment/format/country CPM reference (published formula).
 Payment buys eligibility for the *permitted, respectful* channel
 below — never a bypass of the blocker for tracking ads, and never
 user data.
@@ -54,10 +56,14 @@ user data.
 ## Pricing anchored to CPM (design, not a price list)
 - Reference CPM ranges per segment x format x country from public
   market ranges, published with source and update cadence.
-- Per-display price = aggregate-verified permitted impressions x
-  segment CPM / 1000. Monthly company subscription = the same
-  anchor over expected monthly volume, with a published true-up
-  or cap rule (open decision).
+- Per-display fee = X% x aggregate-verified permitted
+  impressions x segment/format/country CPM / 1000, where X is
+  the percentage to define/test. Monthly company subscription =
+  the same percentage anchor over expected monthly volume, with
+  a published true-up or cap rule (open decision). Charging a
+  percentage, not the full ad value, keeps the company's cost
+  below what the impression is worth to it -- the economic
+  reason to pay at all.
 - No auction that sells user data or targeting profiles; if any
   auction exists it is over catalog slots/categories, on-device
   selection unchanged. (Open decision.)
@@ -96,7 +102,9 @@ user data.
   and companies may simply not pay.
 
 ## Open decisions for Lucas
-Per-display vs subscription emphasis and true-up rule; CPM
+The percentage X (and any tiering by segment/format) to
+define/test; per-display vs subscription emphasis and true-up
+rule; CPM
 reference sources per segment/format/country; catalog governance
 (who approves advertisers/categories, banned categories); whether
 an auction exists at all; legal entity/jurisdiction for billing.
