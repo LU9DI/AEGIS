@@ -16894,3 +16894,50 @@ class Cycles120To124Tests(unittest.TestCase):
             homograph_alerts("minhaloja", existing), ())
         self.assertIn("minhaloja",
                       homograph_alerts("minha1oja", existing))
+
+
+class ReputationListCycle2028Tests(unittest.TestCase):
+    """Pre-fixed: FP<=1/20, FN<=2/20, tamper 10/10 refused."""
+
+    def test_reputation_lists_warn_not_block(self):
+        from anonlab.model import (
+            ReputationList, ReputationSubscriptions)
+        scams = [f"golpe{i}" for i in range(20)]
+        legit = [f"loja{i}" for i in range(20)]
+        key_a, key_b = b"key-a", b"key-b"
+        # List A flags 19/20 scams + 1 legit (planted FP);
+        # list B flags the missed scam but calls golpe0 ok
+        # (planted disagreement).
+        list_a = ReputationList("a", tuple(
+            [(s, "scam") for s in scams[:19]]
+            + [(legit[0], "scam")])).signed(key_a)
+        list_b = ReputationList("b", (
+            (scams[19], "scam"), (scams[0], "ok"))).signed(key_b)
+        subs = ReputationSubscriptions()
+        self.assertTrue(subs.subscribe(list_a, key_a))
+        self.assertTrue(subs.subscribe(list_b, key_b))
+        fixture = {**{s: True for s in scams},
+                   **{s: False for s in legit}}
+        result = subs.evaluate(fixture)
+        self.assertLessEqual(result["fp"], 1)
+        self.assertLessEqual(result["fn"], 2)
+        self.assertEqual(result, {"tp": 20, "fp": 1,
+                                  "fn": 0, "tn": 19})
+        disagree = subs.check(scams[0])
+        self.assertEqual(disagree["status"], "disagreement")
+        self.assertFalse(disagree["blocked"])
+        self.assertEqual(subs.check("nunca-visto")["status"],
+                         "unknown")
+        # Tampered entries/signature/key: refused 10/10.
+        refused = 0
+        for i in range(10):
+            bad = ReputationList(
+                "a", list_a.entries + ((f"x{i}", "ok"),),
+                list_a.signature)
+            refused += not subs.subscribe(bad, key_a)
+        self.assertEqual(refused, 10)
+        self.assertFalse(subs.subscribe(list_a, b"wrong"))
+        # Unsubscribe removes the effect; opt-in only.
+        self.assertTrue(subs.unsubscribe("a"))
+        self.assertEqual(subs.check(scams[1])["status"],
+                         "unknown")

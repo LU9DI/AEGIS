@@ -5049,3 +5049,86 @@ def verify_key_record_domain(domain: object, record: object,
         return domain == key_record_domain(record)  # type: ignore[arg-type]
     except ValueError:
         return False
+
+
+# Cycle 2028: community reputation lists (lean roadmap).
+# Signed, subscribable, opt-in/removable; disagreement is
+# shown as a warning, never a silent block. HMAC here is a
+# shared-key local model only -- production needs reviewed
+# public-key signatures; no protection claim is made.
+import hashlib as _hashlib_rep
+import hmac as _hmac_rep
+
+
+@dataclass(frozen=True, slots=True)
+class ReputationList:
+    name: str
+    entries: tuple[tuple[str, str], ...]  # (domain, scam|ok)
+    signature: bytes = b""
+
+    def _canonical(self) -> bytes:
+        lines = [self.name] + [
+            f"{d}={v}" for d, v in sorted(self.entries)]
+        return "\n".join(lines).encode()
+
+    def signed(self, key: bytes) -> "ReputationList":
+        if not key:
+            raise ValueError("key required")
+        for _, verdict in self.entries:
+            if verdict not in ("scam", "ok"):
+                raise ValueError(f"bad verdict {verdict!r}")
+        sig = _hmac_rep.new(
+            key, self._canonical(), _hashlib_rep.sha256).digest()
+        return ReputationList(self.name, self.entries, sig)
+
+    def verify(self, key: bytes) -> bool:
+        if not key or not self.signature:
+            return False
+        try:
+            expected = self.signed(key).signature
+        except ValueError:
+            return False
+        return _hmac_rep.compare_digest(expected, self.signature)
+
+
+class ReputationSubscriptions:
+    """Opt-in lists; check() warns, it never blocks."""
+
+    def __init__(self) -> None:
+        self._lists: dict[str, ReputationList] = {}
+
+    def subscribe(self, lst: ReputationList, key: bytes) -> bool:
+        if not lst.verify(key):  # fail closed
+            return False
+        self._lists[lst.name] = lst
+        return True
+
+    def unsubscribe(self, name: str) -> bool:
+        return self._lists.pop(name, None) is not None
+
+    def check(self, domain: str) -> dict:
+        verdicts = {
+            name: dict(lst.entries)[domain]
+            for name, lst in sorted(self._lists.items())
+            if domain in dict(lst.entries)}
+        values = set(verdicts.values())
+        status = ("disagreement" if values == {"scam", "ok"}
+                  else "warn" if values == {"scam"}
+                  else "ok" if values == {"ok"} else "unknown")
+        return {"domain": domain, "status": status,
+                "verdicts": verdicts, "blocked": False}
+
+    def evaluate(self, fixture: dict[str, bool]) -> dict:
+        tp = fp = fn = tn = 0
+        for domain, is_scam in fixture.items():
+            flagged = self.check(domain)["status"] in (
+                "warn", "disagreement")
+            if flagged and is_scam:
+                tp += 1
+            elif flagged:
+                fp += 1
+            elif is_scam:
+                fn += 1
+            else:
+                tn += 1
+        return {"tp": tp, "fp": fp, "fn": fn, "tn": tn}

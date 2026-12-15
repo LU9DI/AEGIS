@@ -242,8 +242,11 @@ delivered capability today.
 Honest limits: global uniqueness of human names without consensus is
 impossible (partitioned views can both see a name as available;
 merging detects the conflict and picks a deterministic winner, which
-cycles 111–114 measure rather than promise away). Post-quantum
-migration and metadata resistance remain open work. No privacy or
+cycles 111–114 measure rather than promise away). Hybrid post-quantum migration (classical + post-quantum
+combined, never post-quantum alone as a downgrade) and
+metadata defense (timing/size/routing leakage, not only
+payload confidentiality) are recorded direction and
+remain open work -- not delivered capability. No privacy or
 zero-knowledge claim is made beyond what the experiments in
 `experiments/IDEAS-INVENTORY-2026-12-11.md` actually measure; the
 browser/surface, registry distribution, and overlay above are
@@ -302,6 +305,24 @@ crypto/anonymity, PIR in-process without network/TLS
 -- component numbers, not WAN or production claims.
 Full fixtures and verdicts are in
 `experiments/IDEAS-INVENTORY-2026-12-11.md`.
+
+## Install and use (research prototype)
+
+Requires Python >= 3.11. From a checkout:
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[onion-lab]" pytest
+pip check
+aegis --help
+python -m pytest -q
+```
+
+`aegis-pir-demo`, `aegis-pir-rpc-demo` and the other
+`aegis-*` console scripts in `pyproject.toml` run the
+local demos/benchmarks. This is a research prototype:
+not production-ready, not independently audited, and
+not for sensitive communications (see Security caveats).
 
 ## Repository layout
 

@@ -222,11 +222,11 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
 
     def test_partitioned_randomized_folds_cover_sparse_mask(self):
         # Record 2064B, 1 liar (x=3) with a 2-byte equal-pair
-        # mask at the very end: deterministic chunk folds cancel
-        # (control: liar not located), and the old shared
-        # 1024-position sample missed it ~25% of trials.
-        # Partitioned functionals cover every position, so the
-        # randomized stage locates it in every trial.
+        # mask at the very end. Chunk folds cancel, but the
+        # redundancy-2 exact vector check (cycles 60-62, after
+        # this test) now locates it deterministically -- a
+        # stronger property; the randomized partitioned
+        # functionals must still locate it in every trial.
         answered = []
         for x in range(1, 6):
             answer = bytearray(b"\x07" * 2064)
@@ -236,7 +236,7 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
             answered.append((x, bytes(answer)))
         deterministic = pir_rpc._rs_error_candidates(
             answered, 3, 2064)
-        self.assertNotIn((3,), deterministic)
+        self.assertEqual(deterministic, [(3,)])
         # Syndrome coefficient/root caches are public-(xs,k)
         # only, bounded, and never change candidates.
         self.assertEqual(deterministic, pir_rpc._rs_error_candidates(
@@ -258,8 +258,9 @@ class WaitAllTests(unittest.IsolatedAsyncioTestCase):
                     answer[-2] ^= 0xA5
                     answer[-1] ^= 0xA5
                 answered.append((x, bytes(answer)))
-            self.assertNotIn(
-                (3,), pir_rpc._rs_error_candidates(answered, 3, size))
+            self.assertEqual(
+                pir_rpc._rs_error_candidates(answered, 3, size),
+                [(3,)])  # exact redundancy-2 check
             for _ in range(50):
                 self.assertIn((3,), pir_rpc._rs_error_candidates(
                     answered, 3, size, randomized=True))

@@ -13345,3 +13345,21 @@ sem nome/CNPJ/copyright). Sem claim
 anonimato/privacidade/velocidade/ZK/PQ.
 Push card expirado: NAO retentado, aguardando
 autorizacao. Sem push/merge/workflow.
+
+## Ciclo 2028 (pre-registro, 2026-12-15): listas de reputacao
+Proxima ideia do lean roadmap (README): listas comunitarias
+assinadas anti-golpe/phishing, opt-in/removiveis, discordancia
+mostrada sem bloqueio silencioso. Modelo local em model.py
+(HMAC = modelo de chave compartilhada, NAO assinatura de chave
+publica de producao), sem modulo/test file novo (43/29).
+Limiar pre-fixado: fixture 40 nomes (20 golpe, 20 legitimos),
+2 listas assinadas com sobreposicao e discordancia plantada:
+FP <=1/20, FN <=2/20, assinatura adulterada recusada 10/10,
+discordancia = aviso visivel (nunca bloqueio), lista nao
+assinada/removida sem efeito. Sem claim de protecao real.
+Veredito ciclo 2028: APROVADO no limiar pre-fixado --
+TP20 FP1/20 FN0/20 TN19, adulteracao recusada 10/10,
+discordancia mostrada sem bloqueio, unsubscribe remove
+efeito. Modelo local HMAC; sem claim protecao/assinatura
+publica. Benchmark 95% nao remedido neste ciclo (segue
+REPROVADO do ciclo 2027). Sem modulos/test files novos.
