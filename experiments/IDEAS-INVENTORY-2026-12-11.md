@@ -9257,3 +9257,39 @@ por nome e quota distribuida precisa estado
 compartilhado. README publico sem titularidade,
 2 gratis/depois pago e premium curto registrados.
 43/29, AGPL nao aplicada, cobranca nao implementada.
+
+## Pre-registro 2 gratis + tokens cegos + leilao premium (2026-12-14)
+Regra: 2 dominios gratis por identidade com PoW leve
+anti-bot (bits base da tabela, nome comum); extras
+pagos com pagamento anonimo por tokens cegos/Privacy
+Pass (emissor assina token cego, resgate nao vincula
+pagador ao dominio; modelo local prova so uso unico/
+anti-double-spend, cegueira criptografica e direcao
+registrada, sem claim). Premium: nome curto disputado
+(<=5) por leilao com reserva, maior lance vence,
+desempate lance mais cedo; unidades abstratas, sem
+cobranca real agora. Simulacao custo bot vs humano,
+limiar pre-fixado: humano 2 gratis trabalho esperado
+<=2048 hashes (bits 8+10); bot fazenda 1000 tentativas
+sem token >=980 negadas (medido 990 no bloco anterior,
+remedir); bot com tokens precisa 1 token por extra
+(100 extras = 100 tokens, reuso 0 aceitos); leilao
+curto: lance abaixo da reserva 0 vencedores, maior
+lance vence exato. README publico sem titularidade.
+Push PR #156 sem merge vermelho. Abaixo=reprovado.
+
+## 2 gratis + tokens cegos + leilao: veredito (2026-12-14)
+BlindTokenLedger (hash do serial, uso unico, reuso/
+desconhecido negado, tentativa negada nao queima token)
+integrado ao guard como pagamento anonimo dos extras;
+PremiumNameAuction curto disputado com reserva, maior
+lance, desempate mais cedo, unidades abstratas.
+Simulacao limiar pre-fixado: humano 2 gratis trabalho
+esperado 2^8+2^10=1280 hashes (<=2048); bot fazenda
+1000 sem token 990 negadas (>=980); 100 extras = 100
+tokens resgatados, reuso 0/100 aceitos; leilao abaixo
+da reserva sem vencedor, empate exato. Testes 6/6
+(3 novos + 3 anti-abuso). Sem cobranca real, sem claim
+de cegueira/unlinkability (modelo prova so ledger de
+uso unico; Privacy Pass revisado e pre-producao).
+README publico sem titularidade. 43/29.

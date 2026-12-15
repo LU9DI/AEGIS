@@ -22,9 +22,19 @@ The direction for AEGIS is a fast, super-private browser where:
   is paid (billing not implemented yet); a per-identity
   time quota (at most 4 creations per 24h window) and
   escalating proof of work per extra name contain domain
-  farms without punishing legitimate use, and short
+  farms without punishing legitimate use (the free two
+  carry only light anti-bot proof of work), and short
   contested names keep the special premium rule (never
-  free). Simulated against the pre-fixed threshold: a
+  free; when contested, a premium auction with a reserve
+  decides, highest bid wins, earliest bid breaks ties).
+  Extras beyond the free two are paid anonymously with
+  blind tokens / Privacy Pass: the issuer blind-signs a
+  token at payment time so redemption does not link the
+  payer to the domain, and each token is single-use
+  (one token per extra domain, reuse denied). The local
+  model proves the single-use ledger half only; blind
+  signatures need a reviewed Privacy Pass construction
+  before production, and no real billing exists yet. Simulated against the pre-fixed threshold: a
   1000-attempt Sybil farm (10 identities, same window,
   no payment) gets at most the 20 free slots and at
   least 980 denials, while a legitimate identity's first

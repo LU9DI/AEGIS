@@ -11590,3 +11590,84 @@ class Cycles120To124Tests(unittest.TestCase):
         self.assertTrue(g.authorize(
             "padaria-filial", legit, now=5000,
             pow_bits=10).free)
+
+    def test_blind_token_extras_single_use(self):
+        from anonlab.model import (
+            BlindTokenLedger, DomainCreationGuard)
+        g = DomainCreationGuard(); ledger = BlindTokenLedger()
+        key = bytes([7]) * 32
+        g.authorize("minha-loja", key, now=0, pow_bits=8)
+        g.authorize("meu-blog", key, now=0, pow_bits=10)
+        token = bytes(range(32))
+        # Unknown token denied, not recorded.
+        d = g.authorize("terceiro", key, now=0, pow_bits=12,
+                        blind_token=token, token_ledger=ledger)
+        self.assertFalse(d.allowed)
+        ledger.issue(token)
+        # Denied attempt (PoW) must not burn the token.
+        d = g.authorize("terceiro", key, now=0, pow_bits=1,
+                        blind_token=token, token_ledger=ledger)
+        self.assertFalse(d.allowed)
+        self.assertEqual(ledger.spent_count, 0)
+        d = g.authorize("terceiro", key, now=0, pow_bits=12,
+                        blind_token=token, token_ledger=ledger)
+        self.assertTrue(d.allowed and not d.free)
+        # Reuse denied: one token per extra domain.
+        d = g.authorize("quarto-nome", key, now=0, pow_bits=18,
+                        blind_token=token, token_ledger=ledger)
+        self.assertFalse(d.allowed)
+        self.assertEqual(ledger.spent_count, 1)
+        with self.assertRaises(ValueError):
+            ledger.issue(token)
+        self.assertFalse(ledger.redeem(b"short"))
+
+    def test_premium_short_name_auction(self):
+        from anonlab.model import PremiumNameAuction
+        a = PremiumNameAuction("loja", reserve_units=100,
+                               closes_at=1000)
+        k1, k2, k3 = (bytes([n]) * 32 for n in (1, 2, 3))
+        self.assertTrue(a.bid(k1, 90, now=10))
+        self.assertTrue(a.bid(k2, 150, now=20))
+        self.assertTrue(a.bid(k3, 150, now=30))
+        with self.assertRaises(ValueError):
+            a.close(now=999)
+        winner = a.close(now=1000)
+        self.assertEqual(winner.public_key, k2)  # earliest tie
+        self.assertEqual(winner.amount_units, 150)
+        self.assertFalse(a.bid(k1, 999, now=1001))
+        b = PremiumNameAuction("cafe", reserve_units=100,
+                               closes_at=10)
+        b.bid(k1, 99, now=1)
+        self.assertIsNone(b.close(now=10))
+        with self.assertRaises(ValueError):
+            PremiumNameAuction("nome-comum", reserve_units=1,
+                               closes_at=10)
+
+    def test_bot_vs_human_domain_cost_simulation(self):
+        """Pre-fixed: human <=2048 expected hashes for 2
+        free; bot farm >=980/1000 denied without tokens;
+        100 extras need 100 tokens, reuse 0 accepted."""
+        from anonlab.model import (
+            BlindTokenLedger, DomainCreationGuard,
+            alias_required_bits)
+        human_bits = (alias_required_bits("minha-loja"),
+                      alias_required_bits("meu-blog") + 2)
+        self.assertLessEqual(
+            sum(2 ** b for b in human_bits), 2048)
+        g = DomainCreationGuard(); denied = 0
+        for identity in range(10):
+            for attempt in range(100):
+                d = g.authorize(
+                    f"fazenda-{identity}-{attempt}",
+                    bytes([identity + 1]) * 32, now=5000,
+                    pow_bits=8)
+                denied += not d.allowed
+        self.assertGreaterEqual(denied, 980)
+        ledger = BlindTokenLedger()
+        tokens = [bytes([i]) * 32 for i in range(1, 101)]
+        for token in tokens:
+            ledger.issue(token)
+        self.assertEqual(
+            sum(ledger.redeem(t) for t in tokens), 100)
+        self.assertEqual(
+            sum(ledger.redeem(t) for t in tokens), 0)

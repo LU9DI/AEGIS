@@ -835,7 +835,10 @@ class DomainCreationGuard:
 
     def authorize(self, alias: str, public_key: bytes, *,
                   now: int, paid: bool = False,
-                  pow_bits: int = 0) -> DomainCreationDecision:
+                  pow_bits: int = 0,
+                  blind_token: bytes | None = None,
+                  token_ledger: "BlindTokenLedger | None" = None,
+                  ) -> DomainCreationDecision:
         """Decide and, iff allowed, record one creation."""
         canonical = normalize_alias(alias)
         aegis_domain_for_public_key(public_key)
@@ -862,16 +865,138 @@ class DomainCreationGuard:
 
         if in_window >= self._max_per_window:
             return decision(False, "window quota exhausted")
-        if paid_required and not paid:
-            return decision(
-                False, "premium short name" if premium
-                else "free quota exhausted: paid domain")
         if pow_bits < required:
             return decision(False, "insufficient proof of work")
+        if paid_required and not paid:
+            # Anonymous-payment path: redeem a blind token
+            # (Privacy Pass direction) only after quota and
+            # PoW pass, so a denied attempt never burns it.
+            if blind_token is None or token_ledger is None \
+                    or not token_ledger.redeem(blind_token):
+                return decision(
+                    False, "premium short name" if premium
+                    else "free quota exhausted: paid domain")
         state[0] += 1
         state[2] += 1
         return decision(True, "free domain" if free
                         else "paid domain")
+
+
+class BlindTokenLedger:
+    """Single-use blind-token ledger model (2026-12-14).
+
+    Direction: extras beyond the 2 free domains are paid
+    anonymously with blind tokens / Privacy Pass -- the
+    issuer blind-signs a token at payment time and
+    redemption must not link payer to domain. This local
+    model proves only the ledger half: a token serial is
+    issued once (stored as a hash, never the serial),
+    redeemed exactly once, and reuse/unknown serials are
+    denied. It does NOT implement blind signatures and
+    makes no unlinkability claim; that needs a reviewed
+    Privacy Pass construction before production. No real
+    billing happens here."""
+
+    def __init__(self, max_tokens: int = 65_536):
+        if not isinstance(max_tokens, int) or isinstance(
+                max_tokens, bool) or max_tokens < 1:
+            raise ValueError("max_tokens must be a positive integer")
+        self._max = max_tokens
+        self._issued: set[bytes] = set()
+        self._spent: set[bytes] = set()
+
+    @staticmethod
+    def _digest(serial: bytes) -> bytes:
+        if not isinstance(serial, bytes) or len(serial) < 16:
+            raise ValueError("token serial must be >=16 bytes")
+        return _hashlib.shake_256(
+            b"AEGIS/blind-token/v1\x00" + serial).digest(32)
+
+    def issue(self, serial: bytes) -> None:
+        digest = self._digest(serial)
+        if digest in self._issued:
+            raise ValueError("token already issued")
+        if len(self._issued) >= self._max:
+            raise ValueError("token ledger full; fail closed")
+        self._issued.add(digest)
+
+    def redeem(self, serial: bytes) -> bool:
+        try:
+            digest = self._digest(serial)
+        except ValueError:
+            return False
+        if digest not in self._issued or digest in self._spent:
+            return False
+        self._spent.add(digest)
+        return True
+
+    @property
+    def spent_count(self) -> int:
+        return len(self._spent)
+
+
+@dataclass(frozen=True, slots=True)
+class PremiumBid:
+    alias: str
+    public_key: bytes
+    amount_units: int
+    placed_at: int
+
+
+class PremiumNameAuction:
+    """Auction for short contested names (2026-12-14).
+
+    Premium rule: a short name (<=5 chars) is never free
+    and, when contested, goes to the highest bid at or
+    above the reserve; ties go to the earliest bid.
+    Amounts are abstract units -- no real billing, payment
+    or settlement is implemented. Bids are bounded and
+    the auction closes explicitly; late bids are denied."""
+
+    def __init__(self, alias: str, *, reserve_units: int,
+                 closes_at: int, max_bids: int = 1024):
+        canonical = normalize_alias(alias)
+        if len(canonical) > SHORT_PREMIUM_MAX_LENGTH:
+            raise ValueError("auction is for short premium names")
+        for name, value in (("reserve_units", reserve_units),
+                            ("closes_at", closes_at),
+                            ("max_bids", max_bids)):
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        self.alias = canonical
+        self._reserve = reserve_units
+        self._closes_at = closes_at
+        self._max_bids = max_bids
+        self._bids: list[PremiumBid] = []
+        self._closed = False
+
+    def bid(self, public_key: bytes, amount_units: int,
+            *, now: int) -> bool:
+        aegis_domain_for_public_key(public_key)
+        if not isinstance(amount_units, int) or isinstance(
+                amount_units, bool) or amount_units < 1:
+            raise ValueError("amount_units must be a positive integer")
+        if not isinstance(now, int) or isinstance(now, bool) or now < 0:
+            raise ValueError("now must be a non-negative integer")
+        if self._closed or now >= self._closes_at \
+                or len(self._bids) >= self._max_bids:
+            return False
+        self._bids.append(PremiumBid(
+            self.alias, public_key, amount_units, now))
+        return True
+
+    def close(self, *, now: int) -> PremiumBid | None:
+        if not isinstance(now, int) or isinstance(now, bool) \
+                or now < self._closes_at:
+            raise ValueError("auction has not reached closing time")
+        self._closed = True
+        eligible = [b for b in self._bids
+                    if b.amount_units >= self._reserve]
+        if not eligible:
+            return None
+        return max(eligible, key=lambda b: (
+            b.amount_units, -b.placed_at))
 
 
 def alias_status(alias: object, claims) -> str:
