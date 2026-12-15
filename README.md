@@ -159,7 +159,17 @@ placement matched to the query context only, no user
 profiling or tracking. Also recorded for later
 evaluation: a compatibility/certification mark separate
 from the code license; dual licensing only if AGPL is
-adopted at the end; grants and donations. Guardrails:
+adopted at the end; grants; and **donations -- allowed,
+primarily anonymous** (recorded 2026-12-14): anyone may
+donate to sustain the project, donor privacy is a
+requirement (anonymous donation channels first, no
+public donor list or donor tracking by default, and
+donating buys no influence over the protocol, no
+priority, and no data about other users). No donation
+channel, billing, or payment code exists in this
+repository today -- this records the direction only,
+and the public surface still does not expose the
+rights holder's ownership, name, or tax identifier. Guardrails:
 the first 2 domains per identity are free and later
 ones paid, premium rules apply to short, contested
 names, without taking away the free common name; a Pro tier (AI/PIR

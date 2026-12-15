@@ -686,6 +686,87 @@ class PirShardPlan:
                 allow_insecure_rng_for_testing),
             mask_pool=mask_pool)
 
+    def retrieve_covered(self, target_index: int, *,
+                         cover_count: int | None = None,
+                         rng: random.Random
+                         | random.SystemRandom | None = None,
+                         allow_insecure_rng_for_testing:
+                         bool = False) -> PirTransfer:
+        """Retrieve without revealing the shard in the
+        query pattern (cycles 1328-1347 attack).
+
+        Plain sharded retrieve queries exactly one pair,
+        so anyone who sees which pair is queried learns
+        the shard. Here cover_count pairs are queried --
+        the target pair for real, the others with a valid
+        query pair for a random dummy index whose answers
+        are discarded -- in shuffled order, so the pattern
+        shows only a cover set of that size (cover_count=
+        all pairs shows no shard at all in the pattern).
+        The price is cover_count times the shard answer
+        work: full cover costs about a full-database PIR,
+        which is the measured tradeoff, not a free win.
+        Timing and A/B collusion are outside this model;
+        no privacy claim beyond the two-server model.
+        """
+        if not isinstance(target_index, int) or isinstance(
+                target_index, bool) \
+                or not 0 <= target_index < self._total:
+            raise ValueError(
+                "target_index must be within the database")
+        total_pairs = len(self._pairs)
+        if cover_count is None:
+            cover_count = total_pairs
+        if not isinstance(cover_count, int) or isinstance(
+                cover_count, bool) \
+                or not 1 <= cover_count <= total_pairs:
+            raise ValueError(
+                "cover_count must be within the shard pairs")
+        if not isinstance(allow_insecure_rng_for_testing,
+                          bool):
+            raise ValueError(
+                "allow_insecure_rng_for_testing must be a bool")
+        if rng is not None and type(rng) is not \
+                random.SystemRandom \
+                and not allow_insecure_rng_for_testing:
+            raise ValueError(
+                "rng must be an exact SystemRandom; "
+                "seeded/predictable RNGs leak the index "
+                "(pass allow_insecure_rng_for_testing=True "
+                "only in tests)")
+        chooser = rng if rng is not None \
+            else secrets.SystemRandom()
+        target_pair = target_index // self._shard_size
+        others = [i for i in range(total_pairs)
+                  if i != target_pair]
+        cover = [target_pair] + chooser.sample(
+            others, cover_count - 1)
+        chooser.shuffle(cover)
+        record = None
+        query_bytes = response_bytes = 0
+        for pair_index in cover:
+            server_a, server_b = self._pairs[pair_index]
+            if pair_index == target_pair:
+                index = target_index % self._shard_size
+            else:
+                index = chooser.randrange(
+                    server_a.item_count)
+            query_a, query_b = make_query_pair(
+                server_a.item_count, index, rng=rng,
+                allow_insecure_rng_for_testing=(
+                    allow_insecure_rng_for_testing))
+            response_a = server_a.answer(query_a)
+            response_b = server_b.answer(query_b)
+            if pair_index == target_pair:
+                record = _xor_bytes(response_a, response_b)
+                query_bytes = len(query_a)
+                response_bytes = len(response_a)
+        return PirTransfer(
+            record=record,
+            query_bytes_per_server=query_bytes,
+            response_bytes_per_server=response_bytes,
+            server_count=2 * cover_count)
+
 
 def retrieve_two_server_pir_sharded(
     shard_pairs: Sequence[

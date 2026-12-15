@@ -11508,6 +11508,196 @@ class Cycles120To124Tests(unittest.TestCase):
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
 
+
+    def test_1328_surface_close_only_space_reopen(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.pin_tab(a); s.close_space(a)
+        self.assertEqual(s.spaces(), ())
+        self.assertEqual(s.tabs(), ())
+        self.assertIsNone(s.active_space)
+        b = s.open_space("blog.aegis")
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1329_offline_prediction_context2_limit1(self):
+        e, _ = self._pipeline_engine()
+        for x, y in (("aurix:alfa", "aurix:guia"),
+                     ("aurix:guia", "aurix:beta"),
+                     ("aurix:alfa", "aurix:guia"),
+                     ("aurix:guia", "aurix:gama"),
+                     ("aurix:alfa", "aurix:guia"),
+                     ("aurix:guia", "aurix:beta")):
+            e.record_navigation(x, y)
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia", limit=1),
+            ("aurix:beta",))
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia"),
+            ("aurix:beta", "aurix:gama"))
+
+    def test_1330_namespace_short_paleoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapaleoestratigrafia",
+             "paleostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojapaleostratigraphy"),
+            "lojapaleostratigraphy")
+
+    def test_1331_overlay_anisocoria_labelled(self):
+        self._overlay_bad(
+            ("anisocoria: exemplo",),
+            "a anisocoria do personagem esta no livro")
+
+    def test_1332_pq_ml_kem_coeffs_multiple311(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [311 * ((37 * i) % 10 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1333_surface_focus_closed_bool_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); s.close_space(a)
+        for bad in (a, True, 999):
+            with self.assertRaises(ValueError):
+                s.focus(bad)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1334_offline_prediction_context2_recency(self):
+        e, _ = self._pipeline_engine()
+        for x, y in (("aurix:alfa", "aurix:guia"),
+                     ("aurix:guia", "aurix:beta"),
+                     ("aurix:alfa", "aurix:guia"),
+                     ("aurix:guia", "aurix:gama")):
+            e.record_navigation(x, y)
+        # Equal counts: most recent (gama) first.
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia"),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1335_namespace_short_ecoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaecoestratigrafia", "ecostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojaecostratigraphy"),
+                         "lojaecostratigraphy")
+
+    def test_1336_overlay_leucocoria_labelled(self):
+        self._overlay_bad(
+            ("leucocoria: exemplo",),
+            "a leucocoria do personagem esta no livro")
+
+    def test_1337_pq_ml_kem_rho_congruent19_mod233(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([252 if pat[i] else 19 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1338_surface_pin_closed_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        s.close_space(a)
+        with self.assertRaises(ValueError):
+            s.pin_tab(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1339_offline_prefetch_context_invalid(self):
+        e, fonte = self._pipeline_engine()
+        calls = []
+        class Counting:
+            def fetch(self, ref):
+                calls.append(ref)
+                return fonte.fetch(ref)
+        with self.assertRaises(ValueError):
+            e.speculative_prefetch_predicted(
+                Counting(), "aurix:guia", budget=2, depth=1,
+                previous_ref="bad ref")
+        self.assertEqual(calls, [])
+        for x, y in (("aurix:delta", "aurix:guia"),
+                     ("aurix:guia", "aurix:beta")):
+            e.record_navigation(x, y)
+        self.assertEqual(
+            e.speculative_prefetch_predicted(
+                fonte, "aurix:guia", budget=1, depth=1,
+                previous_ref="aurix:delta"), 1)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:beta"))
+
+    def test_1340_namespace_short_tecnoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatecnoestratigrafia",
+             "technostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojatechnostratigraphy"),
+            "lojatechnostratigraphy")
+
+    def test_1341_overlay_heterochromia_labelled(self):
+        self._overlay_bad(
+            ("heterocromia: exemplo",
+             "heterochromia: exemplo"),
+            "a heterocromia do personagem esta no livro")
+
+    def test_1342_pq_ml_kem_coeffs_period58(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(58)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 58]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1343_surface_unpin_repin_new_id_order(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        ta, tb = s.pin_tab(a), s.pin_tab(b)
+        s.unpin_tab(a)
+        ta2 = s.pin_tab(a)
+        self.assertNotEqual(ta2, ta)
+        self.assertEqual(s.tabs(), (tb, ta2))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1344_offline_prediction_disjoint_no_context(self):
+        e, _ = self._pipeline_engine()
+        # Disjoint records: alfa->guia then delta->beta is
+        # not a chain, so no (alfa, delta) context exists.
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        e.record_navigation("aurix:delta", "aurix:beta")
+        e.record_navigation("aurix:delta", "aurix:gama")
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:delta"),
+            e.predict_next("aurix:delta"))
+        self.assertEqual(e.predict_next("aurix:delta"),
+                         ("aurix:gama", "aurix:beta"))
+
+    def test_1345_namespace_short_antropoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaantropoestratigrafia",
+             "anthropostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaanthropostratigraphy"),
+            "lojaanthropostratigraphy")
+
+    def test_1346_overlay_keratitis_labelled(self):
+        self._overlay_bad(
+            ("ceratite: exemplo", "keratitis: exemplo"),
+            "a ceratite do personagem esta no livro")
+
+    def test_1347_pq_ml_kem_rho_congruent20_mod233(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([253 if pat[i] else 20 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
     def test_domain_creation_quota_two_free_then_paid(self):
         from anonlab.model import DomainCreationGuard
         g = DomainCreationGuard()

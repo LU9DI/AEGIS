@@ -503,3 +503,66 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
                     retrieve_two_server_pir(
                         a, b, index, mask_pool=pool).record,
                     small[index])
+
+    def test_shard_plan_retrieve_covered_pattern_exact(self):
+        """Cycles 1328-1347: covered-shard PIR attack."""
+        from anonlab.pir_two_server import (
+            PirReferenceServer, PirShardPlan)
+
+        class Counting(PirReferenceServer):
+            def __init__(self, records):
+                super().__init__(records)
+                self.answers = 0
+
+            def answer(self, query_mask):
+                self.answers += 1
+                return super().answer(query_mask)
+
+        rng = random.Random(20261214)
+        records = tuple(rng.randbytes(64) for _ in range(256))
+        pairs = tuple(
+            (Counting(records[base:base + 32]),
+             Counting(records[base:base + 32]))
+            for base in range(0, 256, 32))
+        plan = PirShardPlan(pairs, shard_size=32,
+                            declared_shard_opt_in=True)
+        # Full cover: every pair touched once per server,
+        # exact record, pattern shows no single shard.
+        got = plan.retrieve_covered(
+            200, rng=random.Random(7),
+            allow_insecure_rng_for_testing=True)
+        self.assertEqual(got.record, records[200])
+        self.assertEqual(got.server_count, 16)
+        self.assertTrue(all(
+            server.answers == 1
+            for pair in pairs for server in pair))
+        # Cover 3: exactly 3 pairs touched, target included.
+        got = plan.retrieve_covered(
+            200, cover_count=3, rng=random.Random(8),
+            allow_insecure_rng_for_testing=True)
+        self.assertEqual(got.record, records[200])
+        touched = [i for i, pair in enumerate(pairs)
+                   if pair[0].answers == 2]
+        self.assertEqual(len(touched), 3)
+        self.assertIn(200 // 32, touched)
+        self.assertTrue(all(
+            pair[0].answers == pair[1].answers
+            for pair in pairs))
+        # Invalid cover / seeded RNG without opt-in refuse
+        # before touching any server.
+        before = [pair[0].answers for pair in pairs]
+        for call in (
+                lambda: plan.retrieve_covered(
+                    200, cover_count=0),
+                lambda: plan.retrieve_covered(
+                    200, cover_count=9),
+                lambda: plan.retrieve_covered(
+                    200, cover_count=True),
+                lambda: plan.retrieve_covered(
+                    256),
+                lambda: plan.retrieve_covered(
+                    200, rng=random.Random(1))):
+            with self.assertRaises(ValueError):
+                call()
+        self.assertEqual(
+            [pair[0].answers for pair in pairs], before)

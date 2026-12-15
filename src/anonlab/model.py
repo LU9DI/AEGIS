@@ -645,7 +645,14 @@ def normalize_alias(alias: object) -> str:
                  "isotopestratigraphy",  # 1315
                  "radioestratigrafia", "radiostratigraphy",  # 1320
                  "termoestratigrafia",
-                 "thermostratigraphy")  # 1325
+                 "thermostratigraphy",  # 1325
+                 "paleoestratigrafia",
+                 "paleostratigraphy",  # 1330
+                 "ecoestratigrafia", "ecostratigraphy",  # 1335
+                 "tecnoestratigrafia",
+                 "technostratigraphy",  # 1340
+                 "antropoestratigrafia",
+                 "anthropostratigraphy")  # 1345
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1600,7 +1607,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:enoftalmia|enophthalmos)\s*[:=]\s*\S+"  # 1311
     r"|\b(?:afacia|aphakia)\s*[:=]\s*\S+"  # 1316
     r"|\b(?:midriase|mydriasis)\s*[:=]\s*\S+"  # 1321
-    r"|\b(?:miose|miosis)\s*[:=]\s*\S+")  # 1326
+    r"|\b(?:miose|miosis)\s*[:=]\s*\S+"  # 1326
+    r"|\b(?:anisocoria)\s*[:=]\s*\S+"  # 1331
+    r"|\b(?:leucocoria)\s*[:=]\s*\S+"  # 1336
+    r"|\b(?:heterocromia|heterochromia)\s*[:=]\s*\S+"  # 1341
+    r"|\b(?:ceratite|keratitis)\s*[:=]\s*\S+")  # 1346
 
 
 @dataclass(frozen=True, slots=True)
@@ -3543,6 +3554,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 307 == 0 for c in coeffs):  # cycle 1312
         return True
+    if all(c % 311 == 0 for c in coeffs):  # cycle 1332
+        return True
+    if all(coeffs[i] == coeffs[i % 58]  # cycle 1342 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 29)):
+        return True
     if all(coeffs[i] == coeffs[i % 57]  # cycle 1322 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -4033,6 +4052,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1327
             b % 233 == 18 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1337
+            b % 233 == 19 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1347
+            b % 233 == 20 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

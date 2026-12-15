@@ -9326,3 +9326,136 @@ pre-fixado (>=19/20, 0/20) nos testes 3/3. Prototipo
 local, sem claim BIP39/cripto producao nem registro
 distribuido. README sem titularidade, sem cobranca
 real. 43/29.
+
+## Pre-registro ciclos 1328-1347 + ataque MVP1 (2026-12-14)
+1328 superficie: fechar unico space, spaces/tabs vazios,
+active None, reabrir ok. 1329 predicao contexto-2
+limit=1 exato topo. 1330 namespace: curto +
+paleoestratigrafia/paleostratigraphy vestido recusado;
+loja... ok. 1331 overlay: anisocoria rotulado recusado
+paste+confirmacao; legitimo passa. 1332 PQ (sem claim
+PQ): coeficientes t multiplos de 311 recusados
+puro/hibrido; legitimo valida. 1333 superficie: focus
+fechado/desconhecido/bool ValueError intacto. 1334
+predicao contexto-2: empate contagem desempata por
+recencia exata. 1335 namespace: curto +
+ecoestratigrafia/ecostratigraphy vestido recusado.
+1336 overlay: leucocoria rotulado recusado. 1337 PQ:
+rho congruente a 19 mod 233 ({19,252}) recusado
+puro/hibrido. 1338 superficie: pin fechado ValueError
+intacto. 1339 predicao: prefetch contexto-2 previous
+invalido ValueError sem fetch; budget exato. 1340
+namespace: curto + tecnoestratigrafia/
+technostratigraphy vestido recusado. 1341 overlay:
+heterocromia/heterochromia rotulado recusado. 1342 PQ:
+coeficientes t periodo 58 exato (divisores proprios
+excluidos) recusados puro/hibrido. 1343 superficie:
+unpin+repin novo id, ordem tabs exata. 1344 predicao:
+registros disjuntos nao inventam contexto (fallback
+ordem-1 exato). 1345 namespace: curto +
+antropoestratigrafia/anthropostratigraphy vestido
+recusado. 1346 overlay: ceratite/keratitis rotulado
+recusado. 1347 PQ: rho congruente a 20 mod 233
+({20,253}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo MVP1 privacidade rapida: PIR com cover
+de shards (nao vazar shard no padrao de consulta):
+retrieve_covered consulta cover_count pares (alvo +
+cover aleatorio, dummy = par de consulta valido para
+indice dummy aleatorio, respostas dummy descartadas);
+cover=total toca todos os pares 1x/servidor, cover=8
+toca exatamente 8 pares incluindo alvo, correcao exata
+vs registro; curva medida cover 1/4/8/32 vs PIR completo
+N=1024/R=4096 mesma fixture, integra so com correcao
+exata e padrao exato, custo declarado (cover total
+esperado ~PIR completo ou pior; bucket menor vaza
+bucket, nao shard). Timing/collusion fora do modelo
+declarado. Cripto de circuito: cryptography ausente
+neste ambiente, AEAD real nao medido; proxy rotulado
+OpenSSL ChaCha20 1 MiB x3 camadas (primitiva, nao
+circuito/AEAD/anonimato) so para ordem de grandeza.
+Doacoes (decisao Lucas 2026-12-14): permitir doacoes
+principalmente anonimas entra na monetizacao do README,
+privacidade do doador como requisito, sem implementar
+cobranca/doacao agora, sem expor titularidade publica.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS. Reprovacao com mesmo destaque; sem
+claim anonimato/privacidade/velocidade/ZK/PQ. 43/29
+mantidos, sem modulos/test files novos, sem workflow,
+AGPL provavel nao aplicada, cobranca nao implementada.
+Abaixo=reprovado.
+
+## Ciclos 1328-1347 + benchmark 95%: veredito (2026-12-14)
+1328 fechar unico space, reabrir ok. 1329 contexto-2
+limit=1 topo exato. 1330 paleoestratigrafia/
+paleostratigraphy vestido recusado. 1331 anisocoria
+recusada. 1332 t multiplo de 311 recusado puro/hibrido.
+1333 focus fechado/bool/999 ValueError intacto. 1334
+contexto-2 empate por recencia exata. 1335
+ecoestratigrafia/ecostratigraphy vestido recusado. 1336
+leucocoria recusada. 1337 rho congruente a 19 mod 233
+recusado puro/hibrido. 1338 pin fechado ValueError
+intacto. 1339 prefetch previous invalido sem fetch,
+budget=1 exato. 1340 tecnoestratigrafia/
+technostratigraphy vestido recusado. 1341
+heterocromia/heterochromia recusadas. 1342 t periodo 58
+exato recusado puro/hibrido. 1343 unpin+repin novo id,
+ordem exata. 1344 disjuntos nao inventam contexto. 1345
+antropoestratigrafia/anthropostratigraphy vestido
+recusado. 1346 ceratite/keratitis recusadas. 1347 rho
+congruente a 20 mod 233 recusado puro/hibrido.
+Testes: 1328-1347 20/20; test_simulator 1262/1263 local
+(1 erro pre-existente de ambiente: cryptography ausente,
+arquivo nao tocado); test_pir_two_server 22/22.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido mesma
+fixture, 2 rodadas: rede direto 1908,1/2576,0 Mbps
+mediana vs 3 relays crus 374,5/504,9 Mbps =
+0,196x/0,196x throughput (limiar >=0,95x); RTT p50 direto
+0,032/0,034 ms vs relay 0,263/0,170 ms. PIR fetch direto
+0,0001 ms (piso do timer) vs PIR 2 servidores
+N=1024/R=4096 0,6288/0,6647 ms. Variancia extrema CPU
+compartilhada: componente loopback/em processo, nao
+claim WAN/producao/velocidade.
+Ataque cover de shards, medido (shard32 pre4, mesma
+fixture, 2 rodadas): retrieve_covered correcao exata e
+padrao exato nos testes (cover total toca 32/32 pares
+1x/servidor, cover3 toca exatamente 3 incluindo alvo,
+invalido recusa sem tocar servidor). Curva: cover1
+0,042/0,050 ms (vaza shard), cover4 0,150/0,170 ms
+(bucket de 4 shards/128 registros), cover8 0,265/0,283
+ms (bucket 8/256), cover32 2,398/1,234 ms -- PIOR que
+PIR completo 0,629/0,665 ms: cover total via shards e
+dominado pelo PIR completo (overhead de 64 respostas),
+negativo registrado; cover parcial e o unico ponto util
+da curva e vaza bucket, nao shard. Timing/collusion
+fora do modelo. Integrado opt-in, shard segue nao-default.
+Cripto: cryptography ausente, AEAD de circuito nao
+medido neste ambiente; proxy rotulado OpenSSL
+ChaCha20-Poly1305 ~706 MB/s em blocos de 16 KiB
+(primitiva, nao circuito): 3 camadas ~1,9 Gbps de teto
+de CPU, acima dos 0,37-0,50 Gbps do relay Python --
+cripto nao e o gargalo medido, relay Python/loopback e.
+Sem claim de circuito/anonimato.
+Memoria fixture pre-fixada: RSS pico 44,4 MiB
+(limiar <=128) e heap Python pico 24,9 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao claim
+de produto.
+Doacoes registradas no README (decisao Lucas
+2026-12-14): doacoes permitidas, principalmente
+anonimas, privacidade do doador requisito (sem lista
+publica/rastreio por padrao, doacao nao compra
+influencia/prioridade/dados), sem implementar canal/
+cobranca agora, README publico sem titularidade.
+43/29. AGPL provavel nao aplicada, cobranca nao
+implementada. Sem claim anonimato/privacidade/
+velocidade/ZK/PQ. Proximo ataque: relay fora do Python
+(ou batching/pipeline medido) e PIR completo mais
+rapido, sempre mesmo limiar 95%.
