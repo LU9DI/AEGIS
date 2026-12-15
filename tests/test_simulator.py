@@ -10757,3 +10757,175 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([249 if pat[i] else 10 for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1248_surface_focus_bool_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.focus(True)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        s.focus(a)
+        self.assertEqual(s.active_space, a)
+
+    def _pipeline_engine(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        gama = ContentItem("aurix:gama", "Gama", "pedra rio", ())
+        delta = ContentItem("aurix:delta", "Delta", "mar", ())
+        alfa = ContentItem("aurix:alfa", "Alfa", "um",
+                           ("aurix:gama",))
+        beta = ContentItem("aurix:beta", "Beta", "dois",
+                           ("aurix:delta",))
+        guia = ContentItem("aurix:guia", "Guia", "texto",
+                           ("aurix:alfa", "aurix:beta"))
+        return (OfflineFirstEngine((guia,)),
+                OfflineFirstEngine((alfa, beta, gama, delta)))
+
+    def test_1249_offline_prefetch_depth2_pipeline_bfs(self):
+        e, fonte = self._pipeline_engine()
+        self.assertEqual(
+            e.prefetch(fonte, "aurix:guia", budget=4, depth=2), 4)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:alfa",
+                                    "aurix:beta", "aurix:gama",
+                                    "aurix:delta"))
+
+    def test_1250_namespace_short_cronoestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacronoestratigrafia", "chronostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojachronostratigraphy"),
+                         "lojachronostratigraphy")
+
+    def test_1251_overlay_asthenopia_labelled(self):
+        self._overlay_bad(
+            ("astenopia: exemplo", "asthenopia: exemplo"),
+            "a astenopia do personagem esta no livro")
+
+    def test_1252_pq_ml_kem_coeffs_multiple277(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [277 * ((37 * i) % 12 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1253_surface_partition_unknown_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        part = s.partition(a)
+        with self.assertRaises(ValueError):
+            s.partition(999)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        self.assertEqual(s.partition(a), part)
+
+    def test_1254_offline_prefetch_depth2_budget_total(self):
+        e, fonte = self._pipeline_engine()
+        self.assertEqual(
+            e.prefetch(fonte, "aurix:guia", budget=3, depth=2), 3)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:alfa",
+                                    "aurix:beta", "aurix:gama"))
+
+    def test_1255_namespace_short_magnetostratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamagnetostratigrafia", "magnetostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojamagnetostratigraphy"),
+                         "lojamagnetostratigraphy")
+
+    def test_1256_overlay_nystagmus_labelled(self):
+        self._overlay_bad(
+            ("nistagmo: exemplo", "nystagmus: exemplo"),
+            "o nistagmo do personagem esta no livro")
+
+    def test_1257_pq_ml_kem_rho_congruent11_mod239(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([250 if pat[i] else 11 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1258_surface_pin_repeated_same_id(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        ta = s.pin_tab(a)
+        self.assertEqual(s.pin_tab(a), ta)
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1259_offline_cache_after_pipeline_depth2(self):
+        e, fonte = self._pipeline_engine()
+        self.assertEqual(
+            e.prefetch(fonte, "aurix:guia", budget=4, depth=2), 4)
+        self.assertEqual(e.fetch("aurix:gama").body, "pedra rio")
+        self.assertEqual(e.fetch("aurix:delta").body, "mar")
+        self.assertEqual(
+            [i.ref for i in e.search("pedra")], ["aurix:gama"])
+
+    def test_1260_namespace_short_quimioestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquimioestratigrafia", "chemostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojachemostratigraphy"),
+                         "lojachemostratigraphy")
+
+    def test_1261_overlay_micropsia_macropsia_labelled(self):
+        self._overlay_bad(
+            ("micropsia: exemplo", "macropsia: exemplo"),
+            "a micropsia do personagem esta no livro")
+
+    def test_1262_pq_ml_kem_coeffs_period54(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(54)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 54]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1263_surface_close_pinned_non_active(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        s.pin_tab(a); tb = s.pin_tab(b); tc = s.pin_tab(c)
+        s.focus(c); s.close_space(a)
+        self.assertEqual(s.spaces(), (b, c))
+        self.assertEqual(s.tabs(), (tb, tc))
+        self.assertEqual(s.active_space, c)
+
+    def test_1264_offline_prefetch_depth_invalid_no_fetch(self):
+        e, fonte = self._pipeline_engine()
+        calls = []
+        class Counting:
+            def fetch(self, ref):
+                calls.append(ref)
+                return fonte.fetch(ref)
+        for bad in (0, True, 5):
+            with self.assertRaises(ValueError):
+                e.prefetch(Counting(), "aurix:guia", depth=bad)
+        self.assertEqual(calls, [])
+        self.assertEqual(e.refs(), ("aurix:guia",))
+        self.assertEqual(
+            e.prefetch(fonte, "aurix:guia", budget=4, depth=2), 4)
+
+    def test_1265_namespace_short_sismoestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metasismoestratigrafia", "seismostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojaseismostratigraphy"),
+                         "lojaseismostratigraphy")
+
+    def test_1266_overlay_presbyopia_labelled(self):
+        self._overlay_bad(
+            ("presbiopia: exemplo", "presbyopia: exemplo"),
+            "a presbiopia do personagem esta no livro")
+
+    def test_1267_pq_ml_kem_rho_congruent12_mod239(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([251 if pat[i] else 12 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

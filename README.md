@@ -109,20 +109,26 @@ This is a goal, not a claim. No anonymity, privacy, or speed
 claim is made without a measurement on identical fixtures;
 a failed benchmark is recorded with the same prominence as
 a passing one, with the measured bottleneck attacked next.
-Current measured status (2026-12-14, cycles 1228–1247):
-**the 95% bar FAILED on both components.** Network (who):
-direct echo 2634.5 Mbps median vs 3 raw relays 563.6 Mbps
-= 0.214x throughput; RTT p50 0.048 ms vs 0.433 ms = 8.94x
-latency. PIR (what): direct in-process fetch 0.0015 ms
-median vs two-server PIR (N=1024, R=4096) 0.6506 ms
-= 0.0024x throughput, 425x latency. Bounds: loopback,
-raw relay without crypto/anonymity, PIR in-process without
-network/TLS, shared CPU with high trial variance —
-component numbers, not WAN or production claims. Full
-fixtures, bottleneck analysis (PIR O(N*R/2) XOR work;
-relay per-chunk drain, since changed to backpressure-only
-drain, RTT p50 0.433 -> 0.299 ms on re-measure, still
-failing) and next attacks are recorded in
+Current measured status (2026-12-14, cycles 1248-1267):
+**the 95% bar FAILED on both components, re-measured on
+the same fixtures.** Network (who): direct echo 1875.2
+Mbps median vs 3 raw relays 739.0 Mbps = 0.394x
+throughput; RTT p50 0.047 ms vs 0.252 ms = 5.34x latency
+(three runs of the same fixture gave ratios 0.057x /
+0.203x / 0.394x -- extreme shared-CPU variance). PIR
+(what): direct in-process fetch 0.0002 ms median (timer
+floor) vs two-server PIR (N=1024, R=4096) 0.9405 ms.
+Attacks measured this cycle: relay TCP_NODELAY +
+backpressure-only drain kept, 256 KiB chunks measured
+worse and reverted; declared opt-in PIR sharding (leaks
+the shard, never the default) at shard 64 = 0.1131 ms;
+bounded opt-in PIR answer-block precomputation = 0.5291
+ms; offline prefetch pipeline (depth=2) + cache fetch =
+0.0076 ms, but only for repeated/prefetched navigation --
+a cold fetch still pays relay + PIR. Bounds: loopback,
+raw relay without crypto/anonymity, PIR in-process
+without network/TLS -- component numbers, not WAN or
+production claims. Full fixtures and verdicts are in
 `experiments/IDEAS-INVENTORY-2026-12-11.md`.
 
 ## Repository layout

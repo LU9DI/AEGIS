@@ -315,3 +315,60 @@ class SingleRepresentationMaskTests(unittest.TestCase):
                             acc[j] ^= byte
                 self.assertEqual(server.answer(bytes(mask)), bytes(acc), f"n={n}")
             self.assertFalse(hasattr(server, "_records"))
+
+
+class ShardOptInAndPrecomputeTests(unittest.TestCase):
+    """Cycles 1248-1267 benchmark attack: declared shard
+    opt-in and bounded answer-block precomputation."""
+
+    def test_shard_requires_declared_opt_in(self):
+        from anonlab.pir_two_server import (
+            make_shard_server_pairs,
+            retrieve_two_server_pir_sharded)
+        records = tuple(bytes([i]) * 8 for i in range(20))
+        with self.assertRaises(ValueError):
+            make_shard_server_pairs(records, 8)
+        with self.assertRaises(ValueError):
+            make_shard_server_pairs(
+                records, 8, declared_shard_opt_in=1)
+        pairs = make_shard_server_pairs(
+            records, 8, declared_shard_opt_in=True)
+        self.assertEqual([p[0].item_count for p in pairs],
+                         [8, 8, 4])
+        with self.assertRaises(ValueError):
+            retrieve_two_server_pir_sharded(
+                pairs, 17, shard_size=8)
+        for index in (0, 7, 8, 17, 19):
+            got = retrieve_two_server_pir_sharded(
+                pairs, index, shard_size=8,
+                declared_shard_opt_in=True,
+                rng=random.Random(index),
+                allow_insecure_rng_for_testing=True)
+            self.assertEqual(got.record, records[index])
+        with self.assertRaises(ValueError):
+            retrieve_two_server_pir_sharded(
+                pairs, 20, shard_size=8,
+                declared_shard_opt_in=True)
+
+    def test_precompute_blocks_exact_and_capped(self):
+        rng = random.Random(20261214)
+        for n, rb in ((1, 5), (7, 13), (65, 32), (257, 16)):
+            records = tuple(rng.randbytes(rb) for _ in range(n))
+            plain = PirReferenceServer(records)
+            fast = PirReferenceServer(records)
+            estimated = fast.precompute_answer_blocks(4)
+            self.assertGreater(estimated, 0)
+            for _ in range(6):
+                mask = bytearray(rng.randbytes((n + 7) // 8))
+                if n % 8:
+                    mask[-1] &= (1 << (n % 8)) - 1
+                self.assertEqual(fast.answer(bytes(mask)),
+                                 plain.answer(bytes(mask)))
+        big = PirReferenceServer(
+            tuple(rng.randbytes(4096) for _ in range(1024)))
+        self.assertEqual(big.precompute_answer_blocks(4),
+                         256 * 16 * 4096)
+        with self.assertRaises(ValueError):
+            big.precompute_answer_blocks(8)  # 128 MiB > cap
+        with self.assertRaises(ValueError):
+            big.precompute_answer_blocks(True)

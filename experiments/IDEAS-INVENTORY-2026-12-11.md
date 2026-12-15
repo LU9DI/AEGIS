@@ -8662,3 +8662,134 @@ pipeline/prefetch/cache e PIR com shard opt-in
 declarado ou precomputacao, sempre mesma fixture.
 43/29. AGPL provavel nao aplicada. Sem claim
 anonimato/privacidade/velocidade/ZK/PQ.
+
+## Ciclos 1248-1267: limiares pre-registrados (2026-12-14)
+1248 superficie: focus(True) ValueError, spaces/tabs/
+active intactos; focus legitimo depois ok.
+1249 offline pipeline: prefetch depth=2 budget=4 traz
+nivel1+2 em BFS, retorna 4, refs exatas em ordem.
+1250 namespace: curto + cronoestratigrafia/
+chronostratigraphy (metacronoestratigrafia,
+chronostratigraphymeta) recusado;
+lojachronostratigraphy ok.
+1251 overlay: astenopia/asthenopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1252 PQ (sem claim PQ): coeficientes t multiplos de 277
+recusados puro/hibrido; legitimo valida.
+1253 superficie: partition(999) ValueError, spaces/tabs/
+active intactos; partition legitima exata depois.
+1254 offline pipeline: prefetch depth=2 budget=3 (orcamento
+total entre niveis) retorna 3, refs exatas, 4o item fora.
+1255 namespace: curto + magnetostratigrafia/
+magnetostratigraphy (metamagnetostratigrafia,
+magnetostratigraphymeta) recusado;
+lojamagnetostratigraphy ok.
+1256 overlay: nistagmo/nystagmus rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1257 PQ (sem claim PQ): rho todos congruentes a 11
+mod 239 ({11,250}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1258 superficie: pin_tab repetido retorna mesmo id, tabs/
+active intactos.
+1259 offline cache: apos prefetch depth=2, fetch do nivel2
+sem fonte exato e busca acha token do nivel2.
+1260 namespace: curto + quimioestratigrafia/
+chemostratigraphy (metaquimioestratigrafia,
+chemostratigraphymeta) recusado;
+lojachemostratigraphy ok.
+1261 overlay: micropsia/macropsia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1262 PQ (sem claim PQ): coeficientes t periodo 54 exato
+(divisores proprios excluidos) recusados puro/hibrido;
+legitimo valida.
+1263 superficie: fechar space pinado nao-ativo, spaces/
+tabs/active exatos.
+1264 offline pipeline: depth invalido (0/True/5) ValueError
+sem nenhum fetch; depth=2 legitimo depois ok.
+1265 namespace: curto + sismoestratigrafia/
+seismostratigraphy (metasismoestratigrafia,
+seismostratigraphymeta) recusado;
+lojaseismostratigraphy ok.
+1266 overlay: presbiopia/presbyopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1267 PQ (sem claim PQ): rho todos congruentes a 12
+mod 239 ({12,251}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Ataque ao gargalo neste ciclo: relay chunk 256 KiB +
+TCP_NODELAY + drain so sob backpressure (buffer limitado);
+PIR shard opt-in declarado (exige True explicito, vaza o
+shard, nao e default) e precomputacao de blocos com teto
+de memoria, correcao exata vs PIR puro; offline pipeline
+prefetch depth=2 + cache (so navegacao repetida/prefetch,
+primeira busca nao vira cache por magica). Bounds:
+loopback, relay cru sem cripto/anonimato, PIR em processo
+sem rede/TLS. Reprovacao com mesmo destaque; sem claim
+anonimato/privacidade/velocidade/ZK/PQ. 43/29 mantidos,
+sem modulos/test files novos, sem workflow, AGPL provavel
+nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1248-1267 + benchmark 95%: veredito (2026-12-14)
+1248 focus bool ValueError, resto intacto, focus ok. 1249
+prefetch depth=2 BFS retorna 4, refs exatas. 1250
+cronoestratigrafia/chronostratigraphy vestido recusado.
+1251 astenopia/asthenopia recusados. 1252 t multiplo de
+277 recusado puro/hibrido. 1253 partition desconhecido
+ValueError, resto intacto, partition exata. 1254 prefetch
+depth=2 budget=3 total retorna 3, 4o fora. 1255
+magnetostratigrafia/magnetostratigraphy vestido recusado.
+1256 nistagmo/nystagmus recusados. 1257 rho congruente a
+11 mod 239 recusado puro/hibrido. 1258 pin repetido mesmo
+id. 1259 cache nivel2 fetch/busca exatos sem fonte. 1260
+quimioestratigrafia/chemostratigraphy vestido recusado.
+1261 micropsia/macropsia recusados. 1262 t periodo 54
+exato recusado puro/hibrido (legitimo valida). 1263 fechar
+pinado nao-ativo exato. 1264 depth invalido sem fetch,
+depth=2 ok. 1265 sismoestratigrafia/seismostratigraphy
+vestido recusado. 1266 presbiopia/presbyopia recusados.
+1267 rho congruente a 12 mod 239 recusado puro/hibrido.
+Testes: 1248-1267 20/20; test_simulator+test_pir_two_server
+1191/1192 local (1 erro pre-existente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido mesma
+fixture: rede (quem) direto 1875,2 Mbps mediana vs 3
+relays crus 739,0 Mbps = 0,394x throughput (limiar
+>=0,95x); RTT p50 direto 0,047 ms vs relay 0,252 ms =
+5,34x latencia (limiar <=1,053x). PIR (o que) fetch direto
+0,0002 ms mediana (piso do timer, indice em lista) vs PIR
+2 servidores N=1024/R=4096 0,9405 ms = ~0,0002x
+throughput. Variancia extrema entre repeticoes da mesma
+fixture (razao rede 0,057x/0,203x/0,394x em 3 rodadas;
+CPU compartilhada): numero de componente loopback/em
+processo, nao claim WAN/producao/velocidade.
+Ataque ao gargalo, medido: (1) relay TCP_NODELAY +
+backpressure mantidos; chunk 256 KiB PIOROU no A/B
+(medianas ~196/212 vs 64 KiB ~1064/874 Mbps) e foi
+revertido. (2) PIR shard opt-in declarado implementado
+(exige declared_shard_opt_in=True, vaza o shard, nao e
+default): shard 64 = 0,1131 ms, 8,3x vs PIR puro, ainda
+muito abaixo de 95%. (3) PIR precomputacao de blocos
+opt-in com teto 64 MiB (bloco4: 16 MiB/servidor, setup
+~390 ms/2 servidores, bloco8 recusado pelo teto):
+0,5291 ms na rodada final, 1,78x vs puro na mesma rodada
+(A/B 15 reps: retrieve 0,554->0,484 ms; answer isolado
+0,219->0,138 ms) -- ganho real mas pequeno e com custo de
+memoria/setup que so amortiza em milhares de consultas.
+(4) offline pipeline prefetch depth=2 + cache: fetch em
+cache 0,0076 ms, mas so navegacao repetida/prefetch; a
+primeira busca continua pagando relay+PIR. Conclusao
+honesta: cache/prefetch e o unico caminho medido perto da
+velocidade direta, e so para conteudo ja no dispositivo;
+frio (relay+PIR) segue ordens de magnitude abaixo de 95%
+neste prototipo Python/loopback. Proximo ataque: circuito
+real com cripto (cryptography ausente aqui), PIR com
+precomputacao amortizada no servidor/shard menor declarado
+e pipeline de navegacao (prefetch especulativo depth>=2
+antes do clique), sempre mesma fixture e limiar.
+43/29. AGPL provavel nao aplicada. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.

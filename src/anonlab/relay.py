@@ -10,8 +10,14 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import socket
 
 LOG = logging.getLogger("anonlab.relay")
+# Cycles 1248-1267 benchmark attack: 256 KiB chunks were
+# measured WORSE than 64 KiB on the same fixture (A/B
+# medians ~196/212 vs ~1064/874 Mbps, shared-CPU variance)
+# and reverted; drain stays backpressure-only (4 chunks)
+# and TCP_NODELAY stays. See IDEAS inventory verdict.
 CHUNK_BYTES = 64 * 1024
 MAX_ACTIVE_CONNECTIONS = 128
 # Idle pipes must not hold one of the capped slots forever (slowloris);
@@ -38,9 +44,9 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
             if not data:
                 break
             writer.write(data)
-            # Cycle 1228-1247 benchmark attack: drain per
-            # chunk serializes the pipe on loopback; drain
-            # only under backpressure (bounded buffer).
+            # Cycles 1228-1247/1248-1267 benchmark attack:
+            # drain per chunk serializes the pipe on
+            # loopback; drain only under backpressure.
             if writer.transport.get_write_buffer_size() \
                     > CHUNK_BYTES * 4:
                 await writer.drain()
@@ -70,6 +76,15 @@ async def _handle(
         _active_connections -= 1
 
 
+def _set_nodelay(writer: asyncio.StreamWriter) -> None:
+    """Disable Nagle: small RTT probes must not wait on it."""
+    with contextlib.suppress(AttributeError, OSError, RuntimeError):
+        sock = writer.transport.get_extra_info("socket")
+        if sock is not None:
+            sock.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+
 async def _handle_capped(
     client_reader: asyncio.StreamReader,
     client_writer: asyncio.StreamWriter,
@@ -83,6 +98,8 @@ async def _handle_capped(
             asyncio.open_connection(upstream_host, upstream_port),
             timeout=UPSTREAM_CONNECT_TIMEOUT_S,
         )
+        _set_nodelay(client_writer)
+        _set_nodelay(upstream_writer)
         tasks = {
             asyncio.create_task(_pipe(client_reader, upstream_writer)),
             asyncio.create_task(_pipe(upstream_reader, client_writer)),

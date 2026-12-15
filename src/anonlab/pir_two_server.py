@@ -23,6 +23,11 @@ MAX_DATABASE_BYTES = 64 * 1024 * 1024
 # Threshold (k-of-N Shamir over GF(256), poly 0x11d) answer work cap:
 # coefficients are one byte per record, so bound item_count*record_bytes.
 MAX_THRESHOLD_WORK_BYTES = 16 * 1024 * 1024
+# Cycles 1248-1267 benchmark attack: optional answer-block
+# precomputation trades bounded memory for fewer record-sized
+# XORs per answer. The cap is on estimated stored bytes;
+# exceeding it refuses instead of silently ballooning memory.
+MAX_PRECOMPUTE_BYTES = 64 * 1024 * 1024
 
 _GF_EXP = [0] * 512
 _GF_LOG = [0] * 256
@@ -175,6 +180,8 @@ class PirReferenceServer:
         self.record_bytes = len(validated[0])
         self.query_bytes = _mask_size(self.item_count)
         self._gf_xtime_masks: tuple[int, int] | None = None
+        self._block_xors: tuple[tuple[int, ...], ...] | None = None
+        self._block_records = 0
 
     def validate_query_mask(self, query_mask: bytes) -> None:
         """Side-effect-free query-shape check (issue #18).
@@ -334,8 +341,52 @@ class PirReferenceServer:
         self.validate_gf256_query(coefficients)
         return self._gf256_linear_answer(coefficients)
 
+    def precompute_answer_blocks(
+            self, block_records: int = 4) -> int:
+        """Precompute every subset XOR per block of records.
+
+        Opt-in only (never called by default): answer() then
+        XORs one precomputed value per block instead of one
+        per selected record. Returns the estimated stored
+        bytes; refuses above MAX_PRECOMPUTE_BYTES. This is a
+        memory/time tradeoff on identical answers -- it does
+        not change the query, the model, or any claim."""
+        if not isinstance(block_records, int) or isinstance(
+                block_records, bool) or block_records not in (2, 4, 8):
+            raise ValueError("block_records must be 2, 4 or 8")
+        blocks = (self.item_count + block_records - 1) // block_records
+        estimated = blocks * (1 << block_records) * self.record_bytes
+        if estimated > MAX_PRECOMPUTE_BYTES:
+            raise ValueError(
+                "precomputation exceeds memory cap "
+                f"({estimated} > {MAX_PRECOMPUTE_BYTES} bytes)")
+        built = []
+        for base in range(0, self.item_count, block_records):
+            chunk = self._record_ints[base:base + block_records]
+            subsets = [0] * (1 << block_records)
+            for mask in range(1, 1 << block_records):
+                low = mask & -mask
+                bit = low.bit_length() - 1
+                subsets[mask] = subsets[mask ^ low] ^ (
+                    chunk[bit] if bit < len(chunk) else 0)
+            built.append(tuple(subsets))
+        self._block_xors = tuple(built)
+        self._block_records = block_records
+        return estimated
+
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
+        if self._block_xors is not None:
+            # Query bit i (LSB-first per byte) is record i, so
+            # the little-endian mask int slices per block.
+            mask_int = int.from_bytes(query_mask, "little")
+            width = self._block_records
+            selector = (1 << width) - 1
+            acc = 0
+            for index, subsets in enumerate(self._block_xors):
+                acc ^= subsets[(mask_int >> (index * width))
+                               & selector]
+            return acc.to_bytes(self.record_bytes, "little")
         # Expand mask to 0/1 selector bytes (C join over a 256-entry
         # table) and let compress/reduce select and XOR in C loops
         # instead of a per-record Python loop with div/mod bit tests.
@@ -384,3 +435,90 @@ def retrieve_two_server_pir(
         query_bytes_per_server=len(query_a),
         response_bytes_per_server=len(response_a),
     )
+
+
+def _require_shard_opt_in(declared_shard_opt_in: object) -> None:
+    if declared_shard_opt_in is not True:
+        raise ValueError(
+            "sharded PIR leaks which shard is queried; it is "
+            "opt-in only and requires "
+            "declared_shard_opt_in=True")
+
+
+def make_shard_server_pairs(
+    records: Sequence[bytes],
+    shard_size: int,
+    *,
+    declared_shard_opt_in: bool = False,
+) -> tuple[tuple[PirReferenceServer, PirReferenceServer], ...]:
+    """Split records into declared public shards (opt-in only).
+
+    Cycles 1248-1267 benchmark attack: querying one shard of
+    S records costs O(S) answer work instead of O(N), but the
+    shard identity itself is visible to the replicas and to
+    anyone who sees which shard pair is queried -- that leak
+    is the declared tradeoff, so this is never the default
+    and refuses without explicit declared_shard_opt_in=True.
+    Within a shard the two-server non-collusion model is the
+    same as retrieve_two_server_pir; no broader privacy or
+    speed claim is made."""
+    _require_shard_opt_in(declared_shard_opt_in)
+    validated = _validate_records(records)
+    if not isinstance(shard_size, int) or isinstance(
+            shard_size, bool) or not 1 <= shard_size <= len(validated):
+        raise ValueError("shard_size must be within the database")
+    return tuple(
+        (PirReferenceServer(validated[base:base + shard_size]),
+         PirReferenceServer(validated[base:base + shard_size]))
+        for base in range(0, len(validated), shard_size))
+
+
+def retrieve_two_server_pir_sharded(
+    shard_pairs: Sequence[
+        tuple[PirReferenceServer, PirReferenceServer]],
+    target_index: int,
+    *,
+    shard_size: int,
+    declared_shard_opt_in: bool = False,
+    rng: random.Random | random.SystemRandom | None = None,
+    allow_insecure_rng_for_testing: bool = False,
+) -> PirTransfer:
+    """Retrieve via the target's declared shard (opt-in only).
+
+    The chosen shard pair reveals the shard; see
+    make_shard_server_pairs. Refuses without explicit
+    declared_shard_opt_in=True, on malformed shard shapes,
+    and on an out-of-range target."""
+    _require_shard_opt_in(declared_shard_opt_in)
+    if not isinstance(shard_pairs, (tuple, list)) or not shard_pairs:
+        raise ValueError("shard_pairs must be a non-empty sequence")
+    if not isinstance(shard_size, int) or isinstance(
+            shard_size, bool) or shard_size < 1:
+        raise ValueError("shard_size must be a positive integer")
+    record_bytes = None
+    for index, pair in enumerate(shard_pairs):
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2 \
+                or not all(isinstance(server, PirReferenceServer)
+                           for server in pair):
+            raise ValueError("each shard must be a server pair")
+        expected = shard_size if index < len(shard_pairs) - 1 \
+            else pair[0].item_count
+        if pair[0].item_count != expected \
+                or pair[1].item_count != expected \
+                or not 1 <= expected <= shard_size:
+            raise ValueError("malformed shard shape")
+        if record_bytes is None:
+            record_bytes = pair[0].record_bytes
+        if pair[0].record_bytes != record_bytes \
+                or pair[1].record_bytes != record_bytes:
+            raise ValueError("shards must share record_bytes")
+    total = shard_size * (len(shard_pairs) - 1) \
+        + shard_pairs[-1][0].item_count
+    if not isinstance(target_index, int) or isinstance(
+            target_index, bool) or not 0 <= target_index < total:
+        raise ValueError("target_index must be within the database")
+    server_a, server_b = shard_pairs[target_index // shard_size]
+    return retrieve_two_server_pir(
+        server_a, server_b, target_index % shard_size,
+        rng=rng,
+        allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)

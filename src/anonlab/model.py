@@ -626,7 +626,11 @@ def normalize_alias(alias: object) -> str:
                  "geocronologia", "geochronology",  # 1230
                  "termocronologia", "thermochronology",  # 1235
                  "bioestratigrafia", "biostratigraphy",  # 1240
-                 "litoestratigrafia", "lithostratigraphy")  # 1245
+                 "litoestratigrafia", "lithostratigraphy",  # 1245
+                 "cronoestratigrafia", "chronostratigraphy",  # 1250
+                 "magnetostratigrafia", "magnetostratigraphy",  # 1255
+                 "quimioestratigrafia", "chemostratigraphy",  # 1260
+                 "sismoestratigrafia", "seismostratigraphy")  # 1265
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1118,7 +1122,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:ambliopia|amblyopia)\s*[:=]\s*\S+"  # 1231
     r"|\b(?:diplopia)\s*[:=]\s*\S+"  # 1236
     r"|\b(?:fotofobia|photophobia)\s*[:=]\s*\S+"  # 1241
-    r"|\b(?:escotoma|scotoma)\s*[:=]\s*\S+")  # 1246
+    r"|\b(?:escotoma|scotoma)\s*[:=]\s*\S+"  # 1246
+    r"|\b(?:astenopia|asthenopia)\s*[:=]\s*\S+"  # 1251
+    r"|\b(?:nistagmo|nystagmus)\s*[:=]\s*\S+"  # 1256
+    r"|\b(?:micropsia|macropsia)\s*[:=]\s*\S+"  # 1261
+    r"|\b(?:presbiopia|presbyopia)\s*[:=]\s*\S+")  # 1266
 
 
 @dataclass(frozen=True, slots=True)
@@ -2327,39 +2335,63 @@ class OfflineFirstEngine:
         return len(items)
 
     def prefetch(self, source: ContentEngine, ref: str,
-                 budget: int = 8) -> int:
-        """Predictive prefetch: cache linked content before offline."""
+                 budget: int = 8, depth: int = 1) -> int:
+        """Predictive prefetch: cache linked content before offline.
+
+        Cycles 1249/1254/1259/1264 (benchmark attack): depth>1
+        pipelines breadth-first into links of links, so a
+        second navigation step also hits the offline cache.
+        Budget is the total fetch-attempt bound across all
+        levels; duplicate/cached links stay free (cycles
+        184/199) but a cached link's own links are still
+        walked when depth allows. Default depth=1 preserves
+        the original one-level semantics exactly."""
         # Cycle 144: bounded work; a broken/hostile source
         # item is skipped, never cached, never aborts rest.
         if not isinstance(budget, int) or isinstance(budget, bool) \
                 or not 1 <= budget <= 64:
             raise ValueError("budget must be an integer in 1..64")
+        if not isinstance(depth, int) or isinstance(depth, bool) \
+                or not 1 <= depth <= 4:
+            raise ValueError("depth must be an integer in 1..4")
         # Cycle 454: non-source fails closed, not silent 0.
         if not callable(getattr(source, "fetch", None)):
             raise ValueError("source must provide fetch")
         current = self.fetch(ref)
         fetched = 0
         attempts = 0
-        seen_links = set()
-        for link in current.links:
+        seen_links = {ref}
+        frontier = [(link, 1) for link in current.links]
+        index = 0
+        while index < len(frontier):
+            link, level = frontier[index]
+            index += 1
             # Cycle 199: duplicate links fetch once and
             # do not consume budget.
             if link in seen_links:
                 continue
             seen_links.add(link)
-            # Cycle 184: cached links do not consume budget.
-            if link in self._cache:
-                continue
-            if attempts >= budget:
-                break
-            attempts += 1
-            try:
-                item = _validate_content_item(source.fetch(link))
-            except Exception:
-                continue
-            if item.ref == link:
+            item = self._cache.get(link)
+            if item is None:
+                # Cycle 184: cached links do not consume budget.
+                if attempts >= budget:
+                    continue
+                attempts += 1
+                try:
+                    item = _validate_content_item(
+                        source.fetch(link))
+                except Exception:
+                    continue
+                if item.ref != link:
+                    continue
                 self.put(item)
                 fetched += 1
+            if level < depth and len(frontier) < 4096:
+                # Bounded frontier: a dense cached graph must
+                # not turn depth into unbounded queue memory.
+                frontier.extend(
+                    (next_link, level + 1)
+                    for next_link in item.links[:4096])
         return fetched
 
     # Offline work: drafts + queued actions, flushed in order.
@@ -2844,6 +2876,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 271 == 0 for c in coeffs):  # cycle 1232
         return True
+    if all(c % 277 == 0 for c in coeffs):  # cycle 1252
+        return True
+    if all(coeffs[i] == coeffs[i % 54]  # cycle 1262 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 3, 6, 9, 18, 27)):
+        return True
     if all(coeffs[i] == coeffs[i % 53]  # cycle 1242 exact
            for i in range(len(coeffs))) and not all(
                coeffs[i] == coeffs[0]
@@ -3286,6 +3326,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1247
             b % 239 == 10 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1257
+            b % 239 == 11 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1267
+            b % 239 == 12 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
