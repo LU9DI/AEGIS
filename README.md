@@ -271,32 +271,31 @@ This is a goal, not a claim. No anonymity, privacy, or speed
 claim is made without a measurement on identical fixtures;
 a failed benchmark is recorded with the same prominence as
 a passing one, with the measured bottleneck attacked next.
-Current measured status (2026-12-14, cycles 1288-1307):
+Current measured status (2026-12-14, cycles 1348-1367):
 **the 95% bar FAILED on both components, re-measured on
-the same fixtures (two runs).** Network (who): direct
-echo 4825.3 / 2507.4 Mbps median vs 3 raw relays
-1591.0 / 976.5 Mbps = 0.330x / 0.389x throughput; RTT
-p50 0.016-0.017 ms vs 0.061 / 2.008 ms (extreme
-shared-CPU variance). PIR (what): direct in-process
-fetch 0.0001-0.0002 ms median (timer floor) vs
-two-server PIR (N=1024, R=4096) 1.6584 / 1.0835 ms.
-Attacks measured this cycle: client/mask overhead --
-a validate-once declared shard plan plus a single-use
-batch CSPRNG mask pool cut shard queries from
-0.1103/0.1086/0.0719 ms (revalidating every pair per
-query, shard 64/32/16) to 0.0791/0.0375/0.0319 ms
-(plan+pool), and mask-pair generation from 0.0032 to
-0.0019 ms; the shard leak is unchanged and sharding is
-never the default. Navigation prediction (bounded
-transition history, frequency+recency) feeding
-speculative prefetch: top-1 99/119 = 0.832 in-sample on
-the synthetic fixture, cache fetch 0.0063 ms when the
-prediction is right -- a miss still pays relay + PIR.
-Memory fixture above: 44.5 MiB RSS / 24.8 MiB heap,
-inside the pre-fixed 128/64 MiB bar. Bounds: loopback,
-raw relay without crypto/anonymity, PIR in-process
-without network/TLS -- component numbers, not WAN or
-production claims. Full fixtures and verdicts are in
+the same fixtures (two runs, shared CPU, extreme
+variance).** Network (who): direct echo 1308.2 / 776.5
+Mbps median vs 3 raw asyncio relays 88.0 / 108.9 Mbps
+= 0.067x / 0.140x and vs 3 splice-pipeline relays
+627.4 / 487.2 Mbps = 0.480x / 0.627x throughput; RTT
+p50 direct 0.053 / 0.038 ms vs asyncio 0.390 / 0.325 ms
+vs splice 0.151 / 0.156 ms. PIR (what): direct
+in-process fetch 0.0002-0.0003 ms median (timer floor)
+vs two-server PIR (N=1024, R=4096) 0.4999 / 0.8712 ms.
+Attack measured this cycle: a zero-copy splice(2)
+relay pipeline (socket->pipe->socket in threads, opt-in
+`--pipeline splice`, asyncio stays the default) beat
+the asyncio pipe 7.1x / 4.5x on median throughput with
+exact SHA-256 integrity, and still reached only
+0.48-0.63x of direct on this fixture. A full-PIR
+precompute plan was mixed (worse one run, better the
+other) and was not integrated; parallel A/B answers in
+threads measured much worse (GIL). Memory fixture:
+85.8 MiB RSS / 17.7 MiB heap, inside the pre-fixed
+128/64 MiB bar. Bounds: loopback, raw relay without
+crypto/anonymity, PIR in-process without network/TLS
+-- component numbers, not WAN or production claims.
+Full fixtures and verdicts are in
 `experiments/IDEAS-INVENTORY-2026-12-11.md`.
 
 ## Repository layout

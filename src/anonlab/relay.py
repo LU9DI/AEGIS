@@ -10,7 +10,10 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
+import select
 import socket
+import threading
 
 LOG = logging.getLogger("anonlab.relay")
 # Cycles 1248-1267 benchmark attack: 256 KiB chunks were
@@ -147,6 +150,125 @@ async def run_server(host: str, listen_port: int, upstream_host: str, upstream_p
         await server.serve_forever()
 
 
+# Cycles 1348-1367 relay pipeline attack: zero-copy
+# splice(2) socket->pipe->socket in threads, opt-in only
+# (--pipeline splice); the asyncio pipe above stays the
+# default. Measured A/B on the benchmark fixture is in
+# experiments/IDEAS-INVENTORY-2026-12-11.md. Raw relay:
+# no crypto/anonymity claim either way. Idle timeout is
+# enforced with poll() before splice -- a socket timeout
+# would make the fd non-blocking and break splice.
+_active_lock = threading.Lock()
+
+
+def splice_available() -> bool:
+    return hasattr(os, "splice") and hasattr(os, "pipe")
+
+
+def _splice_pipe(src: socket.socket,
+                 dst: socket.socket) -> None:
+    read_fd, write_fd = os.pipe()
+    poller = select.poll()
+    poller.register(src.fileno(), select.POLLIN)
+    try:
+        while poller.poll(int(IDLE_TIMEOUT_S * 1000)):
+            moved_in = os.splice(
+                src.fileno(), write_fd, CHUNK_BYTES)
+            if moved_in == 0:
+                break
+            moved = 0
+            while moved < moved_in:
+                moved += os.splice(
+                    read_fd, dst.fileno(), moved_in - moved)
+    except OSError:
+        pass
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+        with contextlib.suppress(OSError):
+            dst.shutdown(socket.SHUT_WR)
+
+
+def _threaded_pipe(src: socket.socket,
+                   dst: socket.socket) -> None:
+    """Fallback where splice is unavailable."""
+    try:
+        src.settimeout(IDLE_TIMEOUT_S)
+        while True:
+            data = src.recv(CHUNK_BYTES)
+            if not data:
+                break
+            dst.sendall(data)
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            dst.shutdown(socket.SHUT_WR)
+
+
+def _pipeline_handle(client: socket.socket,
+                     upstream_host: str,
+                     upstream_port: int) -> None:
+    global _active_connections
+    with _active_lock:
+        if _active_connections >= MAX_ACTIVE_CONNECTIONS:
+            client.close()
+            return
+        _active_connections += 1
+    upstream = None
+    try:
+        upstream = socket.create_connection(
+            (upstream_host, upstream_port),
+            timeout=UPSTREAM_CONNECT_TIMEOUT_S)
+        upstream.settimeout(None)
+        for sock in (client, upstream):
+            with contextlib.suppress(OSError):
+                sock.setsockopt(
+                    socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        pipe = _splice_pipe if splice_available() \
+            else _threaded_pipe
+        back = threading.Thread(
+            target=pipe, args=(upstream, client),
+            daemon=True)
+        back.start()
+        pipe(client, upstream)
+        back.join(timeout=IDLE_TIMEOUT_S + 5)
+    except OSError as exc:
+        LOG.debug("pipeline relay ended: %s", exc)
+    finally:
+        with _active_lock:
+            _active_connections -= 1
+        client.close()
+        if upstream is not None:
+            upstream.close()
+
+
+def run_pipeline_server(host: str, listen_port: int,
+                        upstream_host: str,
+                        upstream_port: int) -> None:
+    """Blocking splice/threaded relay (opt-in pipeline)."""
+    _require_loopback(host, "relay bind host")
+    _require_loopback(upstream_host, "relay upstream host")
+    _require_port(listen_port, "listen port")
+    _require_port(upstream_port, "upstream port")
+    server = socket.socket()
+    server.setsockopt(
+        socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((host, listen_port))
+    server.listen(64)
+    LOG.info("pipeline relay listening on %s:%d -> %s:%d",
+             host, listen_port, upstream_host, upstream_port)
+    try:
+        while True:
+            client, _ = server.accept()
+            threading.Thread(
+                target=_pipeline_handle,
+                args=(client, upstream_host, upstream_port),
+                daemon=True).start()
+    finally:
+        server.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1", help="bind host (loopback only for this testbed)")
@@ -154,11 +276,18 @@ def main() -> None:
     parser.add_argument("--upstream-host", default="127.0.0.1")
     parser.add_argument("--upstream-port", type=int, required=True)
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument(
+        "--pipeline", choices=("asyncio", "splice"),
+        default="asyncio",
+        help="splice = opt-in zero-copy pipeline relay")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING)
     if args.host not in {"127.0.0.1", "::1", "localhost"}:
         parser.error("this research relay is loopback-only; do not expose it to a network")
-    asyncio.run(run_server(args.host, args.listen_port, args.upstream_host, args.upstream_port))
+    if args.pipeline == "splice":
+        run_pipeline_server(args.host, args.listen_port, args.upstream_host, args.upstream_port)
+    else:
+        asyncio.run(run_server(args.host, args.listen_port, args.upstream_host, args.upstream_port))
 
 
 if __name__ == "__main__":

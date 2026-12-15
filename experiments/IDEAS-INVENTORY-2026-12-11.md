@@ -9459,3 +9459,124 @@ implementada. Sem claim anonimato/privacidade/
 velocidade/ZK/PQ. Proximo ataque: relay fora do Python
 (ou batching/pipeline medido) e PIR completo mais
 rapido, sempre mesmo limiar 95%.
+
+## Ciclos 1348-1367 + ataque relay pipeline/PIR completo: pre-registro (2026-12-14)
+1348 superficie: fechar space ativo do meio, fallback
+exato. 1349 predicao: contexto-2 limit=0 ValueError sem
+efeito. 1350 namespace: curto + socioestratigrafia/
+sociostratigraphy vestido recusado. 1351 overlay:
+queratoglobo/keratoglobus rotulado recusado. 1352 PQ: t
+multiplo de 313 recusado puro/hibrido. 1353 superficie:
+fechar space pinado remove tab, resto exato. 1354
+predicao: previous desconhecido cai p/ ordem-1 exato.
+1355 namespace: etnoestratigrafia/ethnostratigraphy
+vestido recusado. 1356 overlay: megalocornea rotulado
+recusado. 1357 PQ: rho congruente a 21 mod 233
+({21,254}) recusado puro/hibrido. 1358 superficie:
+unpin sem tab ValueError intacto. 1359 predicao:
+prefetch contexto budget=0 ValueError sem fetch. 1360
+namespace: arqueoestratigrafia/archaeostratigraphy
+vestido recusado. 1361 overlay: esclerocornea/
+sclerocornea rotulado recusado. 1362 PQ: coeficientes t
+periodo 59 exato (divisor proprio 1 excluido) recusados
+puro/hibrido. 1363 superficie: focus repetido idempotente
+exato. 1364 predicao: auto-loop registrado nao quebra
+ordem (self primeiro por recencia/contagem exata). 1365
+namespace: zooestratigrafia/zoostratigraphy vestido
+recusado. 1366 overlay: queratocone rotulado recusado.
+1367 PQ: rho congruente a 22 mod 233 ({22,255}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo (proximo registrado 1328-1347): relay
+pipeline + PIR completo mais rapido. Relay: A/B mesma
+fixture entre pipe asyncio atual (wait_for por chunk) e
+pipeline zero-copy splice(2) socket->pipe->socket em
+threads (chunk 64KiB, fallback p/ pipe atual onde splice
+indisponivel/falhar, idle timeout e half-close
+preservados); integra so com integridade exata
+(SHA-256) e mediana melhor nas 2 rodadas, senao negativo
+registrado e default intacto. PIR completo: A/B mesma
+fixture N=1024/R=4096 entre answer atual, precompute
+bloco-4 nas 2 replicas (cap memoria declarado) e
+respostas A/B em paralelo (threads); integra opt-in so
+com correcao exata vs registro e mediana melhor nas 2
+rodadas; custo de memoria/setup declarado. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ. Bounds:
+loopback, relay cru sem cripto, PIR em processo sem
+rede/TLS. Reprovacao mesmo destaque. 43/29 mantidos,
+sem modulos/test files novos, sem workflow, README
+publico sem titularidade, AGPL provavel nao aplicada,
+cobranca nao implementada, doacoes anonimas registradas.
+Abaixo=reprovado.
+
+## Ciclos 1348-1367 + benchmark 95%: veredito (2026-12-14)
+1348 fechar ativo do meio, fallback exato. 1349
+contexto-2 limit=0 ValueError sem efeito. 1350
+socioestratigrafia/sociostratigraphy vestido recusado.
+1351 queratoglobo/keratoglobus recusados. 1352 t
+multiplo de 313 recusado puro/hibrido. 1353 fechar
+pinado remove tab exato. 1354 previous desconhecido
+ordem-1 exato. 1355 etnoestratigrafia/
+ethnostratigraphy vestido recusado. 1356 megalocornea
+recusada. 1357 rho congruente a 21 mod 233 recusado
+puro/hibrido. 1358 unpin sem tab ValueError intacto.
+1359 prefetch budget=0 sem fetch. 1360
+arqueoestratigrafia/archaeostratigraphy vestido
+recusado. 1361 esclerocornea/sclerocornea recusadas.
+1362 t periodo 59 exato recusado puro/hibrido. 1363
+focus repetido idempotente. 1364 auto-loop ordem exata.
+1365 zooestratigrafia/zoostratigraphy vestido recusado.
+1366 queratocone recusado. 1367 rho congruente a 22
+mod 233 recusado puro/hibrido.
+Testes: 1348-1367 20/20; test_simulator 1282/1283
+local (1 erro pre-existente de ambiente: cryptography
+ausente, arquivo nao tocado); test_pir_two_server +
+test_local_benchmark 25/25 (inclui pipeline splice
+integridade SHA-256 256KiB e loopback-only).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas, CPU compartilhada com outros
+projetos (variancia extrema, trials 85-1828 Mbps):
+rede direto 1308,2/776,5 Mbps mediana vs 3 relays
+asyncio 88,0/108,9 Mbps = 0,067x/0,140x e vs 3 relays
+splice 627,4/487,2 Mbps = 0,480x/0,627x (limiar
+>=0,95x); RTT p50 direto 0,053/0,038 ms vs asyncio
+0,390/0,325 ms vs splice 0,151/0,156 ms. PIR fetch
+direto 0,0002/0,0003 ms (piso do timer) vs PIR 2
+servidores N=1024/R=4096 0,4999/0,8712 ms. Bounds:
+loopback, relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS; nao claim WAN/producao/
+velocidade.
+Ataque relay pipeline, medido: splice(2) zero-copy
+socket->pipe->socket em threads (poll p/ idle timeout,
+half-close, cap 128, fallback threaded sem splice)
+foi 7,1x/4,5x o throughput mediano do pipe asyncio e
+RTT menor nas 2 rodadas, integridade SHA-256 exata:
+integrado opt-in (--pipeline splice), default asyncio
+intacto; ainda assim 0,48-0,63x do direto nesta
+fixture/CPU -- gargalo segue relay/loopback/CPU, nao
+claim. Proximo: avaliar splice como default do relay
+de teste + batching de celulas com cripto real.
+Ataque PIR completo, medido e NAO integrado: plano com
+precompute bloco-4 (16 MiB/replica, setup pago 1x)
+deu 0,5277/0,7415 ms vs plain 0,4999/0,8712 ms --
+pior numa rodada, melhor noutra; criterio pre-fixado
+(melhor nas 2) nao cumprido, integracao revertida,
+negativo/misto registrado. Respostas A/B em threads:
+2,788/2,946 ms, muito pior (GIL), descartado.
+Memoria fixture pre-fixada (copias PIR mais pesadas
+nesta rodada): RSS pico 85,8 MiB (limiar <=128) e heap
+Python pico 17,7 MiB (limiar <=64): dentro do limiar
+nesta fixture local, nao claim de produto.
+Doacoes anonimas seguem registradas no README (sem
+implementar canal/cobranca, sem titularidade publica).
+43/29. AGPL provavel nao aplicada, cobranca nao
+implementada. Sem claim anonimato/privacidade/
+velocidade/ZK/PQ.
