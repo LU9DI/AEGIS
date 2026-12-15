@@ -9946,3 +9946,161 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([251 * pat[i] for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1148_surface_focus_second_pin_third(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        tc = s.pin_tab(c); s.focus(b)
+        self.assertEqual(s.spaces(), (a, b, c))
+        self.assertEqual(s.tabs(), (tc,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1149_offline_search_common_token_exact_order(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        beta = ContentItem("aurix:beta", "Beta", "rio comum", ())
+        alfa = ContentItem("aurix:alfa", "Alfa", "mar comum", ())
+        gama = ContentItem("aurix:gama", "Gama", "montanha", ())
+        e = OfflineFirstEngine((beta, gama, alfa))
+        self.assertEqual(e.search("comum"), (alfa, beta))
+
+    def test_1150_namespace_short_hidrografia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metahidrografia", "hydrographymeta"))
+        self.assertEqual(normalize_alias("lojahydrography"),
+                         "lojahydrography")
+
+    def test_1151_overlay_epiphora_labelled(self):
+        self._overlay_bad(
+            ("epifora: exemplo", "epiphora: exemplo"),
+            "a epifora do personagem esta no livro")
+
+    def test_1152_pq_ml_kem_coeffs_multiple241(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [241 * ((37 * i) % 13 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1153_surface_unpin_middle_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        ta = s.pin_tab(a); s.pin_tab(b); tc = s.pin_tab(c)
+        s.unpin_tab(b)
+        self.assertEqual(s.spaces(), (a, b, c))
+        self.assertEqual(s.tabs(), (ta, tc))
+        self.assertEqual(s.active_space, c)
+
+    def test_1154_offline_overwrite_same_ref_order_search(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        old = ContentItem("aurix:alfa", "Alfa", "tokenvelho", ())
+        beta = ContentItem("aurix:beta", "Beta", "outro", ())
+        new = ContentItem("aurix:alfa", "Alfa", "tokennovo", ())
+        e = OfflineFirstEngine((old, beta)); e.put(new)
+        self.assertEqual(e.refs(), ("aurix:alfa", "aurix:beta"))
+        self.assertEqual(e.fetch("aurix:alfa"), new)
+        self.assertEqual(e.search("tokenvelho"), ())
+        self.assertEqual(e.search("tokennovo"), (new,))
+
+    def test_1155_namespace_short_zoogeografia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(("metazoogeografia", "zoogeographymeta"))
+        self.assertEqual(normalize_alias("lojazoogeography"),
+                         "lojazoogeography")
+
+    def test_1156_overlay_canaliculitis_labelled(self):
+        self._overlay_bad(
+            ("canaliculite: exemplo", "canaliculitis: exemplo"),
+            "a canaliculite do personagem esta no livro")
+
+    def test_1157_pq_ml_kem_rho_congruent1_mod251(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([252 if pat[i] else 1 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1158_surface_close_active_third_pinned(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        ta = s.pin_tab(a); s.pin_tab(c); s.focus(c)
+        s.close_space(c)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1159_offline_draft_overwrite_keeps_other(self):
+        from anonlab.model import OfflineFirstEngine
+        e = OfflineFirstEngine()
+        e.save_draft("aurix:nota", "primeiro")
+        e.save_draft("aurix:outra", "intacto")
+        e.save_draft("aurix:nota", "segundo")
+        self.assertEqual(e.draft("aurix:nota"), "segundo")
+        self.assertEqual(e.draft("aurix:outra"), "intacto")
+
+    def test_1160_namespace_short_antropogeografia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaantropogeografia", "anthropogeographymeta"))
+        self.assertEqual(normalize_alias("lojaanthropogeography"),
+                         "lojaanthropogeography")
+
+    def test_1161_overlay_conjunctivochalasis_labelled(self):
+        self._overlay_bad(
+            ("conjuntivocalaze: exemplo",
+             "conjunctivochalasis: exemplo"),
+            "a conjuntivocalaze do personagem esta no livro")
+
+    def test_1162_pq_ml_kem_coeffs_period49(self):
+        pat = [101, 2002, 303, 2404, 505, 2606, 707, 2808,
+               909, 1111, 1313, 1717, 1919, 2121, 2323, 2525,
+               2727, 2929, 3131, 1515, 171, 2222, 333, 1234,
+               777, 999, 555, 444, 2468, 864, 1357, 975, 111,
+               222, 123, 321, 432, 654, 987, 1111, 2222, 3141,
+               2718, 1618, 2026, 2027, 1359, 246, 135, 864, 2901]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 49]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1163_surface_unpin_without_tab_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        with self.assertRaises(ValueError):
+            s.unpin_tab(a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        s.unpin_tab(b); self.assertEqual(s.tabs(), ())
+
+    def test_1164_offline_prefetch_duplicate_link_once(self):
+        from anonlab.model import ContentItem, OfflineFirstEngine
+        alvo = ContentItem("aurix:alfa", "Alfa", "um", ())
+        guia = ContentItem("aurix:guia", "Guia", "texto",
+                           ("aurix:alfa", "aurix:alfa"))
+        e = OfflineFirstEngine((guia,))
+        fonte = OfflineFirstEngine((alvo,))
+        self.assertEqual(e.prefetch(fonte, "aurix:guia"), 1)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:alfa"))
+        self.assertEqual(e.fetch("aurix:alfa"), alvo)
+
+    def test_1165_namespace_short_fitossociologia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafitossociologia", "phytosociologymeta"))
+        self.assertEqual(normalize_alias("lojaphytosociology"),
+                         "lojaphytosociology")
+
+    def test_1166_overlay_dacryostenosis_labelled(self):
+        self._overlay_bad(
+            ("dacrioestenose: exemplo", "dacryostenosis: exemplo"),
+            "a dacrioestenose do personagem esta no livro")
+
+    def test_1167_pq_ml_kem_rho_congruent2_mod251(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([253 if pat[i] else 2 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

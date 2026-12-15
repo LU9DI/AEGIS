@@ -8228,3 +8228,81 @@ Testes: 1128-1147 20/20; test_simulator 1053/1054 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1148-1167: limiares pre-fixados (2026-12-14, antes de implementar)
+1148 superficie: tres spaces, pin terceiro, focus segundo,
+tabs/spaces/active exatos.
+1149 offline: busca token comum retorna dois itens em
+ordem exata de ref; item sem token fora.
+1150 namespace: curto + hidrografia/hydrography
+(metahidrografia, hydrographymeta) recusado;
+lojahydrography ok.
+1151 overlay: epifora/epiphora rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1152 PQ (sem claim PQ): coeficientes t multiplos de 241
+recusados puro/hibrido; legitimo valida.
+1153 superficie: pin nos tres, unpin meio, tabs restantes
+exatos, spaces/active intactos.
+1154 offline: sobrescrever mesma ref mantem ordem,
+fetch novo exato, token antigo sem hit, novo com hit.
+1155 namespace: curto + zoogeografia/zoogeography
+(metazoogeografia, zoogeographymeta) recusado;
+lojazoogeography ok.
+1156 overlay: canaliculite/canaliculitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1157 PQ (sem claim PQ): rho todos congruentes a 1 mod 251
+({1,252}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1158 superficie: fechar terceiro ativo e pinado, active
+volta ao primeiro restante, spaces/tabs exatos.
+1159 offline: sobrescrever draft exato, outro draft
+intacto.
+1160 namespace: curto + antropogeografia/anthropogeography
+(metaantropogeografia, anthropogeographymeta) recusado;
+lojaanthropogeography ok.
+1161 overlay: conjuntivocalaze/conjunctivochalasis
+rotulado recusado paste+confirmacao; legitimo passa.
+1162 PQ (sem claim PQ): coeficientes t periodo 49 exato
+recusados puro/hibrido; legitimo valida.
+1163 superficie: unpin sem tab ValueError, spaces/tabs/
+active intactos; unpin legitimo depois funciona.
+1164 offline: prefetch com link duplicado busca uma vez,
+contagem 1 e refs exatas.
+1165 namespace: curto + fitossociologia/phytosociology
+(metafitossociologia, phytosociologymeta) recusado;
+lojaphytosociology ok.
+1166 overlay: dacrioestenose/dacryostenosis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1167 PQ (sem claim PQ): rho todos congruentes a 2 mod 251
+({2,253}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1148-1167: veredito (2026-12-14)
+1148 focus segundo, pin terceiro intacto. 1149 busca
+token comum ordem exata. 1150 hidrografia/hydrography
+vestido recusado. 1151 epifora/epiphora recusados.
+1152 t multiplo de 241 recusado puro/hibrido.
+1153 unpin meio, tabs restantes exatos. 1154 sobrescrever
+ref mantem ordem/busca exata. 1155 zoogeografia/
+zoogeography vestido recusado. 1156 canaliculite/
+canaliculitis recusados. 1157 rho congruente a 1 mod 251
+recusado puro/hibrido. 1158 fechar ativo pinado, active
+no primeiro restante. 1159 draft sobrescrito, outro
+intacto. 1160 antropogeografia/anthropogeography vestido
+recusado. 1161 conjuntivocalaze/conjunctivochalasis
+recusados. 1162 t periodo 49 exato recusado puro/hibrido
+(divisores proprios excluidos; legitimo valida).
+1163 unpin sem tab ValueError, resto intacto, unpin
+legitimo ok. 1164 prefetch link duplicado uma vez.
+1165 fitossociologia/phytosociology vestido recusado.
+1166 dacrioestenose/dacryostenosis recusados. 1167 rho
+congruente a 2 mod 251 recusado puro/hibrido.
+Testes: 1148-1167 20/20; test_simulator 1073/1074 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos;
+1 falha probabilistica pre-existente do ciclo112 numa
+rodada, 5/5 OK isolado e ausente na rodada final).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
