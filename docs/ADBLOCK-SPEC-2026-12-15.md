@@ -33,6 +33,13 @@ list. Per-site user allowlisting is local-only state.
    proxy detection and filter-list update cadence are required
    follow-ups, not claimed in the first slice.
 
+## Monetization (recorded design, not implemented)
+Block-all by default; companies may pay only for permitted,
+respectful, locally-delivered ads shown to opted-in users, or
+users subscribe for zero ads; prices anchored to market CPM,
+revenue shared with users. Full design, trust rules and risks:
+`docs/ADBLOCK-MONETIZATION-2026-12-15.md`.
+
 ## Honest boundary
 Social/video blocking is an arms race: server-side ad insertion
 (SSAI) stitches ads into the content stream where no client filter
