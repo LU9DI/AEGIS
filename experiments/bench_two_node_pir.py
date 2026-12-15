@@ -22,6 +22,14 @@ Modes, same fixtures/targets:
                        flagged in output, when no compiler).
                        Pre-registered: >=1.5x pir_fast_http
                        throughput in the same run; 95% bar unchanged.
+  direct_ka_http       direct GET over one persistent keep-alive
+                       connection (fair transport-matched baseline).
+  pir_native_ka_http   native nodes via PirKeepAliveClient: reused
+                       connections, selector dispatch. Pre-registered:
+                       >=1.5x pir_native_http throughput same run;
+                       95% bar judged vs direct_ka_http, unchanged.
+                       Persistent connection links queries to one
+                       transport session (metadata limitation).
   single_answer_inproc one replica answer() in-process (component cost;
                        alone it retrieves nothing).
 
@@ -40,7 +48,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from anonlab.pir_two_server import (  # noqa: E402
-    PirReferenceServer, build_merkle_bound_records, make_query_pair)
+    KeepAliveHttpConnection, PirKeepAliveClient, PirReferenceServer,
+    build_merkle_bound_records, make_query_pair)
 
 
 
@@ -74,6 +83,9 @@ def _node_main(kind, n, r, queue):
             fast_info = {"native": None, "error": type(exc).__name__}
 
     class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # enables keep-alive modes;
+        # per-request modes still close explicitly after each request
+
         def setup(self):
             super().setup()
             self.connection.setsockopt(6, 1, 1)  # TCP_NODELAY
@@ -224,6 +236,28 @@ def main():
         results["pir_native_http"] = stats(
             bench(pir_native, samples), 2 * ((n + 7) // 8 + r))
 
+        # Keep-alive transport slice (pre-registered in
+        # AEGIS-PIR-TRANSPORT-2026-12-15.md): persistent connections,
+        # selector dispatch; direct baseline over the SAME transport
+        # so the 95% bar is judged keep-alive vs keep-alive.
+        ka_direct = KeepAliveHttpConnection("127.0.0.1", port_a)
+        try:
+            def direct_ka(i):
+                assert ka_direct.request(
+                    "GET", f"/record/{targets[i]}", b"", r) == records[targets[i]]
+            results["direct_ka_http"] = stats(bench(direct_ka, samples), r)
+        finally:
+            ka_direct.close()
+        ka_client = PirKeepAliveClient(
+            (("127.0.0.1", port_na), ("127.0.0.1", port_nb)), n, r)
+        try:
+            def pir_native_ka(i):
+                assert ka_client.fetch(targets[i]) == records[targets[i]]
+            results["pir_native_ka_http"] = stats(
+                bench(pir_native_ka, samples), 2 * ((n + 7) // 8 + r))
+        finally:
+            ka_client.close()
+
         single = PirReferenceServer(records)
         # Random masks (~half the bits set): a zero mask would take an
         # unrealistically cheap path and flatter the component cost.
@@ -270,6 +304,21 @@ def main():
             and results["pir_native_http"]["throughput_req_s"]
             >= 1.5 * fast_res["throughput_req_s"]),
         "pir_native_setup": native_info,
+        "pir_native_ka_vs_native_throughput": round(
+            results["pir_native_ka_http"]["throughput_req_s"]
+            / results["pir_native_http"]["throughput_req_s"], 4),
+        "pir_native_ka_meets_preregistered_1p5x_vs_native": bool(
+            native_info and native_info.get("native")
+            and results["pir_native_ka_http"]["throughput_req_s"]
+            >= 1.5 * results["pir_native_http"]["throughput_req_s"]),
+        "pir_native_ka_vs_direct_ka_throughput": round(
+            results["pir_native_ka_http"]["throughput_req_s"]
+            / results["direct_ka_http"]["throughput_req_s"], 4),
+        "pir_native_ka_passes_95pct_vs_direct_ka": bool(
+            results["pir_native_ka_http"]["throughput_req_s"]
+            >= 0.95 * results["direct_ka_http"]["throughput_req_s"]
+            and results["pir_native_ka_http"]["p50_ms"]
+            <= results["direct_ka_http"]["p50_ms"] / 0.95),
     }
     out = {"n": n, "record_bytes": r, "samples": samples,
            "merkle_depth": (len(aug[0]) - r) // 32,

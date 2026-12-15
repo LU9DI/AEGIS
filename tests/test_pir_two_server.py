@@ -708,8 +708,8 @@ class MerkleBoundPirTests(unittest.TestCase):
         self.assertEqual(
             set(data["results"]),
             {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
-             "pir_fast_http", "pir_native_http",
-             "single_answer_inproc"})
+             "pir_fast_http", "pir_native_http", "direct_ka_http",
+             "pir_native_ka_http", "single_answer_inproc"})
 
 
 class PirFastAnswerTests(unittest.TestCase):
@@ -790,3 +790,68 @@ class PirFastAnswerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             big.precompute_native_blocks(8)
         self.assertEqual(big.precompute_native_blocks(5), 65_536_000)
+
+
+class PirKeepAliveClientTests(unittest.TestCase):
+    """Persistent-connection transport: exactness, reuse, fail-closed."""
+
+    def _serve(self, records, connections, bad_length=False):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        pir = PirReferenceServer(records)
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                super().setup()
+                connections.append(1)
+
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                mask = self.rfile.read(int(self.headers["Content-Length"]))
+                body = pir.answer(mask)
+                if bad_length:
+                    body = body + b"x"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def test_fetch_exact_and_reuses_one_connection_per_node(self):
+        from anonlab.pir_two_server import PirKeepAliveClient
+        records = [bytes([i]) * 64 for i in range(50)]
+        conns_a, conns_b = [], []
+        pa = self._serve(records, conns_a)
+        pb = self._serve(records, conns_b)
+        with PirKeepAliveClient(
+                (("127.0.0.1", pa), ("127.0.0.1", pb)), 50, 64) as client:
+            for idx in (0, 1, 49, 25, 25):
+                self.assertEqual(client.fetch(idx), records[idx])
+        self.assertEqual((len(conns_a), len(conns_b)), (1, 1))
+
+    def test_same_endpoint_refused(self):
+        from anonlab.pir_two_server import PirKeepAliveClient
+        with self.assertRaises(ValueError):
+            PirKeepAliveClient(
+                (("127.0.0.1", 9), ("127.0.0.1", 9)), 50, 64)
+
+    def test_bad_length_fails_closed_and_client_not_reused(self):
+        from anonlab.pir_two_server import (
+            PirKeepAliveClient, PirTransportError)
+        records = [bytes([i]) * 64 for i in range(50)]
+        pa = self._serve(records, [], bad_length=True)
+        pb = self._serve(records, [])
+        client = PirKeepAliveClient(
+            (("127.0.0.1", pa), ("127.0.0.1", pb)), 50, 64)
+        with self.assertRaises(PirTransportError):
+            client.fetch(3)
+        with self.assertRaises(PirTransportError):
+            client.fetch(3)

@@ -1177,3 +1177,227 @@ def retrieve_two_server_pir_merkle_checked(
         raise PirCanaryError(
             "Merkle verification failed; record withheld")
     return PirMerkleTransfer(record=record, proof_bytes=len(path), depth=depth)
+
+
+class PirTransportError(RuntimeError):
+    """Keep-alive PIR transport failed; connection is unusable after."""
+
+
+class _KaConn:
+    """One persistent HTTP/1.1 connection, strict response framing."""
+
+    __slots__ = ("sock", "buf", "host_header")
+
+    def __init__(self, host: str, port: int, timeout: float):
+        import socket
+        self.host_header = f"{host}:{port}"
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.setblocking(False)
+        self.buf = bytearray()
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _ka_send_all(conns, payloads, deadline: float) -> None:
+    import select
+    import time
+    pending = [(c, memoryview(p)) for c, p in zip(conns, payloads)]
+    while pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PirTransportError("keep-alive send timed out")
+        _, writable, _ = select.select(
+            [], [c.sock for c, _ in pending], [], remaining)
+        ready = set(writable)
+        nxt = []
+        for conn, view in pending:
+            if conn.sock in ready:
+                sent = conn.sock.send(view)
+                if sent == 0:
+                    raise PirTransportError("connection closed on send")
+                view = view[sent:]
+            if view:
+                nxt.append((conn, view))
+        pending = nxt
+
+
+def _ka_read_responses(conns, expected_len: int, deadline: float):
+    """Read one exact-length 200 response per conn, in parallel.
+
+    Fail closed on any framing deviation (status, Content-Length,
+    Transfer-Encoding, trailing bytes): a desynced keep-alive stream
+    must never be reused, and masks are never replayed on retry.
+    """
+    import select
+    import time
+    bodies: dict[int, bytes] = {}
+    header_len: dict[int, int] = {}
+    pending = list(range(len(conns)))
+    for i in pending:
+        if conns[i].buf:
+            raise PirTransportError("unsolicited bytes on idle connection")
+    while pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PirTransportError("keep-alive read timed out")
+        readable, _, _ = select.select(
+            [conns[i].sock for i in pending], [], [], remaining)
+        ready = set(readable)
+        nxt = []
+        for i in pending:
+            conn = conns[i]
+            if conn.sock in ready:
+                chunk = conn.sock.recv(65536)
+                if not chunk:
+                    raise PirTransportError("connection closed by peer")
+                conn.buf += chunk
+            if i not in header_len:
+                end = conn.buf.find(b"\r\n\r\n")
+                if end < 0:
+                    if len(conn.buf) > 8192:
+                        raise PirTransportError("response headers too large")
+                    nxt.append(i)
+                    continue
+                head = bytes(conn.buf[:end]).decode("latin-1")
+                lines = head.split("\r\n")
+                if not lines[0].startswith("HTTP/1.1 200"):
+                    raise PirTransportError(
+                        f"unexpected status line: {lines[0]!r}")
+                lengths = [ln.split(":", 1)[1].strip() for ln in lines[1:]
+                           if ln.lower().startswith("content-length:")]
+                if len(lengths) != 1 or lengths[0] != str(expected_len):
+                    raise PirTransportError(
+                        f"Content-Length {lengths} != {expected_len}")
+                if any(ln.lower().startswith("transfer-encoding:")
+                       for ln in lines[1:]):
+                    raise PirTransportError("Transfer-Encoding not accepted")
+                header_len[i] = end + 4
+            total = header_len[i] + expected_len
+            if len(conn.buf) > total:
+                raise PirTransportError("trailing bytes after response body")
+            if len(conn.buf) < total:
+                nxt.append(i)
+            else:
+                bodies[i] = bytes(conn.buf[header_len[i]:total])
+                conn.buf.clear()
+        pending = nxt
+    return [bodies[i] for i in range(len(conns))]
+
+
+class KeepAliveHttpConnection:
+    """Single persistent HTTP/1.1 connection (baseline/utility).
+
+    Same strict framing as the PIR client, so a direct-HTTP baseline
+    measured through it pays the same transport cost class.
+    """
+
+    def __init__(self, host: str, port: int, *, timeout: float = 30.0):
+        self._conn = _KaConn(host, port, timeout)
+        self._timeout = timeout
+        self._broken = False
+
+    def request(self, method: str, path: str, body: bytes,
+                expected_len: int) -> bytes:
+        import time
+        if self._broken:
+            raise PirTransportError("connection already failed; not reused")
+        head = (f"{method} {path} HTTP/1.1\r\n"
+                f"Host: {self._conn.host_header}\r\n"
+                f"Content-Length: {len(body)}\r\n\r\n").encode("latin-1")
+        try:
+            deadline = time.monotonic() + self._timeout
+            _ka_send_all([self._conn], [head + body], deadline)
+            return _ka_read_responses(
+                [self._conn], expected_len, deadline)[0]
+        except (PirTransportError, OSError) as exc:
+            self._broken = True
+            self._conn.close()
+            if isinstance(exc, PirTransportError):
+                raise
+            raise PirTransportError(str(exc)) from exc
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class PirKeepAliveClient:
+    """Opt-in persistent-connection two-node PIR client.
+
+    Removes per-request TCP connect/close, server thread spawn and
+    client thread-pool wakeups: one reused HTTP/1.1 connection per
+    node, both masks dispatched in parallel from one thread via
+    select. Same masks/wire/answers/model as the per-request path.
+
+    LIMITATION: a persistent connection links successive queries to
+    one transport session (metadata), even though each mask is
+    individually uniform. Deploy only over an already-anonymous
+    persistent channel (e.g. a circuit) or with explicit acceptance
+    of session linkage. No anonymity/ZK/verifiability claim. On any
+    transport error both connections are closed and the client is
+    unusable; masks are never silently replayed.
+    """
+
+    def __init__(self, endpoints, item_count: int, record_bytes: int,
+                 *, path: str = "/pir", timeout: float = 30.0):
+        endpoints = tuple(endpoints)
+        if len(endpoints) != 2 or endpoints[0] == endpoints[1]:
+            raise ValueError(
+                "need two distinct replica endpoints; one endpoint "
+                "receiving both masks recovers the target index")
+        _mask_size(item_count)  # validates range/type
+        if not isinstance(record_bytes, int) \
+                or isinstance(record_bytes, bool) \
+                or not 1 <= record_bytes <= MAX_RECORD_BYTES:
+            raise ValueError("record_bytes out of range")
+        self.item_count = item_count
+        self.record_bytes = record_bytes
+        self._path = path
+        self._timeout = timeout
+        self._conns = [_KaConn(host, port, timeout)
+                       for host, port in endpoints]
+        self._broken = False
+
+    def fetch(self, target_index: int) -> bytes:
+        import time
+        if self._broken:
+            raise PirTransportError("client already failed; not reused")
+        query_a, query_b = make_query_pair(self.item_count, target_index)
+        payloads = []
+        for conn, query in zip(self._conns, (query_a, query_b)):
+            head = (f"POST {self._path} HTTP/1.1\r\n"
+                    f"Host: {conn.host_header}\r\n"
+                    f"Content-Length: {len(query)}\r\n\r\n").encode("latin-1")
+            payloads.append(head + query)
+        try:
+            deadline = time.monotonic() + self._timeout
+            _ka_send_all(self._conns, payloads, deadline)
+            ans_a, ans_b = _ka_read_responses(
+                self._conns, self.record_bytes, deadline)
+        except (PirTransportError, OSError) as exc:
+            self._broken = True
+            self.close()
+            if isinstance(exc, PirTransportError):
+                raise
+            raise PirTransportError(str(exc)) from exc
+        return _xor_bytes(ans_a, ans_b)
+
+    def close(self) -> None:
+        for conn in self._conns:
+            conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
