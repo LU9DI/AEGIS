@@ -34,10 +34,11 @@ list. Per-site user allowlisting is local-only state.
    follow-ups, not claimed in the first slice.
 
 ## Monetization (recorded design, not implemented)
-Block-all by default; companies may pay only for permitted,
-respectful, locally-delivered ads shown to opted-in users, or
-users subscribe for zero ads; prices anchored to market CPM,
-revenue shared with users. Full design, trust rules and risks:
+Block-all by default; the user never pays. Companies pay --
+per permitted display or a monthly company subscription -- only
+for respectful, locally-delivered ads shown to opted-in users,
+priced from the CPM range of their segment/format/country.
+Full design, trust rules and risks:
 `docs/ADBLOCK-MONETIZATION-2026-12-15.md`.
 
 ## Honest boundary
