@@ -103,6 +103,20 @@ The threat model and implementation must address at least:
 
 Use relays, batching, delayed issuance/redemption, or other mitigations only after their own threat and operational analysis. Blind signatures reduce linkability under defined assumptions; they do not by themselves guarantee anonymity against timing, IP, collusion, or endpoint compromise.
 
+### Free-tier quality and non-coercion guarantee
+
+The Free tier is a complete, genuinely useful product tier—not a deliberately weakened trial designed to force subscription. Pro is an optional addition for users who want its additional capabilities.
+
+The following are product invariants:
+- Core privacy protections, tracker blocking, essential security controls, and normal browsing functionality must not be withheld from Free solely to create upgrade pressure.
+- AEGIS must not deliberately degrade Free performance, reliability, privacy, usability, update access, or support for the purpose of inducing Pro subscriptions.
+- Free users retain an effective, revocable choice to receive no AEGIS-sponsored placements. A Pro subscription is not required to opt out of advertising.
+- Advertisers cannot purchase exceptions to blocking, tracking protections, or user privacy choices.
+- Pro may add premium capabilities and guarantee suppression of AEGIS-sponsored inventory, including for users who otherwise opted into that optional inventory. It must not be the only route to basic privacy or an ad-free browsing experience.
+- Any Free/Pro limits must be technically justified (for example, bounded infrastructure quotas), proportionate, disclosed in advance, and not designed as artificial friction. Changes require documented product and privacy review.
+
+No experiment, pricing decision, growth target, or advertiser agreement may override these invariants without an explicit, publicly documented policy revision.
+
 ### Payment privacy as a first-class requirement
 
 Payment privacy must be designed to approach the privacy guarantees of the AEGIS network. AEGIS should minimize the identity and transaction data it receives, retain no unnecessary payment-to-network linkage, and avoid creating a central subscriber identity that can be correlated with browsing activity.
