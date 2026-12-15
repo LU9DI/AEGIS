@@ -610,7 +610,11 @@ def normalize_alias(alias: object) -> str:
                  "hidrografia", "hydrography",  # 1150
                  "zoogeografia", "zoogeography",  # 1155
                  "antropogeografia", "anthropogeography",  # 1160
-                 "fitossociologia", "phytosociology")  # 1165
+                 "fitossociologia", "phytosociology",  # 1165
+                 "geoestatistica", "geostatistics",  # 1170
+                 "corologia", "chorology",  # 1175
+                 "geobotanica", "geobotany",  # 1180
+                 "etnogeografia", "ethnogeography")  # 1185
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1086,7 +1090,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:epifora|epiphora)\s*[:=]\s*\S+"  # 1151
     r"|\b(?:canaliculite|canaliculitis)\s*[:=]\s*\S+"  # 1156
     r"|\b(?:conjuntivocalaze|conjunctivochalasis)\s*[:=]\s*\S+"  # 1161
-    r"|\b(?:dacrioestenose|dacryostenosis)\s*[:=]\s*\S+")  # 1166
+    r"|\b(?:dacrioestenose|dacryostenosis)\s*[:=]\s*\S+"  # 1166
+    r"|\b(?:ceratocone|keratoconus)\s*[:=]\s*\S+"  # 1171
+    r"|\b(?:iridociclite|iridocyclitis)\s*[:=]\s*\S+"  # 1176
+    r"|\b(?:episclerite|episcleritis)\s*[:=]\s*\S+"  # 1181
+    r"|\b(?:distiquiase|distichiasis)\s*[:=]\s*\S+")  # 1186
 
 
 @dataclass(frozen=True, slots=True)
@@ -2804,6 +2812,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 241 == 0 for c in coeffs):  # cycle 1152
         return True
+    if all(c % 257 == 0 for c in coeffs):  # cycle 1172
+        return True
+    if all(coeffs[i] == coeffs[i % 50]  # cycle 1182 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 5, 10, 25)):
+        return True
     if all(coeffs[i] == coeffs[i % 49]  # cycle 1162 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3199,6 +3215,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1167
             b % 251 == 2 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1177
+            b % 251 == 3 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1187
+            b % 251 == 4 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

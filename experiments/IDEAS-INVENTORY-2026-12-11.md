@@ -8306,3 +8306,79 @@ ausente no import de onion_relay, fora destes ciclos;
 rodada, 5/5 OK isolado e ausente na rodada final).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1168-1187: limiares pre-fixados (2026-12-14, antes de implementar)
+1168 superficie: pin primeiro+terceiro, focus primeiro,
+tabs/spaces/active exatos.
+1169 offline: busca token no titulo retorna dois itens em
+ordem exata de ref; item sem token fora.
+1170 namespace: curto + geoestatistica/geostatistics
+(metageoestatistica, geostatisticsmeta) recusado;
+lojageostatistics ok.
+1171 overlay: ceratocone/keratoconus rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1172 PQ (sem claim PQ): coeficientes t multiplos de 257
+recusados puro/hibrido; legitimo valida.
+1173 superficie: fechar meio pinado nao-ativo, active
+terceiro intacto, spaces/tabs restantes exatos.
+1174 offline: delete_draft existente True, outro intacto,
+repetir False.
+1175 namespace: curto + corologia/chorology
+(metacorologia, chorologymeta) recusado;
+lojachorology ok.
+1176 overlay: iridociclite/iridocyclitis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1177 PQ (sem claim PQ): rho todos congruentes a 3 mod 251
+({3,254}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1178 superficie: pin repetido mesmo space idempotente,
+mesmo tab id, uma tab, active intacto.
+1179 offline: fila de duas acoes, flush entrega na ordem
+exata e esvazia a fila.
+1180 namespace: curto + geobotanica/geobotany
+(metageobotanica, geobotanymeta) recusado;
+lojageobotany ok.
+1181 overlay: episclerite/episcleritis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1182 PQ (sem claim PQ): coeficientes t periodo 50 exato
+recusados puro/hibrido; legitimo valida.
+1183 superficie: focus desconhecido ValueError,
+spaces/tabs/active intactos; focus legitimo depois ok.
+1184 offline: prefetch com link ja em cache nao consome
+budget=1 e busca o link faltante, contagem 1, refs exatas.
+1185 namespace: curto + etnogeografia/ethnogeography
+(metaetnogeografia, ethnogeographymeta) recusado;
+lojaethnogeography ok.
+1186 overlay: distiquiase/distichiasis rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1187 PQ (sem claim PQ): rho todos congruentes a 4 mod 251
+({4,255}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1168-1187: veredito (2026-12-14)
+1168 pin primeiro+terceiro, focus primeiro exato. 1169
+busca token no titulo ordem exata. 1170 geoestatistica/
+geostatistics vestido recusado. 1171 ceratocone/
+keratoconus recusados. 1172 t multiplo de 257 recusado
+puro/hibrido. 1173 fechar meio pinado, active terceiro
+intacto. 1174 delete_draft True/False, outro intacto.
+1175 corologia/chorology vestido recusado. 1176
+iridociclite/iridocyclitis recusados. 1177 rho
+congruente a 3 mod 251 recusado puro/hibrido. 1178 pin
+repetido idempotente. 1179 flush duas acoes ordem exata.
+1180 geobotanica/geobotany vestido recusado. 1181
+episclerite/episcleritis recusados. 1182 t periodo 50
+exato recusado puro/hibrido (divisores proprios
+excluidos; legitimo valida). 1183 focus desconhecido
+ValueError, resto intacto, focus legitimo ok. 1184
+prefetch link em cache nao consome budget. 1185
+etnogeografia/ethnogeography vestido recusado. 1186
+distiquiase/distichiasis recusados. 1187 rho congruente
+a 4 mod 251 recusado puro/hibrido.
+Testes: 1168-1187 20/20; test_simulator 1093/1094 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
