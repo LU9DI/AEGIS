@@ -64,6 +64,51 @@ The product may offer a higher-priced, deliberately selective premium subscripti
 
 **Important product consistency issue:** the existing rule above already gives every free user who opts out a zero-ad experience. Therefore, ad removal alone cannot honestly be marketed as the unique benefit of Pro while that rule remains unchanged. The free-tier opt-out must not be weakened merely to manufacture demand for Pro. Before pricing or launch, AEGIS must define additional premium benefits and explain precisely what the stronger Pro guarantee adds beyond the existing free opt-out. This is an open product decision, not permission to show ads to users who have opted out.
 
+### Dual-sided funding and premium capability model
+
+AEGIS may pursue two independent, optional revenue streams:
+
+- **B2B advertiser revenue:** eligible companies pay for reviewed placements in the separate AEGIS-controlled inventory. This buys access to a permitted placement opportunity, never access to a person, a profile, a device identity, or an exception to protection.
+- **B2C subscription revenue:** users may subscribe to AEGIS Pro for additional capacity and advanced capabilities. The subscription must not be required for baseline privacy, tracker blocking, or core browser functionality.
+
+The free experience remains zero-ad when the user opts out. AEGIS must not weaken or remove that choice to manufacture demand for Pro. Accordingly, "zero ads" is a Pro guarantee against advertiser-funded placements even if the user has otherwise enabled the free advertising channel; it is not the sole justification for the subscription.
+
+#### Candidate Pro capabilities (not yet approved for implementation)
+
+Potential premium value may include:
+- higher quotas for user-defined domain rules, custom allow/deny lists, and managed domain profiles;
+- expanded encrypted synchronization, device slots, profiles, backup and restore;
+- higher but explicitly bounded PIR request quotas, subject to capacity and privacy review;
+- advanced local diagnostics, per-domain controls, and automation;
+- additional storage or configuration capacity where the cost model supports it.
+
+These are candidates only. Exact free/Pro limits, pricing, service levels, and feature bundles require product research, cost modelling, abuse analysis, and separate approval. Baseline protection must remain effective and useful on the free tier.
+
+#### Infrastructure fairness and anonymity constraints
+
+A Pro subscription must not automatically imply lower latency, preferential routing, dedicated TEE placement, or priority over free users. Such differentiation can create observable traffic classes, reduce effective anonymity sets, or degrade fairness. Any differentiated resource allocation requires a separate threat model and experiments covering network-visible timing, packet sizes, request cadence, queueing, enclave/operator selection, and cross-layer correlation. Until those results exist, describe Pro capacity as higher bounded quotas or management features—not as guaranteed faster or more anonymous transport.
+
+### Billing unlinkability and anonymous entitlement
+
+Payment processors and legally required billing records may know the payer's identity. The AEGIS data plane must not receive that identity or a stable account identifier that links billing to browsing activity.
+
+A candidate architecture is an issuer/redemption split using blind-signed, short-lived, audience- and scope-bound entitlement tokens (for example, a Privacy Pass-style design), with token issuance separated from anonymous redemption. This is a design direction, not a claim that a particular protocol or implementation is already selected or secure.
+
+The threat model and implementation must address at least:
+- timing and network-metadata correlation between payment, token issuance, and redemption;
+- IP address exposure, logging, telemetry, device identifiers, account recovery, and support workflows;
+- token replay, double spending, theft, transferability, expiry, revocation, quota enforcement, and issuer compromise;
+- batch issuance/redemption, minimum anonymity cohorts, and whether token uniqueness or redemption endpoints become linkable;
+- separation of billing records, entitlement issuance, ad selection, PIR services, and transport operations, including staff access and retention.
+
+Use relays, batching, delayed issuance/redemption, or other mitigations only after their own threat and operational analysis. Blind signatures reduce linkability under defined assumptions; they do not by themselves guarantee anonymity against timing, IP, collusion, or endpoint compromise.
+
+### Cross-tier network indistinguishability
+
+Free and Pro clients should use the same public catalog/manifest update schedule, batch structure, and network-visible ad-catalog retrieval behavior, independent of whether a creative is rendered locally. Pro suppression should occur in the local rendering/selection layer; no per-user "Pro catalog" or ad-view callback may be sent to the network.
+
+This requirement must be tested, not assumed. Compare packet sizes, timing distributions, connection patterns, cache behavior, retries, and update cadence across tiers under realistic network conditions. If identical behavior is not practical, document the residual classifier advantage and do not claim that plan status is hidden. Avoid sending Pro status, subscriber identifiers, or per-user entitlement tokens to advertiser systems.
+
 ### Draft technical standard for any future permitted creative
 
 This is a **design-time constraint**, not authorization to launch an ad marketplace. No paid placement may be served until the prerequisites below are implemented and independently reviewed.
