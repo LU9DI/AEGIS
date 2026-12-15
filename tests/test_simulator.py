@@ -11671,3 +11671,113 @@ class Cycles120To124Tests(unittest.TestCase):
             sum(ledger.redeem(t) for t in tokens), 100)
         self.assertEqual(
             sum(ledger.redeem(t) for t in tokens), 0)
+
+    def test_identity_recovery_phrase_and_key_file(self):
+        """Pre-fixed: 100/100 exact, 100/100 tamper refused."""
+        import random as _random
+        from anonlab.model import (
+            export_identity_key_file, identity_recovery_phrase,
+            import_identity_key_file,
+            recover_identity_from_phrase)
+        rng = _random.Random(20261214)
+        refused = 0
+        for _ in range(100):
+            key = rng.randbytes(32)
+            phrase = identity_recovery_phrase(key)
+            self.assertEqual(
+                recover_identity_from_phrase(phrase), key)
+            self.assertEqual(import_identity_key_file(
+                export_identity_key_file(key)), key)
+            words = phrase.split()
+            words[0] = ("bala" if words[0] != "bala" else "bele")
+            try:
+                recover_identity_from_phrase(" ".join(words))
+            except ValueError:
+                refused += 1
+        self.assertEqual(refused, 100)
+        key = bytes([3]) * 32
+        text = export_identity_key_file(key)
+        with self.assertRaises(ValueError):
+            import_identity_key_file(
+                text.replace("checksum: ", "checksum: 0", 1)
+                if "checksum: 0" not in text else
+                text.replace("checksum: 0", "checksum: 1", 1))
+        with self.assertRaises(ValueError):
+            identity_recovery_phrase(b"short")
+        with self.assertRaises(ValueError):
+            recover_identity_from_phrase("palavra errada aqui")
+
+    def test_domain_name_expiry_proof_of_life(self):
+        from anonlab.model import (
+            NAME_RELEASE_SECONDS, PROOF_OF_LIFE_SECONDS,
+            DomainNameLease)
+        lease = DomainNameLease()
+        owner, other = bytes([1]) * 32, bytes([2]) * 32
+        t0 = 1_000_000
+        self.assertTrue(lease.register(
+            "minha-loja", owner, now=t0))
+        self.assertFalse(lease.register(
+            "minha-loja", other, now=t0 + 1))
+        # Just under 6 months: active. At 6 months:
+        # inactive/warned, still not released or taken.
+        self.assertEqual(lease.status(
+            "minha-loja", now=t0 + PROOF_OF_LIFE_SECONDS - 1),
+            "active")
+        self.assertEqual(lease.status(
+            "minha-loja", now=t0 + PROOF_OF_LIFE_SECONDS),
+            "inactive")
+        self.assertFalse(lease.register(
+            "minha-loja", other,
+            now=t0 + PROOF_OF_LIFE_SECONDS))
+        # Heartbeat only from owner, renews the lease.
+        self.assertFalse(lease.heartbeat(
+            "minha-loja", other,
+            now=t0 + PROOF_OF_LIFE_SECONDS))
+        self.assertTrue(lease.heartbeat(
+            "minha-loja", owner,
+            now=t0 + PROOF_OF_LIFE_SECONDS))
+        self.assertEqual(lease.status(
+            "minha-loja",
+            now=t0 + PROOF_OF_LIFE_SECONDS
+            + PROOF_OF_LIFE_SECONDS - 1), "active")
+        # One year without heartbeat: released, retaken.
+        t1 = t0 + PROOF_OF_LIFE_SECONDS + NAME_RELEASE_SECONDS
+        self.assertEqual(lease.status("minha-loja", now=t1 - 1),
+                         "inactive")
+        self.assertEqual(lease.status("minha-loja", now=t1),
+                         "released")
+        self.assertIsNone(lease.owner("minha-loja", now=t1))
+        self.assertFalse(lease.heartbeat(
+            "minha-loja", owner, now=t1))
+        self.assertTrue(lease.register(
+            "minha-loja", other, now=t1))
+        self.assertEqual(lease.owner("minha-loja", now=t1), other)
+
+    def test_homograph_visual_imitation_alerts(self):
+        """Pre-fixed: >=19/20 planted alerted, 0/20 false."""
+        from anonlab.model import homograph_alerts
+        existing = ("minhaloja", "padaria", "mercado",
+                    "farmacia", "livraria")
+        planted = (
+            "minha1oja", "minhal0ja", "rninhaloja",
+            "minhalojaa", "minhaloj", "padar1a", "padariaa",
+            "paderia", "mercadoo", "rnercado", "merc4do",
+            "farmaciaa", "farrnacia", "farmaci", "livrariaa",
+            "livrar1a", "1ivraria", "minhaloj\u0430",
+            "pad\u0430ria", "mercad\u043e")
+        alerted = sum(bool(homograph_alerts(p, existing))
+                      for p in planted)
+        self.assertGreaterEqual(alerted, 19)
+        legit = (
+            "sapataria", "oficina", "bicicletaria", "floricultura",
+            "papelaria", "sorveteria", "hamburgueria", "pizzaria",
+            "academia", "barbearia", "confeitaria", "churrascaria",
+            "veterinaria", "imobiliaria", "funilaria", "marmitaria",
+            "espetaria", "cafeteria", "doceria", "quitanda")
+        false_alerts = sum(bool(homograph_alerts(p, existing))
+                           for p in legit)
+        self.assertEqual(false_alerts, 0)
+        self.assertEqual(
+            homograph_alerts("minhaloja", existing), ())
+        self.assertIn("minhaloja",
+                      homograph_alerts("minha1oja", existing))

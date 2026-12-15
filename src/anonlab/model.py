@@ -999,6 +999,206 @@ class PremiumNameAuction:
             b.amount_units, -b.placed_at))
 
 
+# --- Identity recovery, name expiry, homograph alert (2026-12-14) ---
+# Seed-phrase words: 256 pronounceable syllable pairs (16x16),
+# one byte per word. Prototype encoding with a checksum word;
+# not BIP39 and no production-crypto claim.
+_SEED_PREFIXES = ("ba", "be", "bi", "bo", "ca", "ce", "ci", "co",
+                  "da", "de", "di", "do", "fa", "fe", "fi", "fo")
+_SEED_SUFFIXES = ("la", "le", "li", "lo", "ma", "me", "mi", "mo",
+                  "na", "ne", "ni", "no", "ra", "re", "ri", "ro")
+_SEED_WORDS = tuple(a + b for a in _SEED_PREFIXES
+                    for b in _SEED_SUFFIXES)
+_SEED_INDEX = {w: i for i, w in enumerate(_SEED_WORDS)}
+
+
+def identity_recovery_phrase(key: bytes) -> str:
+    """Seed phrase encoding a 16..64-byte identity key.
+
+    One word per key byte plus a checksum word; anyone
+    with the phrase owns the identity, so it is shown
+    once and kept offline by the user."""
+    if not isinstance(key, bytes) or not 16 <= len(key) <= 64 \
+            or not any(key):
+        raise ValueError("key must be 16..64 non-zero bytes")
+    checksum = _hashlib.shake_256(
+        b"AEGIS/recovery-phrase/v1\x00" + key).digest(1)[0]
+    return " ".join(_SEED_WORDS[b] for b in key + bytes([checksum]))
+
+
+def recover_identity_from_phrase(phrase: str) -> bytes:
+    """Exact key from a seed phrase; any error fails closed."""
+    if not isinstance(phrase, str):
+        raise ValueError("phrase must be a string")
+    words = phrase.strip().lower().split()
+    if not 17 <= len(words) <= 65 or any(
+            w not in _SEED_INDEX for w in words):
+        raise ValueError("invalid recovery phrase")
+    raw = bytes(_SEED_INDEX[w] for w in words)
+    key, checksum = raw[:-1], raw[-1]
+    expected = _hashlib.shake_256(
+        b"AEGIS/recovery-phrase/v1\x00" + key).digest(1)[0]
+    if checksum != expected or not any(key):
+        raise ValueError("recovery phrase checksum mismatch")
+    return key
+
+
+def export_identity_key_file(key: bytes) -> str:
+    """Key-file text (phrase + checksum line) for offline backup."""
+    phrase = identity_recovery_phrase(key)
+    digest = _hashlib.shake_256(
+        b"AEGIS/key-file/v1\x00" + phrase.encode("ascii")
+    ).hexdigest(16)
+    return ("AEGIS-IDENTITY-KEY-FILE v1\n"
+            "# Keep offline. Anyone with this file owns "
+            "the identity.\n"
+            f"phrase: {phrase}\nchecksum: {digest}\n")
+
+
+def import_identity_key_file(text: str) -> bytes:
+    """Recover the exact key; tampered files fail closed."""
+    if not isinstance(text, str) or len(text) > 8192:
+        raise ValueError("invalid key file")
+    lines = [line.strip() for line in text.strip().splitlines()]
+    if not lines or lines[0] != "AEGIS-IDENTITY-KEY-FILE v1":
+        raise ValueError("invalid key file header")
+    phrase = checksum = None
+    for line in lines[1:]:
+        if line.startswith("phrase: "):
+            phrase = line[len("phrase: "):]
+        elif line.startswith("checksum: "):
+            checksum = line[len("checksum: "):]
+    if phrase is None or checksum is None:
+        raise ValueError("key file missing phrase/checksum")
+    expected = _hashlib.shake_256(
+        b"AEGIS/key-file/v1\x00" + phrase.encode("ascii")
+    ).hexdigest(16)
+    if checksum != expected:
+        raise ValueError("key file checksum mismatch")
+    return recover_identity_from_phrase(phrase)
+
+
+PROOF_OF_LIFE_SECONDS = 182 * 86_400   # ~6 months
+NAME_RELEASE_SECONDS = 365 * 86_400    # 1 year inactive
+
+
+class DomainNameLease:
+    """Name expiry by proof of life (2026-12-14).
+
+    Registering a name starts its lease; the owner's
+    heartbeat (proof of life) renews it. Six months
+    without a heartbeat: inactive/warned, NOT released.
+    One year without: released, another identity may
+    register it. Only the owner can heartbeat. Local
+    model of the lifecycle; a distributed registry must
+    agree on time/heartbeats before this is a claim."""
+
+    def __init__(self):
+        # alias -> [owner_key, last_heartbeat]
+        self._leases: dict[str, list] = {}
+
+    @staticmethod
+    def _check_now(now: int) -> None:
+        if not isinstance(now, int) or isinstance(now, bool) or now < 0:
+            raise ValueError("now must be a non-negative integer")
+
+    def status(self, alias: str, *, now: int) -> str:
+        canonical = normalize_alias(alias)
+        self._check_now(now)
+        lease = self._leases.get(canonical)
+        if lease is None:
+            return "available"
+        idle = now - lease[1]
+        if idle >= NAME_RELEASE_SECONDS:
+            return "released"
+        if idle >= PROOF_OF_LIFE_SECONDS:
+            return "inactive"
+        return "active"
+
+    def register(self, alias: str, owner_key: bytes,
+                 *, now: int) -> bool:
+        canonical = normalize_alias(alias)
+        aegis_domain_for_public_key(owner_key)
+        self._check_now(now)
+        if self.status(canonical, now=now) in ("active", "inactive"):
+            return False
+        self._leases[canonical] = [owner_key, now]
+        return True
+
+    def heartbeat(self, alias: str, owner_key: bytes,
+                  *, now: int) -> bool:
+        canonical = normalize_alias(alias)
+        self._check_now(now)
+        lease = self._leases.get(canonical)
+        if lease is None or lease[0] != owner_key \
+                or now < lease[1] \
+                or now - lease[1] >= NAME_RELEASE_SECONDS:
+            return False
+        lease[1] = now
+        return True
+
+    def owner(self, alias: str, *, now: int) -> bytes | None:
+        canonical = normalize_alias(alias)
+        if self.status(canonical, now=now) == "released":
+            return None
+        lease = self._leases.get(canonical)
+        return lease[0] if lease else None
+
+
+# Visual skeleton: fold lookalikes to one form so imitation
+# collides. Covers leet digits, rn/m, vv/w, cl/d and common
+# Cyrillic/Greek homographs of Latin letters.
+_VISUAL_FOLD = str.maketrans({
+    "0": "o", "1": "l", "3": "e", "4": "a", "5": "s",
+    "7": "t", "8": "b", "@": "a", "$": "s",
+    "\u0430": "a", "\u0435": "e", "\u043e": "o",
+    "\u0440": "p", "\u0441": "c", "\u0445": "x",
+    "\u0443": "y", "\u0456": "i", "\u0458": "j",
+    "\u03b1": "a", "\u03bf": "o", "\u03c1": "p",
+    "\u03c4": "t", "\u03bd": "v", "\u03ba": "k",
+})
+
+
+def _visual_skeleton(name: str) -> str:
+    folded = "".join(
+        ch for ch in _unicodedata.normalize("NFKD", name.lower())
+        if not _unicodedata.combining(ch))
+    folded = folded.translate(_VISUAL_FOLD).replace("-", "")
+    return (folded.replace("rn", "m").replace("vv", "w")
+            .replace("cl", "d"))
+
+
+def homograph_alerts(alias: str, existing) -> tuple[str, ...]:
+    """Existing names this alias visually imitates.
+
+    Alert (not silent block) when the visual skeleton
+    matches an existing name or the alias is one edit
+    away from it; the surface shows the warning and the
+    user decides. Exact same name is not an alert."""
+    if not isinstance(alias, str) or not alias.strip():
+        raise ValueError("alias must be a non-empty string")
+    skeleton = _visual_skeleton(alias)
+    alerts = []
+    for other in existing or ():
+        if not isinstance(other, str) or other == alias:
+            continue
+        other_skeleton = _visual_skeleton(other)
+        if skeleton == other_skeleton:
+            alerts.append(other)
+            continue
+        if abs(len(skeleton) - len(other_skeleton)) <= 1 and any(
+                skeleton[:i] + skeleton[i + 1:] == other_skeleton
+                or other_skeleton[:i] + other_skeleton[i + 1:]
+                == skeleton
+                or (len(skeleton) == len(other_skeleton)
+                    and sum(a != b for a, b in
+                            zip(skeleton, other_skeleton)) == 1)
+                for i in range(max(len(skeleton),
+                                   len(other_skeleton)) + 1)):
+            alerts.append(other)
+    return tuple(alerts)
+
+
 def alias_status(alias: object, claims) -> str:
     """Tab check within one view: available/taken/conflict/invalid."""
     try:

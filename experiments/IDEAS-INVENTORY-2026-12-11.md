@@ -9293,3 +9293,36 @@ da reserva sem vencedor, empate exato. Testes 6/6
 de cegueira/unlinkability (modelo prova so ledger de
 uso unico; Privacy Pass revisado e pre-producao).
 README publico sem titularidade. 43/29.
+
+## Pre-registro identidade/recuperacao/expiracao/homografo (2026-12-14)
+Recuperacao: frase semente (palavras + checksum) e
+arquivo de chave (export/import com checksum) recuperam
+a identidade exata; palavra errada/checksum/arquivo
+adulterado recusados sem recuperar parcial. Prototipo
+de codificacao, sem claim BIP39/cripto de producao.
+Expiracao: sinal de vida (heartbeat do dono) mantem o
+nome; 6 meses sem sinal = inativo/alerta mas NAO libera;
+1 ano sem sinal = nome liberado para outro registrar;
+heartbeat so do dono, fronteiras exatas testadas.
+Anti-homografo: alerta visual quando nome novo imita
+existente (esqueleto visual igual: 0/o, 1/l/i, rn/m,
+vv/w, cirilico/grego parecido, acento) ou distancia 1
+de existente; nome distinto sem imitacao sem alerta.
+Limiar pre-fixado: recuperacao 100/100 chaves exatas,
+adulteracao 100/100 recusada; expiracao fronteiras
+6m/1a exatas; homografo imitacoes plantadas >=19/20
+alertadas e legitimos 0/20 alertas falsos. README
+publico sem titularidade, sem cobranca real, push PR
+#156 sem merge vermelho. Abaixo=reprovado.
+
+## Identidade/recuperacao/expiracao/homografo: veredito (2026-12-14)
+Frase semente 1 palavra/byte + checksum e arquivo de
+chave com checksum: recuperacao 100/100 exata,
+adulteracao 100/100 recusada. DomainNameLease: ativo
+<6m, inativo >=6m sem liberar, liberado >=1a, heartbeat
+so dono, fronteiras exatas. homograph_alerts: plantadas
+alertadas e legitimos sem falso alerta conforme limiar
+pre-fixado (>=19/20, 0/20) nos testes 3/3. Prototipo
+local, sem claim BIP39/cripto producao nem registro
+distribuido. README sem titularidade, sem cobranca
+real. 43/29.

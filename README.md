@@ -41,7 +41,23 @@ The direction for AEGIS is a fast, super-private browser where:
   two common names pass free -- a local simulation, not
   an absolute anti-Sybil claim (fresh identities still
   pay base proof of work per name, and quota state must
-  be shared in a distributed deployment). Names that already exist
+  be shared in a distributed deployment).
+  Identity and recovery: an identity is a key the user
+  holds, recoverable from a seed phrase (words plus
+  checksum) or an offline key file; a wrong word or a
+  tampered file fails closed instead of recovering a
+  partial identity, and whoever holds the phrase/file
+  owns the identity, so both stay offline. Names expire
+  by proof of life: the owner's heartbeat keeps a name,
+  six months without a heartbeat marks it inactive
+  (warned, not released), and one year without releases
+  it for someone else to register. Imitation is flagged,
+  not silently blocked: a new name that visually
+  imitates an existing one (lookalike digits/letters,
+  rn/m, vv/w, Cyrillic/Greek homographs, accents, or
+  one edit away) raises a visual homograph alert so the
+  user sees the resemblance before trusting it.
+  Names that already exist
   — in DNS/an existing registry, reserved names, or obvious
   third-party brands — show as unavailable and cannot be registered;
   if the existence check is inconclusive, registration fails closed
