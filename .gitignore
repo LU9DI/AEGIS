@@ -10,3 +10,5 @@ dist/
 
 # ai-memory: hooks de projeto do Claude Code (machine-specific)
 **/.claude/settings.local.json
+# Rust bridge build output
+crates/*/target/

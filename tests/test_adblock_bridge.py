@@ -2,8 +2,10 @@
 import hashlib
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
+from anonlab import adblock_bridge
 from anonlab.adblock_bridge import (
     EngineUnavailable, InventoryError, ListInventoryEntry, NetworkBlocker,
     blocker_exception_for_payment, sponsored_placement_allowed)
@@ -36,13 +38,40 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(d.engine, "adblock-rust")
 
     def test_no_silent_fallback(self):
-        with self.assertRaises(EngineUnavailable):
-            NetworkBlocker(self.rules())
+        # Force native-absent: result must not depend on whether the
+        # compiled binding happens to be installed in this environment.
+        with mock.patch.object(adblock_bridge.importlib, "import_module",
+                               side_effect=ImportError("absent")):
+            with self.assertRaises(EngineUnavailable):
+                NetworkBlocker(self.rules())
+
+    def test_real_native_binding_when_built(self):
+        try:
+            import aegis_adblock_rust  # noqa: F401
+        except ImportError:
+            self.skipTest("native binding not built in this environment")
+        b = NetworkBlocker(self.rules())
+        self.assertEqual(b.engine_name, "adblock-rust")
+        self.assertTrue(b.check(
+            "https://ads.example.net/b.js",
+            source_url="https://news.example/",
+            resource_type="script").blocked)
+        house = b.check("https://ads.example.net/house",
+                        source_url="https://news.example/",
+                        resource_type="script")
+        self.assertFalse(house.blocked)
+        self.assertEqual(house.exception, "@@||ads.example.net/house")
+        self.assertTrue(b.check(
+            "https://tracker.example.com/p.gif",
+            source_url="https://news.example/",
+            resource_type="image").blocked)
 
     def test_legacy_fallback_explicit_and_labelled(self):
-        with self.assertWarns(RuntimeWarning):
-            b = NetworkBlocker(self.rules(),
-                               allow_legacy_smoke_fallback=True)
+        with mock.patch.object(adblock_bridge.importlib, "import_module",
+                               side_effect=ImportError("absent")):
+            with self.assertWarns(RuntimeWarning):
+                b = NetworkBlocker(self.rules(),
+                                   allow_legacy_smoke_fallback=True)
         d = b.check("https://ads.example.net/b.js",
                     source_url="https://news.example/", resource_type="script")
         self.assertTrue(d.blocked)
