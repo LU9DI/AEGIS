@@ -8382,3 +8382,79 @@ Testes: 1168-1187 20/20; test_simulator 1093/1094 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1188-1207: limiares pre-registrados (2026-12-14)
+1188 superficie: pin terceiro depois primeiro, tabs na
+ordem de pin exata, focus segundo, spaces exatos.
+1189 offline: busca token so no corpo, ordem exata por
+ref; item sem token fora.
+1190 namespace: curto + geomorfometria/geomorphometry
+(metageomorfometria, geomorphometrymeta) recusado;
+lojageomorphometry ok.
+1191 overlay: aniridia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1192 PQ (sem claim PQ): coeficientes t multiplos de 263
+recusados puro/hibrido; legitimo valida.
+1193 superficie: fechar meio pinado ativo, active vai ao
+primeiro restante, spaces/tabs restantes exatos.
+1194 offline: queue_action retorna 1 depois 2, pendentes
+na ordem exata.
+1195 namespace: curto + paleoclimatologia/
+paleoclimatology (metapaleoclimatologia,
+paleoclimatologymeta) recusado; lojapaleoclimatology ok.
+1196 overlay: coloboma rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1197 PQ (sem claim PQ): rho todos congruentes a 5 mod 241
+({5,246}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1198 superficie: pin nos tres, unpin primeiro+terceiro,
+resta so tab do meio, active intacto.
+1199 offline: put sobrescreve links do mesmo ref, refs
+ordem exata e fetch devolve item novo exato.
+1200 namespace: curto + dendrocronologia/
+dendrochronology (metadendrocronologia,
+dendrochronologymeta) recusado; lojadendrochronology ok.
+1201 overlay: microftalmia/microphthalmia rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1202 PQ (sem claim PQ): coeficientes t periodo 51 exato
+recusados puro/hibrido; legitimo valida.
+1203 superficie: focus True (bool) ValueError,
+spaces/tabs/active intactos; focus legitimo depois ok.
+1204 offline: prefetch budget=2 busca dois links
+faltantes, contagem 2, refs exatas.
+1205 namespace: curto + palinologia/palynology
+(metapalinologia, palynologymeta) recusado;
+lojapalynology ok.
+1206 overlay: anoftalmia/anophthalmia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1207 PQ (sem claim PQ): rho todos congruentes a 6 mod 241
+({6,247}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1188-1207: veredito (2026-12-14)
+1188 pin terceiro+primeiro ordem de pin exata. 1189 busca
+token no corpo ordem exata. 1190 geomorfometria/
+geomorphometry vestido recusado. 1191 aniridia recusada.
+1192 t multiplo de 263 recusado puro/hibrido. 1193 fechar
+meio pinado ativo, active primeiro restante. 1194
+queue_action retorna 1/2 ordem exata. 1195
+paleoclimatologia/paleoclimatology vestido recusado.
+1196 coloboma recusado. 1197 rho congruente a 5 mod 241
+recusado puro/hibrido. 1198 unpin primeiro+terceiro resta
+meio. 1199 put sobrescreve links, fetch exato. 1200
+dendrocronologia/dendrochronology vestido recusado.
+1201 microftalmia/microphthalmia recusados. 1202 t
+periodo 51 exato recusado puro/hibrido (divisores
+proprios excluidos; legitimo valida). 1203 focus bool
+ValueError, resto intacto, focus legitimo ok. 1204
+prefetch budget=2 dois links, contagem 2. 1205
+palinologia/palynology vestido recusado. 1206
+anoftalmia/anophthalmia recusados. 1207 rho congruente
+a 6 mod 241 recusado puro/hibrido.
+Testes: 1188-1207 20/20; test_simulator 1113/1114 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
