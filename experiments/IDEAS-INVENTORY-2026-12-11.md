@@ -13363,3 +13363,23 @@ discordancia mostrada sem bloqueio, unsubscribe remove
 efeito. Modelo local HMAC; sem claim protecao/assinatura
 publica. Benchmark 95% nao remedido neste ciclo (segue
 REPROVADO do ciclo 2027). Sem modulos/test files novos.
+
+## Ciclo 2029 (2026-12-15): PIR com canarios (deteccao, sem ZK)
+Proximo passo mensuravel do bloqueador PIR verificavel sem decidir
+construcao ZK: retrieve_two_server_pir_checked mistura 1 query real
+com canarios de resposta conhecida (fonte autenticada), embaralha e
+reteem o registro se algum canario divergir (flip/omissao/tamanho
+errado = PirCanaryError, fail-closed). Limiar pre-registrado no
+docstring antes de medir: 7 canarios, servidor corrompe 1 de 8
+queries indistinguiveis, deteccao >=80%/800 (teoria 87,5%);
+corromper tudo 100/100; honesto FP 0/200.
+Veredito: APROVADO -- deteccao 704/800 = 88,0%, cheat-all 100/100,
+FP 0/200. Custo: 8x queries; mediana local 1,83 ms vs 0,25 ms
+(1024x1KiB, referencia loopback, nao benchmark de produto).
+Limite honesto: deteccao probabilistica, NAO PIR verificavel/ZK;
+servidor que conhece o conjunto de canarios nunca e pego; abort e
+observavel; canarios nao ligados ao RPC/manifest. PIR remoto segue
+desabilitado, construcao ZK segue decisao aberta, 95% segue
+REPROVADO (nao remedido). Sem modulos/test files novos (43/29).
+Correcao recovered-source (cf83f40) segue local, push 403 conhecido
+(permissao Workflows pendente), nao retentado nesta rodada.

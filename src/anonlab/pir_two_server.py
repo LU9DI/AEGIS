@@ -793,3 +793,98 @@ def retrieve_two_server_pir_sharded(
             allow_insecure_rng_for_testing=(
                 allow_insecure_rng_for_testing),
             mask_pool=mask_pool)
+
+
+class PirCanaryError(ValueError):
+    """A canary answer mismatched: fail closed, record withheld."""
+
+
+@dataclass(frozen=True)
+class PirCheckedTransfer:
+    record: bytes
+    canary_count: int
+    query_count: int
+
+
+def retrieve_two_server_pir_checked(
+    server_a: PirReferenceServer,
+    server_b: PirReferenceServer,
+    target_index: int,
+    canaries,
+    *,
+    rng: random.Random | random.SystemRandom | None = None,
+    allow_insecure_rng_for_testing: bool = False,
+) -> PirCheckedTransfer:
+    """Two-server PIR with known-answer canary queries (detection, not proof).
+
+    The client mixes one real query with ``len(canaries)`` queries to
+    indices whose records it already knows from an authenticated source
+    (e.g. a signed snapshot manifest), shuffles the batch, and withholds
+    the record unless every canary reconstructs exactly. A wrong-length,
+    omitted (zeroed) or flipped answer to any canary raises
+    PirCanaryError instead of returning a possibly-corrupt record.
+
+    Honest boundary: this is probabilistic detection, NOT verifiable PIR
+    and NOT zero-knowledge. It only helps if canary indices are
+    indistinguishable from the target to the servers; a server that
+    knows the canary set can cheat solely on non-canary queries and is
+    never caught, and aborting is itself observable (privacy-with-abort).
+    Pre-registered threshold (2026-12-15, before measurement): with 7
+    canaries and a server corrupting exactly 1 of the 8 indistinguishable
+    queries uniformly, detection >= 80% over 800 seeded trials (theory
+    7/8 = 87.5%); corrupting every answer detected 100/100; honest
+    servers false-positive 0/200. Remote PIR stays disabled; the ZK /
+    verifiable-linear-query construction choice remains open.
+    """
+    if server_a is server_b:
+        raise ValueError("PIR replicas must be distinct servers")
+    if server_a.item_count != server_b.item_count or \
+            server_a.record_bytes != server_b.record_bytes:
+        raise ValueError("PIR replicas must have the same shape")
+    if not isinstance(allow_insecure_rng_for_testing, bool):
+        raise ValueError("allow_insecure_rng_for_testing must be a bool")
+    if rng is not None and type(rng) is not random.SystemRandom \
+            and not allow_insecure_rng_for_testing:
+        raise ValueError(
+            "rng must be an exact SystemRandom; seeded/predictable RNGs "
+            "leak the index (pass allow_insecure_rng_for_testing=True "
+            "only in tests)")
+    try:
+        items = list(canaries.items())
+    except AttributeError:
+        raise ValueError("canaries must be a mapping index -> record") from None
+    if not items:
+        raise ValueError("at least one canary is required")
+    seen = set()
+    for index, expected in items:
+        if not isinstance(index, int) or isinstance(index, bool) \
+                or not 0 <= index < server_a.item_count:
+            raise ValueError("canary index must be within the database")
+        if index == target_index or index in seen:
+            raise ValueError("canary indices must differ from target/each other")
+        if not isinstance(expected, bytes) \
+                or len(expected) != server_a.record_bytes:
+            raise ValueError("canary record must be record_bytes long")
+        seen.add(index)
+    # (index, expected-or-None); None marks the real query.
+    batch = [(target_index, None)] + items
+    shuffler = rng if rng is not None else secrets.SystemRandom()
+    shuffler.shuffle(batch)
+    record = None
+    for index, expected in batch:
+        query_a, query_b = make_query_pair(
+            server_a.item_count, index, rng=rng,
+            allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
+        try:
+            recovered = _xor_bytes(server_a.answer(query_a),
+                                   server_b.answer(query_b))
+        except Exception as exc:
+            raise PirCanaryError(
+                "malformed/omitted PIR answer; record withheld") from exc
+        if expected is None:
+            record = recovered
+        elif not secrets.compare_digest(recovered, expected):
+            raise PirCanaryError(
+                "canary answer mismatch; record withheld")
+    return PirCheckedTransfer(record=record, canary_count=len(items),
+                              query_count=len(batch))

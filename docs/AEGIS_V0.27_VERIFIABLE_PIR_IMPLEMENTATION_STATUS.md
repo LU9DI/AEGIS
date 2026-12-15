@@ -66,3 +66,26 @@ Known gaps this preparation exposes, all open protocol decisions:
   honestly; a test-only HMAC backend proves the harness detects
   tampering. No construction is selected, no ZK/STARK exists, and
   nothing here is wired into RPC.
+
+## Canary detection added 2026-12-15 (still no proof system)
+
+`retrieve_two_server_pir_checked` (`anonlab.pir_two_server`) mixes one
+real two-server PIR query with known-answer canary queries (records the
+client already knows from an authenticated source), shuffles the batch,
+and withholds the record unless every canary reconstructs exactly;
+flipped, omitted (zeroed) or wrong-length answers fail closed with
+`PirCanaryError`. Pre-registered threshold, then measured: 7 canaries,
+server corrupting exactly 1 of 8 indistinguishable queries — detection
+704/800 = 88.0% (threshold >=80%, theory 87.5%); corrupting every answer
+detected 100/100; honest false positives 0/200. Cost is linear in batch
+size: 8x queries, local median 1.83 ms vs 0.25 ms plain (1024 records x
+1 KiB, loopback reference code, not a product benchmark).
+
+Boundary, unchanged: this is probabilistic detection, not verifiable PIR
+and not zero-knowledge. A server that knows the canary index set can
+cheat only on non-canary queries and is never caught; aborting is
+observable (privacy-with-abort); canaries must come from an authenticated
+manifest and be indistinguishable from real targets, neither of which is
+wired into RPC. Remote PIR stays disabled, the construction choice
+(ZK / verifiable linear query / validation queries) stays open, and the
+95% surface benchmark stays FAILED (not re-measured in this increment).

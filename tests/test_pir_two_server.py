@@ -566,3 +566,77 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
                 call()
         self.assertEqual(
             [pair[0].answers for pair in pairs], before)
+
+
+class CanaryCheckedPirTests(unittest.TestCase):
+    """Pre-registered 2026-12-15: 7 canaries, cheat-1-of-8 detection
+    >=80%/800 seeded trials (theory 87.5%); cheat-all 100/100;
+    honest false-positive 0/200. Detection only, not verifiable PIR."""
+
+    def setUp(self):
+        self.records = tuple(bytes([i]) * 8 for i in range(32))
+        self.canaries = {i: self.records[i] for i in range(1, 8)}
+
+    def _run(self, server_a, seed):
+        from anonlab.pir_two_server import retrieve_two_server_pir_checked
+        return retrieve_two_server_pir_checked(
+            server_a, PirReferenceServer(self.records), 20, self.canaries,
+            rng=random.Random(seed), allow_insecure_rng_for_testing=True)
+
+    def _cheater(self, mode, at=None):
+        records = self.records
+
+        class Cheater(PirReferenceServer):
+            def __init__(self):
+                super().__init__(records)
+                self.calls = 0
+
+            def answer(self, query_mask):
+                self.calls += 1
+                honest = super().answer(query_mask)
+                if mode in ("all", "omit", "short") or self.calls - 1 == at:
+                    if mode == "omit":
+                        return bytes(len(honest))
+                    if mode == "short":
+                        return honest[:-1]
+                    return bytes([honest[0] ^ 1]) + honest[1:]
+                return honest
+        return Cheater()
+
+    def test_honest_no_false_positive_and_record_correct(self):
+        for seed in range(200):
+            out = self._run(PirReferenceServer(self.records), seed)
+            self.assertEqual(out.record, self.records[20])
+            self.assertEqual((out.canary_count, out.query_count), (7, 8))
+
+    def test_cheat_all_omit_and_short_detected(self):
+        from anonlab.pir_two_server import PirCanaryError
+        for mode in ("all", "omit", "short"):
+            for seed in range(100 if mode == "all" else 10):
+                with self.assertRaises(PirCanaryError):
+                    self._run(self._cheater(mode), seed)
+
+    def test_cheat_one_of_eight_detection_rate(self):
+        from anonlab.pir_two_server import PirCanaryError
+        detected = 0
+        for trial in range(800):
+            rng = random.Random(10_000 + trial)
+            try:
+                self._run(self._cheater("one", at=rng.randrange(8)),
+                          20_000 + trial)
+            except PirCanaryError:
+                detected += 1
+        print(f"canary cheat-1-of-8 detection: {detected}/800")
+        self.assertGreaterEqual(detected, 640)  # pre-registered >=80%
+
+    def test_validation_fails_closed(self):
+        from anonlab.pir_two_server import retrieve_two_server_pir_checked
+        a = PirReferenceServer(self.records)
+        b = PirReferenceServer(self.records)
+        for bad in ({}, {20: self.records[20]}, {1: b"short"},
+                    {99: self.records[1]}):
+            with self.assertRaises(ValueError):
+                retrieve_two_server_pir_checked(a, b, 20, bad)
+        with self.assertRaises(ValueError):  # seeded rng on prod path
+            retrieve_two_server_pir_checked(
+                a, b, 20, self.canaries, rng=random.Random(1))
