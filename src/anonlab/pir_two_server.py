@@ -123,6 +123,11 @@ def make_query_pair(
     raw_mask = chooser.randbytes(mask_size)
     if not isinstance(raw_mask, bytes) or len(raw_mask) != mask_size:
         raise ValueError("rng.randbytes must return exactly mask_size bytes")
+    return _pair_from_raw(item_count, target_index, raw_mask)
+
+
+def _pair_from_raw(item_count: int, target_index: int,
+                   raw_mask: bytes) -> tuple[bytes, bytes]:
     first = bytearray(raw_mask)
     remainder = item_count % 8
     if remainder:
@@ -130,6 +135,66 @@ def make_query_pair(
     second = bytearray(first)
     second[target_index // 8] ^= 1 << (target_index % 8)
     return bytes(first), bytes(second)
+
+
+class PirMaskPool:
+    """Batch CSPRNG masks, single-use slices (cycles 1288-1307).
+
+    Client/mask overhead attack: one secrets.token_bytes
+    batch amortizes per-query RNG setup; each slice is
+    handed out once, zeroed in the buffer after slicing,
+    and the remainder is discarded (never reused) on
+    refill. Slices of one CSPRNG stream are uniform and
+    independent, so each mask keeps the same distribution
+    as a fresh randbytes call. Bound: unused pooled masks
+    are sensitive -- whoever reads the pool predicts future
+    queries -- so the batch is capped and close() wipes it.
+    No privacy claim beyond the two-server model."""
+
+    def __init__(self, batch_bytes: int = 65_536):
+        if not isinstance(batch_bytes, int) or isinstance(
+                batch_bytes, bool) \
+                or not 1024 <= batch_bytes <= 1_048_576:
+            raise ValueError(
+                "batch_bytes must be an integer in 1024..1048576")
+        self._batch = batch_bytes
+        self._buf = bytearray(secrets.token_bytes(batch_bytes))
+        self._off = 0
+        self._closed = False
+
+    def next_mask(self, size: int) -> bytes:
+        if self._closed:
+            raise ValueError("mask pool is closed")
+        if not isinstance(size, int) or isinstance(size, bool) \
+                or not 1 <= size <= (MAX_RECORDS + 7) // 8:
+            raise ValueError("mask size out of bounds")
+        if self._off + size > len(self._buf):
+            # Discard the remainder: never wrap/reuse slices.
+            self._buf[:] = bytes(len(self._buf))
+            self._buf = bytearray(
+                secrets.token_bytes(self._batch))
+            self._off = 0
+        start = self._off
+        self._off += size
+        mask = bytes(self._buf[start:self._off])
+        self._buf[start:self._off] = bytes(size)
+        return mask
+
+    def query_pair(self, item_count: int,
+                   target_index: int) -> tuple[bytes, bytes]:
+        mask_size = _mask_size(item_count)
+        if not isinstance(target_index, int) or isinstance(
+                target_index, bool) \
+                or not 0 <= target_index < item_count:
+            raise ValueError(
+                "target_index must be within the database")
+        return _pair_from_raw(
+            item_count, target_index, self.next_mask(mask_size))
+
+    def close(self) -> None:
+        self._buf[:] = bytes(len(self._buf))
+        self._off = len(self._buf)
+        self._closed = True
 
 
 # Mask byte -> its 8 selector bytes (0/1, LSB first) for compress().
@@ -412,6 +477,7 @@ def retrieve_two_server_pir(
     *,
     rng: random.Random | random.SystemRandom | None = None,
     allow_insecure_rng_for_testing: bool = False,
+    mask_pool: PirMaskPool | None = None,
 ) -> PirTransfer:
     """Retrieve a record from two replicated, non-colluding servers.
 
@@ -425,8 +491,17 @@ def retrieve_two_server_pir(
         raise ValueError("PIR replicas must be distinct servers")
     if server_a.item_count != server_b.item_count or server_a.record_bytes != server_b.record_bytes:
         raise ValueError("PIR replicas must have the same shape")
-    query_a, query_b = make_query_pair(server_a.item_count, target_index, rng=rng,
-                    allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
+    if mask_pool is not None:
+        if rng is not None:
+            raise ValueError("pass rng or mask_pool, not both")
+        if not isinstance(mask_pool, PirMaskPool):
+            raise ValueError("mask_pool must be a PirMaskPool")
+        query_a, query_b = mask_pool.query_pair(
+            server_a.item_count, target_index)
+    else:
+        query_a, query_b = make_query_pair(
+            server_a.item_count, target_index, rng=rng,
+            allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
     response_a = server_a.answer(query_a)
     response_b = server_b.answer(query_b)
     record = _xor_bytes(response_a, response_b)
@@ -487,23 +562,8 @@ def make_shard_server_pairs(
     return pairs
 
 
-def retrieve_two_server_pir_sharded(
-    shard_pairs: Sequence[
-        tuple[PirReferenceServer, PirReferenceServer]],
-    target_index: int,
-    *,
-    shard_size: int,
-    declared_shard_opt_in: bool = False,
-    rng: random.Random | random.SystemRandom | None = None,
-    allow_insecure_rng_for_testing: bool = False,
-) -> PirTransfer:
-    """Retrieve via the target's declared shard (opt-in only).
-
-    The chosen shard pair reveals the shard; see
-    make_shard_server_pairs. Refuses without explicit
-    declared_shard_opt_in=True, on malformed shard shapes,
-    and on an out-of-range target."""
-    _require_shard_opt_in(declared_shard_opt_in)
+def _validate_shard_pairs(shard_pairs, shard_size: int) -> int:
+    """Validate shard shapes once; return total record count."""
     if not isinstance(shard_pairs, (tuple, list)) or not shard_pairs:
         raise ValueError("shard_pairs must be a non-empty sequence")
     if not isinstance(shard_size, int) or isinstance(
@@ -526,13 +586,79 @@ def retrieve_two_server_pir_sharded(
         if pair[0].record_bytes != record_bytes \
                 or pair[1].record_bytes != record_bytes:
             raise ValueError("shards must share record_bytes")
-    total = shard_size * (len(shard_pairs) - 1) \
+    return shard_size * (len(shard_pairs) - 1) \
         + shard_pairs[-1][0].item_count
-    if not isinstance(target_index, int) or isinstance(
-            target_index, bool) or not 0 <= target_index < total:
-        raise ValueError("target_index must be within the database")
-    server_a, server_b = shard_pairs[target_index // shard_size]
-    return retrieve_two_server_pir(
-        server_a, server_b, target_index % shard_size,
-        rng=rng,
-        allow_insecure_rng_for_testing=allow_insecure_rng_for_testing)
+
+
+class PirShardPlan:
+    """Declared shard pairs validated once (cycles 1288-1307).
+
+    Client overhead attack: retrieve_two_server_pir_sharded
+    revalidates every pair on every query -- O(shards)
+    Python work that became the floor once shards shrank.
+    A plan pays that validation once at construction and
+    each retrieve() goes straight to the target shard.
+    The shard leak and opt-in requirement are unchanged
+    (never the default); the plan trusts its pairs after
+    construction, so do not mutate/replace them behind it.
+    No privacy/speed claim beyond the measured fixture."""
+
+    def __init__(self, shard_pairs, *, shard_size: int,
+                 declared_shard_opt_in: bool = False):
+        _require_shard_opt_in(declared_shard_opt_in)
+        self._total = _validate_shard_pairs(
+            shard_pairs, shard_size)
+        self._pairs = tuple(
+            (pair[0], pair[1]) for pair in shard_pairs)
+        self._shard_size = shard_size
+
+    @property
+    def total_records(self) -> int:
+        return self._total
+
+    def retrieve(self, target_index: int, *,
+                 rng: random.Random | random.SystemRandom
+                 | None = None,
+                 allow_insecure_rng_for_testing: bool = False,
+                 mask_pool: PirMaskPool | None = None
+                 ) -> PirTransfer:
+        if not isinstance(target_index, int) or isinstance(
+                target_index, bool) \
+                or not 0 <= target_index < self._total:
+            raise ValueError(
+                "target_index must be within the database")
+        server_a, server_b = self._pairs[
+            target_index // self._shard_size]
+        return retrieve_two_server_pir(
+            server_a, server_b,
+            target_index % self._shard_size, rng=rng,
+            allow_insecure_rng_for_testing=(
+                allow_insecure_rng_for_testing),
+            mask_pool=mask_pool)
+
+
+def retrieve_two_server_pir_sharded(
+    shard_pairs: Sequence[
+        tuple[PirReferenceServer, PirReferenceServer]],
+    target_index: int,
+    *,
+    shard_size: int,
+    declared_shard_opt_in: bool = False,
+    rng: random.Random | random.SystemRandom | None = None,
+    allow_insecure_rng_for_testing: bool = False,
+    mask_pool: PirMaskPool | None = None,
+) -> PirTransfer:
+    """Retrieve via the target's declared shard (opt-in only).
+
+    The chosen shard pair reveals the shard; see
+    make_shard_server_pairs. Refuses without explicit
+    declared_shard_opt_in=True, on malformed shard shapes,
+    and on an out-of-range target. Validates on every call;
+    PirShardPlan is the validate-once form."""
+    return PirShardPlan(
+        shard_pairs, shard_size=shard_size,
+        declared_shard_opt_in=declared_shard_opt_in).retrieve(
+            target_index, rng=rng,
+            allow_insecure_rng_for_testing=(
+                allow_insecure_rng_for_testing),
+            mask_pool=mask_pool)

@@ -399,3 +399,55 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
             make_shard_server_pairs(
                 records, 64, declared_shard_opt_in=True,
                 precompute_block_records=3)
+
+    def test_mask_pool_and_shard_plan_exact(self):
+        """Cycles 1288-1307: client/mask overhead attack."""
+        from anonlab.pir_two_server import (
+            PirMaskPool, PirShardPlan, make_shard_server_pairs,
+            retrieve_two_server_pir_sharded)
+        rng = random.Random(20261214)
+        records = tuple(rng.randbytes(64) for _ in range(130))
+        pairs = make_shard_server_pairs(
+            records, 64, declared_shard_opt_in=True)
+        with self.assertRaises(ValueError):
+            PirShardPlan(pairs, shard_size=64)
+        with self.assertRaises(ValueError):
+            PirShardPlan(pairs[:-1] + ((pairs[-1][0],),),
+                         shard_size=64, declared_shard_opt_in=True)
+        plan = PirShardPlan(pairs, shard_size=64,
+                            declared_shard_opt_in=True)
+        self.assertEqual(plan.total_records, 130)
+        pool = PirMaskPool(1024)
+        masks = {pool.next_mask(16) for _ in range(200)}
+        self.assertEqual(len(masks), 200)  # single-use slices
+        for index in (0, 63, 64, 129):
+            self.assertEqual(
+                plan.retrieve(index, mask_pool=pool).record,
+                records[index])
+            self.assertEqual(
+                retrieve_two_server_pir_sharded(
+                    pairs, index, shard_size=64,
+                    declared_shard_opt_in=True,
+                    mask_pool=pool).record,
+                records[index])
+        with self.assertRaises(ValueError):
+            plan.retrieve(130, mask_pool=pool)
+        with self.assertRaises(ValueError):
+            plan.retrieve(0, rng=random.Random(1),
+                          allow_insecure_rng_for_testing=True,
+                          mask_pool=pool)
+        with self.assertRaises(ValueError):
+            PirMaskPool(True)
+        with self.assertRaises(ValueError):
+            pool.next_mask(513)
+        pool.close()
+        with self.assertRaises(ValueError):
+            pool.next_mask(4)
+        # Query-pair masks from the pool XOR to the one-hot.
+        pool2 = PirMaskPool(1024)
+        qa, qb = pool2.query_pair(130, 65)
+        self.assertEqual(
+            bytes(a ^ b for a, b in zip(qa, qb)),
+            (1 << 65).to_bytes(17, "little"))
+        with self.assertRaises(ValueError):
+            pool2.query_pair(130, 130)

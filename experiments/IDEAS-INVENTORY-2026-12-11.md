@@ -8922,3 +8922,154 @@ cliente/mascara do PIR (piso do shard) e predicao de
 navegacao, sempre mesma fixture e limiar.
 43/29. AGPL provavel nao aplicada. Sem claim
 anonimato/privacidade/velocidade/ZK/PQ.
+
+## Ciclos 1288-1307: limiares pre-registrados (2026-12-14)
+1288 superficie: pin nos 3, close do meio pinado remove
+so ele; tabs restantes exatas, active intacto.
+1289 predicao: transicoes guia->alfa x3, guia->beta x1;
+predict_next(guia) ordem alfa,beta; ref invalida
+ValueError, historico intacto.
+1290 namespace: curto + tectonoestratigrafia/
+tectonostratigraphy vestido recusado;
+lojatectonostratigraphy ok.
+1291 overlay: cegueira/blindness rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1292 PQ (sem claim PQ): coeficientes t multiplos de 293
+recusados puro/hibrido; legitimo valida.
+1293 superficie: focus bool/999 ValueError, spaces/tabs/
+active intactos; focus legitimo depois ok.
+1294 predicao: frequencia igual, mais recente primeiro;
+limit=1 retorna so o primeiro, ordem exata.
+1295 namespace: curto + geoestratigrafia/
+geostratigraphy vestido recusado; lojageostratigraphy ok.
+1296 overlay: fotopsia/photopsia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1297 PQ (sem claim PQ): rho todos congruentes a 15
+mod 239 ({15,254}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1298 superficie: close do active pinado (primeiro) cai
+para o proximo, tab dele some, spaces exatos.
+1299 predicao: speculative_prefetch_predicted busca
+preditos+links no budget, retorna exato, cache exato;
+sem historico retorna 0 sem fetch.
+1300 namespace: curto + eventoestratigrafia/
+eventstratigraphy vestido recusado;
+lojaeventstratigraphy ok.
+1301 overlay: oftalmoplegia/ophthalmoplegia rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1302 PQ (sem claim PQ): coeficientes t periodo 56 exato
+(divisores proprios excluidos) recusados puro/hibrido;
+legitimo valida.
+1303 superficie: unpin do meio de 3 pins preserva ordem
+dos outros; re-pin vai para o fim com id novo.
+1304 predicao: limit/record/budget invalidos ValueError
+sem fetch e historico intacto; legitimo depois ok.
+1305 namespace: curto + sequenciaestratigrafia/
+sequencestratigraphy vestido recusado;
+lojasequencestratigraphy ok.
+1306 overlay: exoftalmia/exophthalmos rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1307 PQ (sem claim PQ): rho todos congruentes a 16
+mod 239 ({16,255}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Ataque ao gargalo neste ciclo: overhead cliente/mascara
+do PIR (piso do shard medido em 1268-1287) -- (1) pool
+de mascaras CSPRNG em lote, fatias de uso unico zeradas
+apos uso, sem reuso; (2) plano de shard declarado
+pre-validado uma vez (validacao de todos os pares sai do
+caminho por consulta), opt-in e vazamento do shard
+inalterados, nao e default; correcao exata vs caminho
+atual em shard 64/32/16 e N=1024. (3) predicao de
+navegacao por transicoes (frequencia+recencia, historico
+limitado) alimentando o prefetch especulativo: acerto
+medido na fixture, erro continua frio relay+PIR.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS. Reprovacao com mesmo destaque; sem
+claim anonimato/privacidade/velocidade/ZK/PQ. 43/29
+mantidos, sem modulos/test files novos, sem workflow,
+AGPL provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Adendo plataforma (2026-12-14, antes de medir memoria)
+Ordem MVP registrada no README: 1) coracao privacidade
+rapida quem+o que a >=95% da surface; 2) dominios
+gratuitos verificaveis (registro/distribuicao via DHT,
+sem servidor central de nomes); 3) IA injetavel/Aurix
+integrado como camada (BYOAI: traga sua IA/modelo local,
+sem API paga como default). Superficie unica e o default;
+abas de contexto/tela dividida sao opcionais a pedido do
+usuario. Sem claim sem medicao: DHT/BYOAI/abas sao
+direcao de produto registrada, nao capacidade entregue.
+Leveza de memoria, criterio medido com limiar pre-fixado
+neste adendo, fixture em processo novo: importar
+model+pir_two_server, superficie com 3 espacos, motor
+offline com 1000 itens, PIR N=1024/R=4096 (2 replicas) +
+plano de shard 32 declarado. Passa so RSS de pico
+(ru_maxrss) <=128 MiB E heap Python rastreado
+(tracemalloc pico) <=64 MiB. Reprovacao com mesmo
+destaque; numero de fixture local, nao claim de produto.
+
+## Ciclos 1288-1307 + benchmark 95%: veredito (2026-12-14)
+1288 pin 3, close meio pinado, tabs exatas. 1289 predicao
+frequencia alfa,beta; invalido intacto. 1290
+tectonoestratigrafia/tectonostratigraphy vestido
+recusado. 1291 cegueira/blindness recusados. 1292 t
+multiplo de 293 recusado puro/hibrido. 1293 focus
+bool/999 ValueError intacto. 1294 predicao recencia
+desempata, limit=1 exato. 1295 geoestratigrafia/
+geostratigraphy vestido recusado. 1296 fotopsia/
+photopsia recusados. 1297 rho congruente a 15 mod 239
+recusado puro/hibrido. 1298 close active pinado cai
+para o proximo. 1299 prefetch predito retorna 4, cache
+exato; sem historico 0 sem fetch. 1300
+eventoestratigrafia/eventstratigraphy vestido recusado.
+1301 oftalmoplegia/ophthalmoplegia recusados. 1302 t
+periodo 56 exato recusado puro/hibrido. 1303 unpin meio
+preserva ordem, re-pin fim id novo. 1304 predicao
+invalida sem fetch, historico intacto. 1305
+sequenciaestratigrafia/sequencestratigraphy vestido
+recusado. 1306 exoftalmia/exophthalmos recusados. 1307
+rho congruente a 16 mod 239 recusado puro/hibrido.
+Testes: 1288-1307 20/20; test_simulator+
+test_pir_two_server 1236/1236 local.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido mesma
+fixture, 2 rodadas: rede direto 4825,3/2507,4 Mbps
+mediana vs 3 relays crus 1591,0/976,5 Mbps =
+0,330x/0,389x throughput (limiar >=0,95x); RTT p50
+direto 0,016-0,017 ms vs relay 0,061/2,008 ms. PIR
+fetch direto 0,0001-0,0002 ms (piso do timer) vs PIR 2
+servidores N=1024/R=4096 1,6584/1,0835 ms. Variancia
+extrema CPU compartilhada: componente loopback/em
+processo, nao claim WAN/producao/velocidade.
+Ataque overhead cliente/mascara, medido: plano de shard
+declarado pre-validado uma vez + pool de mascaras CSPRNG
+em lote uso unico zerado: shard 64/32/16 de
+0,1103/0,1086/0,0719 ms (revalidando todos os pares por
+consulta) para 0,0791/0,0375/0,0319 ms (plano+pool);
+geracao do par de mascaras shard32 0,0032->0,0019 ms.
+Piso de validacao removido, shard menor volta a ajudar;
+vaza o shard, nao e default; mascaras nao usadas do
+pool sao sensiveis (batch limitado, close zera).
+Predicao de navegacao (transicoes limitadas
+1024 fontes x 64 alvos, frequencia+recencia) +
+prefetch especulativo: top1 99/119=0,832 in-sample na
+fixture sintetica, setup 0,1171-0,1423 ms, fetch em
+cache 0,0063 ms so quando acerta; erro/frio continua
+relay+PIR. Plataforma registrada no README: ordem MVP
+1 privacidade rapida quem+o que 95%, 2 dominios
+gratuitos verificaveis via DHT, 3 IA injetavel/Aurix
+camada BYOAI/local sem API paga default; superficie
+unica default, abas contexto/tela dividida opcionais.
+Memoria fixture pre-fixada: RSS pico 44,5 MiB
+(limiar <=128) e heap Python pico 24,8 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao claim
+de produto. Proximo ataque: circuito real com cripto,
+resposta PIR (XOR registros) e predicao fora da amostra,
+sempre mesma fixture e limiar.
+43/29. AGPL provavel nao aplicada. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
