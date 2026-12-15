@@ -132,15 +132,16 @@ This is not permission to:
 - track, profile, fingerprint or identify users;
 - expose user-level browsing or impression histories to advertisers.
 
-The user must explicitly and revocably opt into this separately identified inventory. Ads must be disclosed, dismissible, frequency-capped and non-autoplay by default. Selection should be local and contextual; reporting must be aggregate-only with cohort and anti-fraud protections.
+**Lucas final model (supersedes opt-in/opt-out):** Free blocks ordinary ads/trackers, sees company-paid ads in this separately identified inventory **with no opt-out**, and never pays money; companies pay a percentage of ad value or a monthly company subscription. Ads must be identified, frequency/format-capped, non-autoplay, no-tracking; selection local; reporting aggregate-only. Channel starts in AEGIS spaces — no ads over third-party content without authorization; payment never unlocks a tracker/blocker exception; monetization only after public policy. Honest risk: Free-no-opt-out is more coercive than Brave's opt-in Rewards and may drive rejection/churn; measure it, don't assume mainstream adoption.
 
 ### 8.2 AEGIS Pro subscription
 
 Pro is an optional, higher-priced and deliberately selective premium tier. It is not a paywall for privacy and must not be justified by degrading Free.
 
-The intended Pro distinction:
-- absolute exclusion of advertiser-funded placements from the Pro experience, regardless of advertiser spend or contract;
-- additional premium capacity and advanced controls, potentially including higher custom-rule/domain quotas, more encrypted sync/device/profile/backup capacity, bounded higher PIR quotas, and advanced local diagnostics/automation.
+The intended Pro distinction (optional, never forced):
+- blocks everything, including absolute exclusion of advertiser-funded placements regardless of advertiser spend or contract;
+- 20 domains with priority for short domains;
+- capacity/control benefits: larger custom rule/domain quotas, expanded encrypted sync, more devices/profiles, larger bounded PIR quotas, advanced local controls, and support. No Free degradation to push upgrades; no network-priority/latency promise until measured.
 
 Those capabilities are candidates, not an approved final bundle. Exact price, quotas, billing period and service levels remain undecided and require product research and cost modelling. Pro must not automatically mean faster routing, priority network treatment or a dedicated TEE, because observable tier differences may harm anonymity and fairness.
 
@@ -148,12 +149,12 @@ Those capabilities are candidates, not an approved final bundle. Exact price, qu
 
 Free must remain a complete, genuinely useful product:
 - core privacy, tracker blocking, essential security and normal browsing remain available;
-- users can opt out of AEGIS advertising and receive a zero-ad experience without subscribing;
+- users see company-paid AEGIS ads with no opt-out (final model) and never pay money;
 - no artificial degradation of privacy, performance, reliability, update access or usability to force upgrades;
 - no dark patterns, forced account creation or subscription pressure;
 - limits must be proportionate, technically justified, transparent and not artificial friction.
 
-The old rejection of a subscription whose sole purpose is to remove ads remains valid. It must not be misread as rejecting an optional Pro subscription for additional capabilities and advertiser exclusion. Pro cannot be the only way to obtain basic privacy or opt out of ads.
+Earlier opt-in/opt-out variants are superseded by Lucas's final model. Pro cannot be the only way to obtain basic privacy/tracker protection, which Free keeps in full; Pro adds total ad suppression plus capacity/controls.
 
 ## 9. Payment privacy and anonymous entitlement
 
@@ -172,7 +173,7 @@ Threats include timing/IP correlation, device identifiers, support/recovery work
 
 The initial permitted creative direction is static text plus allowlisted raster media; no executable HTML/JS/CSS/SVG/WASM, remote subresources, pixels, beacons or per-view callbacks. Catalogs should be fetched and cached in batches; selection/rendering stays local. A declared landing URL opens only after user action and without click-tracking redirects.
 
-Signed, versioned public approval/revocation records should bind payload hash, advertiser accountability, policy version, MIME/size, landing-domain policy, validity and signing key. Aggregate accounting must define cohort thresholds, anti-fraud, replay/double-counting and rare-category leakage. No paid inventory launches before governance, consent, technical isolation, audit and legal prerequisites pass.
+Signed, versioned public approval/revocation records should bind payload hash, advertiser accountability, policy version, MIME/size, landing-domain policy, validity and signing key. Aggregate accounting must define cohort thresholds, anti-fraud, replay/double-counting and rare-category leakage. No paid inventory launches before public policy/governance, technical isolation, audit and legal prerequisites pass.
 
 ## 11. Product and network indistinguishability
 
@@ -197,7 +198,7 @@ Preserve failed and inconclusive results. Report p50/p95/p99, goodput, TTFB, jit
 ## 13. Governance and release gates
 
 - Keep product decisions, research hypotheses, implementation status and measured evidence separately labeled.
-- Do not enable advertiser billing or paid placements before consent, separation, aggregate accounting, anti-fraud, legal review and independent audit.
+- Do not enable advertiser billing or paid placements before public policy, separation, aggregate accounting, anti-fraud, legal review and independent audit.
 - Do not enable remote PIR for sensitive use until answer correctness is verifiable without revealing the query and the construction passes adversarial review.
 - Do not operate a public anonymity network until protocol, key management, relay authorization, exit policy, isolation, traffic-analysis, abuse and independent security gates pass.
 - Keep the project license decision explicit; public repository visibility is not a license.

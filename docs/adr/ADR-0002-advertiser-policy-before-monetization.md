@@ -13,12 +13,62 @@ The central risk is a pay-to-unblock arrangement: an advertiser pays AEGIS and t
 
 ## Decision
 
+## Final model (Lucas, 2026-12-15 — supersedes all opt-in/opt-out versions)
+
+- **Free:** blocks ordinary/third-party ads and trackers, but **sees
+  company-paid ads** in the AEGIS channel, **with no opt-out**.
+  Free never pays money for the browser, privacy or blocking.
+- **Pro (optional subscription, never forced):** blocks
+  **everything, including company-paid ads**; 20 domains with
+  priority for short domains; plus capacity/control benefits —
+  larger custom rule/domain quotas, expanded encrypted sync, more
+  devices/profiles, larger bounded PIR quotas, advanced local
+  controls, and support. Free must not be degraded to push
+  upgrades, and no network-priority/latency benefit is promised
+  until implemented and measured (fairness/classification risk).
+- **Companies pay:** a percentage of the ad's own value
+  (segment/format/country CPM) per permitted display, or a monthly
+  company subscription anchored the same way.
+
+### Guardrails (non-negotiable)
+
+- Paid ads: **no tracking** (no profiling, identifiers,
+  fingerprinting, beacons, per-user reporting; local selection,
+  aggregate-only reporting), **clearly identified** as ads, with
+  **frequency/format caps** (no autoplay/in-stream interruption).
+- **Payment never unlocks a tracker or a blocker exception** —
+  paid placements live only in the separate AEGIS channel, never
+  as an exception (`@@`) in filter rules.
+- The channel starts in **AEGIS's own spaces**; **no ads over
+  third-party content without that party's authorization**.
+- **Monetization only after a public policy** (eligibility,
+  categories, creative/format rules, allowlist, review/appeals,
+  pricing formula) is published and reviewed; until then it stays
+  disabled. No billing/ad-serving is implemented by this decision.
+
+### Honest trust/adoption risk
+
+Free-without-opt-out is the riskiest part of this model and may
+simply be rejected: users chose an ad blocker to see no ads, and
+"pay Pro to remove ads we insert" reads as pay-to-remove/extortion
+optics, however clean the guardrails. Brave, the closest
+comparison, made its ads **opt-in** (Rewards) — AEGIS Free would be
+strictly more coercive than Brave on this axis, and reviewers/
+communities will say so. Expect churn, forks/circumvention, and
+consent/consumer-law scrutiny in some jurisdictions; revenue
+projections must assume a smaller, self-selected Free base, not
+the whole ad-fatigued mainstream. Mitigations are only the
+guardrails above plus radical transparency (public policy,
+allowlist, caps, aggregate reporting) — they reduce, not remove,
+the risk. This risk is recorded, not solved, by this decision.
+
+
 ### Non-negotiable user-side rules
 
 1. The user pays **zero** for the browser's core functionality and default ad/tracker blocking. Blocking does not require an account or subscription.
-2. Advertising is **blocked by default**. A user may explicitly opt in to a separately identified AEGIS advertising surface; consent is granular where practical, revocable at any time, and never obtained through dark patterns.
-3. Opting out returns the user to a zero-ad experience. No user-paid tier is required to remove ads.
-4. Ads shown through the AEGIS channel must be clearly labeled, dismissible, frequency-capped and non-autoplay by default.
+2. Ordinary/third-party advertising and trackers are **blocked** for every tier. **Free** users see company-paid ads in the separate, identified AEGIS channel **with no opt-out** (Lucas final model below, superseding opt-in/opt-out).
+3. **Pro** (optional, never forced) blocks everything including paid ads; Free never pays money.
+4. Ads shown through the AEGIS channel must be clearly labeled, frequency/format-capped and non-autoplay by default.
 5. Contextual selection must occur locally using coarse context chosen or permitted by the user. No browsing-history profiling, cross-site identifiers, fingerprinting, hidden tracking scripts, or per-user impression beacons.
 6. Advertiser reporting is aggregate-only. AEGIS must not sell, disclose or expose user-level browsing or impression histories.
 
@@ -62,7 +112,7 @@ The product may offer a higher-priced, deliberately selective premium subscripti
 5. **No price linked to advertiser bids:** Pro pricing must not be calculated as a share of advertiser spend, CPM, or the value of a user's attention. Advertiser revenue must never influence Pro eligibility or the strength of the exclusion.
 6. **No launch or price approval:** this ADR does not set a Pro price, discount, billing period, subscriber cap, or premium feature bundle. These require separate market research, cost modelling, product definition, and a later decision.
 
-**Important product consistency issue:** the existing rule above already gives every free user who opts out a zero-ad experience. Therefore, ad removal alone cannot honestly be marketed as the unique benefit of Pro while that rule remains unchanged. The free-tier opt-out must not be weakened merely to manufacture demand for Pro. Before pricing or launch, AEGIS must define additional premium benefits and explain precisely what the stronger Pro guarantee adds beyond the existing free opt-out. This is an open product decision, not permission to show ads to users who have opted out.
+**Resolved by Lucas's final model (above):** Free sees paid ads with no opt-out, so total suppression is a real Pro distinction — alongside capacity/control benefits, not as a charge for tracker/privacy protection (identical in Free). The honest trust/adoption risk of Free-no-opt-out (rejection/churn; Brave's Rewards are opt-in) is recorded above and must be measured, not marketed away.
 
 ### Dual-sided funding and premium capability model
 
@@ -71,16 +121,17 @@ AEGIS may pursue two independent, optional revenue streams:
 - **B2B advertiser revenue:** eligible companies pay for reviewed placements in the separate AEGIS-controlled inventory. This buys access to a permitted placement opportunity, never access to a person, a profile, a device identity, or an exception to protection.
 - **B2C subscription revenue:** users may subscribe to AEGIS Pro for additional capacity and advanced capabilities. The subscription must not be required for baseline privacy, tracker blocking, or core browser functionality.
 
-The free experience remains zero-ad when the user opts out. AEGIS must not weaken or remove that choice to manufacture demand for Pro. Accordingly, "zero ads" is a Pro guarantee against advertiser-funded placements even if the user has otherwise enabled the free advertising channel; it is not the sole justification for the subscription.
+Free blocks ordinary ads/trackers and sees company-paid AEGIS-channel ads with no opt-out. "Zero ads" (including paid) is a Pro guarantee, alongside capacity/control benefits; it is not a charge for basic privacy, and Free must not be degraded to manufacture demand.
 
 #### Candidate Pro capabilities (not yet approved for implementation)
 
-Potential premium value may include:
-- higher quotas for user-defined domain rules, custom allow/deny lists, and managed domain profiles;
-- expanded encrypted synchronization, device slots, profiles, backup and restore;
-- higher but explicitly bounded PIR request quotas, subject to capacity and privacy review;
-- advanced local diagnostics, per-domain controls, and automation;
-- additional storage or configuration capacity where the cost model supports it.
+Pro benefits (Lucas, 2026-12-15) — total ad suppression plus capacity/controls:
+- 20 domains with priority for short domains;
+- larger quotas for user-defined domain rules, custom allow/deny lists, and managed domain profiles;
+- expanded encrypted synchronization, more devices/profiles, backup and restore;
+- larger but explicitly bounded PIR quotas, subject to capacity and privacy review;
+- advanced local controls/diagnostics/automation, and support.
+No network-priority/latency promise until implemented and measured; Free must not be degraded to push upgrades.
 
 These are candidates only. Exact free/Pro limits, pricing, service levels, and feature bundles require product research, cost modelling, abuse analysis, and separate approval. Baseline protection must remain effective and useful on the free tier.
 
@@ -110,9 +161,9 @@ The Free tier is a complete, genuinely useful product tier—not a deliberately 
 The following are product invariants:
 - Core privacy protections, tracker blocking, essential security controls, and normal browsing functionality must not be withheld from Free solely to create upgrade pressure.
 - AEGIS must not deliberately degrade Free performance, reliability, privacy, usability, update access, or support for the purpose of inducing Pro subscriptions.
-- Free users retain an effective, revocable choice to receive no AEGIS-sponsored placements. A Pro subscription is not required to opt out of advertising.
+- Free users see company-paid AEGIS placements with no opt-out (final model); they never pay money, and core privacy/blocking is not degraded to push Pro.
 - Advertisers cannot purchase exceptions to blocking, tracking protections, or user privacy choices.
-- Pro may add premium capabilities and guarantee suppression of AEGIS-sponsored inventory, including for users who otherwise opted into that optional inventory. It must not be the only route to basic privacy or an ad-free browsing experience.
+- Pro adds premium capabilities and guarantees suppression of all ads including paid. It must not be the only route to basic privacy/tracker protection, which Free keeps in full.
 - Any Free/Pro limits must be technically justified (for example, bounded infrastructure quotas), proportionate, disclosed in advance, and not designed as artificial friction. Changes require documented product and privacy review.
 
 No experiment, pricing decision, growth target, or advertiser agreement may override these invariants without an explicit, publicly documented policy revision.
@@ -176,7 +227,7 @@ AEGIS must not charge an advertiser or publish paid placements until all of the 
 
 - Public advertiser eligibility, content, format and prohibited-category rules.
 - A public allowlist/approval process, reasons for rejection, review and appeal path.
-- User opt-in and revocation implemented and tested.
+- Public disclosure of Free-no-opt-out / Pro suppression implemented and tested; tier state never exposed to advertisers.
 - Technical isolation proving that ad approval cannot add exceptions to blocker/tracker rules.
 - No tracking/fingerprinting path and no per-user reporting interface.
 - Aggregate impression accounting with documented anti-fraud controls and independent auditability.
@@ -189,9 +240,9 @@ Until these prerequisites are met, the permitted-ad channel and all billing rema
 
 - **Pay to whitelist an advertiser's normal web ads:** rejected; it creates a direct pay-to-play exception to the privacy layer.
 - **Sell tracking-based targeting or user profiles:** rejected; incompatible with AEGIS's privacy objectives.
-- **Subscription whose sole purpose is to remove ads:** rejected; Free users can already opt out and receive a zero-ad experience. This does not reject the separately proposed optional Pro tier for additional premium capabilities and absolute exclusion of AEGIS-sponsored inventory. Pro must never be required for basic privacy or the free ad opt-out.
+- **Forced subscription:** rejected. Pro is optional (total suppression + capacity/controls); Free never pays money and keeps full tracker/privacy protection. Earlier opt-in/opt-out variants are superseded by the final model.
 - **Auction for access to individual users:** rejected; no user-level targeting, bidding or impression data may be exposed.
-- **Unlabeled or automatically enabled sponsored content:** rejected; opt-in and disclosure are required.
+- **Unlabeled sponsored content:** rejected; identification, caps, no-tracking and public policy are required.
 
 ## Consequences
 
