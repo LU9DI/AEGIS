@@ -8458,3 +8458,79 @@ Testes: 1188-1207 20/20; test_simulator 1113/1114 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1208-1227: limiares pre-registrados (2026-12-14)
+1208 superficie: pin meio, fechar primeiro nao-ativo,
+spaces/tabs/active restantes exatos.
+1209 offline: busca token so no titulo, ordem exata por
+ref; item sem token fora.
+1210 namespace: curto + tefrocronologia/tephrochronology
+(metatefrocronologia, tephrochronologymeta) recusado;
+lojatephrochronology ok.
+1211 overlay: buftalmia/buphthalmia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1212 PQ (sem claim PQ): coeficientes t multiplos de 269
+recusados puro/hibrido; legitimo valida.
+1213 superficie: unpin+repin meio gera tab novo no fim,
+ordem exata, active intacto.
+1214 offline: save_draft sobrescreve, draft exato,
+ref desconhecida retorna None.
+1215 namespace: curto + esclerocronologia/
+sclerochronology (metaesclerocronologia,
+sclerochronologymeta) recusado; lojasclerochronology ok.
+1216 overlay: acromatopsia/achromatopsia rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1217 PQ (sem claim PQ): rho todos congruentes a 7 mod 239
+({7,246}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+1218 superficie: focus id desconhecido ValueError,
+spaces/tabs/active intactos; focus legitimo depois ok.
+1219 offline: delete_draft True depois False, outro
+draft intacto exato.
+1220 namespace: curto + liquenometria/lichenometry
+(metaliquenometria, lichenometrymeta) recusado;
+lojalichenometry ok.
+1221 overlay: hemeralopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1222 PQ (sem claim PQ): coeficientes t periodo 52 exato
+recusados puro/hibrido; legitimo valida.
+1223 superficie: close_space True (bool) ValueError,
+spaces/tabs/active intactos; fechar legitimo depois ok.
+1224 offline: flush aceita primeira e falha na segunda,
+retorna 1, pendentes restantes em ordem exata.
+1225 namespace: curto + arqueometria/archaeometry
+(metaarqueometria, archaeometrymeta) recusado;
+lojaarchaeometry ok.
+1226 overlay: nictalopia/nyctalopia rotulado recusado
+paste+confirmacao; texto legitimo passa.
+1227 PQ (sem claim PQ): rho todos congruentes a 8 mod 239
+({8,247}, nao-constante) recusado puro/hibrido;
+legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1208-1227: veredito (2026-12-14)
+1208 pin meio, fechar primeiro nao-ativo exato. 1209 busca
+token no titulo ordem exata. 1210 tefrocronologia/
+tephrochronology vestido recusado. 1211 buftalmia/
+buphthalmia recusados. 1212 t multiplo de 269 recusado
+puro/hibrido. 1213 unpin+repin meio tab novo no fim. 1214
+draft sobrescreve, desconhecido None. 1215
+esclerocronologia/sclerochronology vestido recusado. 1216
+acromatopsia/achromatopsia recusados. 1217 rho congruente
+a 7 mod 239 recusado puro/hibrido. 1218 focus desconhecido
+ValueError, resto intacto, focus legitimo ok. 1219
+delete_draft True/False, outro intacto. 1220
+liquenometria/lichenometry vestido recusado. 1221
+hemeralopia recusada. 1222 t periodo 52 exato recusado
+puro/hibrido (divisores proprios excluidos; legitimo
+valida). 1223 close bool ValueError, resto intacto, fechar
+legitimo ok. 1224 flush parcial retorna 1, resto em ordem.
+1225 arqueometria/archaeometry vestido recusado. 1226
+nictalopia/nyctalopia recusados. 1227 rho congruente a 8
+mod 239 recusado puro/hibrido.
+Testes: 1208-1227 20/20; test_simulator 1133/1134 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.

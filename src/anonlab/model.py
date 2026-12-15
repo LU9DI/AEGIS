@@ -618,7 +618,11 @@ def normalize_alias(alias: object) -> str:
                  "geomorfometria", "geomorphometry",  # 1190
                  "paleoclimatologia", "paleoclimatology",  # 1195
                  "dendrocronologia", "dendrochronology",  # 1200
-                 "palinologia", "palynology")  # 1205
+                 "palinologia", "palynology",  # 1205
+                 "tefrocronologia", "tephrochronology",  # 1210
+                 "esclerocronologia", "sclerochronology",  # 1215
+                 "liquenometria", "lichenometry",  # 1220
+                 "arqueometria", "archaeometry")  # 1225
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1102,7 +1106,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:aniridia)\s*[:=]\s*\S+"  # 1191
     r"|\b(?:coloboma)\s*[:=]\s*\S+"  # 1196
     r"|\b(?:microftalmia|microphthalmia)\s*[:=]\s*\S+"  # 1201
-    r"|\b(?:anoftalmia|anophthalmia)\s*[:=]\s*\S+")  # 1206
+    r"|\b(?:anoftalmia|anophthalmia)\s*[:=]\s*\S+"  # 1206
+    r"|\b(?:buftalmia|buphthalmia)\s*[:=]\s*\S+"  # 1211
+    r"|\b(?:acromatopsia|achromatopsia)\s*[:=]\s*\S+"  # 1216
+    r"|\b(?:hemeralopia)\s*[:=]\s*\S+"  # 1221
+    r"|\b(?:nictalopia|nyctalopia)\s*[:=]\s*\S+")  # 1226
 
 
 @dataclass(frozen=True, slots=True)
@@ -2824,6 +2832,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 263 == 0 for c in coeffs):  # cycle 1192
         return True
+    if all(c % 269 == 0 for c in coeffs):  # cycle 1212
+        return True
+    if all(coeffs[i] == coeffs[i % 52]  # cycle 1222 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 2, 4, 13, 26)):
+        return True
     if all(coeffs[i] == coeffs[i % 51]  # cycle 1202 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3243,6 +3259,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1207
             b % 241 == 6 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1217
+            b % 239 == 7 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1227
+            b % 239 == 8 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
