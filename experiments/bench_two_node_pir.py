@@ -17,6 +17,11 @@ Modes, same fixtures/targets:
                        output, when numpy is absent). Pre-registered:
                        >=1.5x plain PIR throughput in the same run;
                        95%-of-direct bar unchanged.
+  pir_native_http      same, nodes enable the opt-in native (C/ctypes)
+                       width-5 subset-XOR answer (plain fallback,
+                       flagged in output, when no compiler).
+                       Pre-registered: >=1.5x pir_fast_http
+                       throughput in the same run; 95% bar unchanged.
   single_answer_inproc one replica answer() in-process (component cost;
                        alone it retrieves nothing).
 
@@ -60,6 +65,13 @@ def _node_main(kind, n, r, queue):
                              pir.precompute_numpy_blocks(4)}
         except Exception as exc:  # flagged, never silently claimed
             fast_info = {"numpy": None, "error": type(exc).__name__}
+    if kind == "native":
+        try:
+            fast_info = {"native": True,
+                         "precompute_bytes_per_node":
+                             pir.precompute_native_blocks(5)}
+        except Exception as exc:  # flagged, never silently claimed
+            fast_info = {"native": None, "error": type(exc).__name__}
 
     class H(BaseHTTPRequestHandler):
         def setup(self):
@@ -149,6 +161,8 @@ def main():
     srv_mb, port_mb, _ = serve("merkle", n, r)
     srv_fa, port_fa, fast_info = serve("fast", n, r)
     srv_fb, port_fb, _ = serve("fast", n, r)
+    srv_na, port_na, native_info = serve("native", n, r)
+    srv_nb, port_nb, _ = serve("native", n, r)
     pool = ThreadPoolExecutor(max_workers=2)
     results = {}
     try:
@@ -200,6 +214,16 @@ def main():
         results["pir_fast_http"] = stats(
             bench(pir_fast, samples), 2 * ((n + 7) // 8 + r))
 
+        def pir_native(i):
+            qa, qb = make_query_pair(n, targets[i])
+            fa = pool.submit(req, port_na, "POST", "/pir", qa)
+            fb = pool.submit(req, port_nb, "POST", "/pir", qb)
+            rec = (int.from_bytes(fa.result(), "little")
+                   ^ int.from_bytes(fb.result(), "little")).to_bytes(r, "little")
+            assert rec == records[targets[i]]
+        results["pir_native_http"] = stats(
+            bench(pir_native, samples), 2 * ((n + 7) // 8 + r))
+
         single = PirReferenceServer(records)
         # Random masks (~half the bits set): a zero mask would take an
         # unrealistically cheap path and flatter the component cost.
@@ -209,7 +233,7 @@ def main():
         results["single_answer_inproc"] = stats(
             bench(lambda i: single.answer(masks[i]), samples), 0)
     finally:
-        for s in (srv_a, srv_b, srv_ma, srv_mb, srv_fa, srv_fb):
+        for s in (srv_a, srv_b, srv_ma, srv_mb, srv_fa, srv_fb, srv_na, srv_nb):
             s.terminate()
     d = results["direct_http_single"]
     for name, res in results.items():
@@ -235,6 +259,17 @@ def main():
             and fast_res["throughput_req_s"]
             >= 1.5 * pir_res["throughput_req_s"]),
         "pir_fast_setup": fast_info,
+        "pir_native_passes_95pct": bool(
+            results["pir_native_http"]["throughput_vs_direct"] >= 0.95
+            and results["pir_native_http"]["p50_ms"] <= d["p50_ms"] / 0.95),
+        "pir_native_vs_fast_throughput": round(
+            results["pir_native_http"]["throughput_req_s"]
+            / fast_res["throughput_req_s"], 4),
+        "pir_native_meets_preregistered_1p5x_vs_fast": bool(
+            native_info and native_info.get("native")
+            and results["pir_native_http"]["throughput_req_s"]
+            >= 1.5 * fast_res["throughput_req_s"]),
+        "pir_native_setup": native_info,
     }
     out = {"n": n, "record_bytes": r, "samples": samples,
            "merkle_depth": (len(aug[0]) - r) // 32,

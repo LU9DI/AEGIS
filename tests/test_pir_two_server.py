@@ -708,7 +708,8 @@ class MerkleBoundPirTests(unittest.TestCase):
         self.assertEqual(
             set(data["results"]),
             {"direct_http_single", "pir_two_node_http", "pir_merkle_http",
-             "pir_fast_http", "single_answer_inproc"})
+             "pir_fast_http", "pir_native_http",
+             "single_answer_inproc"})
 
 
 class PirFastAnswerTests(unittest.TestCase):
@@ -754,3 +755,38 @@ class PirFastAnswerTests(unittest.TestCase):
             fast.precompute_numpy_blocks(4)
         with self.assertRaises(ValueError):
             PirReferenceServer(records).precompute_numpy_blocks(8)
+
+    def test_native_fast_exact_and_capped(self):
+        import os, secrets, shutil
+        if not any(shutil.which(c) for c in
+                   (os.environ.get("CC"), "cc", "gcc", "clang") if c):
+            self.skipTest("no C compiler for native PIR answer")
+        # Odd record count (not a multiple of width 5) and
+        # non-multiple-of-8 record length.
+        records = [secrets.token_bytes(37) for _ in range(101)]
+        plain = PirReferenceServer(records)
+        for width in (2, 4, 5, 8):
+            fast = PirReferenceServer(records)
+            self.assertGreater(fast.precompute_native_blocks(width), 0)
+            masks = [bytes(plain.query_bytes),
+                     bytes([0xFF] * (plain.query_bytes - 1)
+                           + [(1 << (101 % 8)) - 1])]
+            for _ in range(20):
+                mask = bytearray(secrets.token_bytes(plain.query_bytes))
+                mask[-1] &= (1 << (101 % 8)) - 1
+                masks.append(bytes(mask))
+            for mask in masks:
+                self.assertEqual(fast.answer(mask), plain.answer(mask))
+            with self.assertRaises(ValueError):
+                fast.precompute_native_blocks(width)
+            with self.assertRaises(ValueError):
+                fast.precompute_numpy_blocks(4)
+        with self.assertRaises(ValueError):
+            PirReferenceServer(records).precompute_native_blocks(True)
+        with self.assertRaises(ValueError):
+            PirReferenceServer(records).precompute_native_blocks(9)
+        # Width 8 at the bench fixture exceeds the memory cap.
+        big = PirReferenceServer([bytes(1024)] * 10000)
+        with self.assertRaises(ValueError):
+            big.precompute_native_blocks(8)
+        self.assertEqual(big.precompute_native_blocks(5), 65_536_000)

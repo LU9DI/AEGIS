@@ -238,6 +238,92 @@ def _validate_records(records: Sequence[bytes]) -> tuple[bytes, ...]:
     return tuple(normalized)
 
 
+_NATIVE_LIB = None
+
+
+def _alloc_native_table(size: int):
+    """(keepalive, address) for the subset table.
+
+    Best-effort anonymous mmap + MADV_HUGEPAGE: the table is tens of
+    MiB of randomly-selected 1KiB rows, so TLB reach matters
+    (measured 0.191 vs 0.217ms at N=10,000x1KiB, before prefetch).
+    Any failure falls back to a plain ctypes buffer; correctness
+    never depends on hugepages being granted."""
+    import ctypes
+    try:
+        import mmap
+        buf = mmap.mmap(-1, size, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+        addr = ctypes.addressof((ctypes.c_char * size).from_buffer(buf))
+        try:
+            libc = ctypes.CDLL(None)
+            libc.madvise(ctypes.c_void_p(addr),
+                         ctypes.c_size_t(size), 14)  # MADV_HUGEPAGE
+        except Exception:
+            pass
+        return buf, addr
+    except Exception:
+        buf = ctypes.create_string_buffer(size)
+        return buf, ctypes.addressof(buf)
+
+
+def _load_native_pir_lib():
+    """Compile (once, cached by source hash) and load pir_native.c.
+
+    Fail-closed: no compiler or a failed build raises RuntimeError
+    and no fast path is enabled. The cache lives under the system
+    temp dir; the .so is rebuilt whenever the shipped source
+    changes. Only fixed argv is passed to the compiler."""
+    global _NATIVE_LIB
+    if _NATIVE_LIB is not None:
+        return _NATIVE_LIB
+    import ctypes
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    source = os.path.join(os.path.dirname(__file__), "pir_native.c")
+    with open(source, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()[:16]
+    cache = os.path.join(
+        tempfile.gettempdir(), f"aegis-pir-native-{digest}")
+    os.makedirs(cache, exist_ok=True)
+    lib_path = os.path.join(cache, "pir_native.so")
+    if not os.path.exists(lib_path):
+        compiler = None
+        for candidate in (os.environ.get("CC"), "cc", "gcc", "clang"):
+            if candidate and shutil.which(candidate):
+                compiler = candidate
+                break
+        if compiler is None:
+            raise RuntimeError(
+                "native PIR answer needs a C compiler (cc/gcc/clang)")
+        tmp_path = f"{lib_path}.{os.getpid()}.tmp"
+        for flags in (["-O3", "-march=native"], ["-O3"]):
+            proc = subprocess.run(
+                [compiler, *flags, "-shared", "-fPIC",
+                 "-o", tmp_path, source],
+                capture_output=True, text=True, timeout=120)
+            if proc.returncode == 0:
+                break
+        else:
+            raise RuntimeError(
+                f"native PIR build failed: {proc.stderr.strip()[:200]}")
+        os.replace(tmp_path, lib_path)
+    lib = ctypes.CDLL(lib_path)
+    # Explicit pointer argtypes: without them ctypes truncates raw
+    # addresses to C int and the native call segfaults.
+    lib.aegis_pir_build_subsets.argtypes = (
+        [ctypes.c_void_p] * 2 + [ctypes.c_int] * 4)
+    lib.aegis_pir_answer_subset.argtypes = (
+        [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
+        + [ctypes.c_int] * 3)
+    for name in ("aegis_pir_build_subsets", "aegis_pir_answer_subset"):
+        getattr(lib, name).restype = None
+    _NATIVE_LIB = lib
+    return lib
+
+
 class PirReferenceServer:
     """Stateless server side for the two-server PIR demo; never receives an index."""
 
@@ -255,6 +341,9 @@ class PirReferenceServer:
         self._block_xors: tuple[tuple[int, ...], ...] | None = None
         self._block_records = 0
         self._numpy_subsets = None  # (array, block_index, np module)
+        self._native = None  # (lib, table_buf, blocks, width, words)
+        import threading
+        self._native_out = threading.local()
 
     def validate_query_mask(self, query_mask: bytes) -> None:
         """Side-effect-free query-shape check (issue #18).
@@ -464,8 +553,8 @@ class PirReferenceServer:
         the stdlib path. Returns estimated stored bytes."""
         if block_records != 4:
             raise ValueError("numpy fast answer supports block_records=4")
-        if self._numpy_subsets is not None:
-            raise ValueError("numpy fast answer already enabled")
+        if self._numpy_subsets is not None or self._native is not None:
+            raise ValueError("a fast answer path is already enabled")
         try:
             import numpy as np
         except ImportError as exc:
@@ -502,8 +591,71 @@ class PirReferenceServer:
             np.arange(blocks, dtype=np.intp) * 16, np)
         return estimated
 
+    def precompute_native_blocks(self, block_records: int = 5) -> int:
+        """Optional native (C/ctypes) subset-XOR answer, opt-in only.
+
+        Pre-registered bar (experiments/AEGIS-PIR-NATIVE-ANSWER-
+        2026-12-15.md, written before measurement): in-process median
+        >=2.0x the numpy flat-row answer on the unchanged fixture
+        (N=10,000x1KiB, interleaved, byte-identical answers) AND
+        two-node bench native throughput >=1.5x pir_fast_http in the
+        same run; the integral 95%-of-direct bar is unchanged and
+        reported separately. Width 5 is the widest whose table fits
+        MAX_PRECOMPUTE_BYTES at that fixture (65,536,000 B); width 8
+        (327.7 MB) is refused by the cap, not silently allowed.
+        Same queries, wire, answers and non-collusion model; no
+        ZK/verifiable/anonymity claim. The shipped pir_native.c is
+        compiled locally with $CC/cc/gcc/clang (-O3 -march=native,
+        falling back to plain -O3) into a per-user cache keyed by
+        source hash; nothing is downloaded. Without a compiler this
+        raises and answer() keeps the stdlib/numpy path. Returns
+        estimated stored bytes."""
+        if not isinstance(block_records, int) or isinstance(
+                block_records, bool) or not 2 <= block_records <= 8:
+            raise ValueError("block_records must be an integer in 2..8")
+        if self._native is not None or self._numpy_subsets is not None:
+            raise ValueError("a fast answer path is already enabled")
+        blocks = (self.item_count + block_records - 1) // block_records
+        words = (self.record_bytes + 7) // 8
+        estimated = blocks * (1 << block_records) * words * 8
+        if estimated > MAX_PRECOMPUTE_BYTES:
+            raise ValueError(
+                "precomputation exceeds memory cap "
+                f"({estimated} > {MAX_PRECOMPUTE_BYTES} bytes)")
+        lib = _load_native_pir_lib()
+        import ctypes
+        padded = b"".join(
+            value.to_bytes(self.record_bytes, "little")
+            + bytes(words * 8 - self.record_bytes)
+            for value in self._record_ints)
+        db = ctypes.create_string_buffer(padded, len(padded))
+        table, table_addr = _alloc_native_table(estimated)
+        lib.aegis_pir_build_subsets(
+            db, table_addr, blocks, block_records, words,
+            self.item_count)
+        # Raw addresses: per-call ctypes buffer/bytes conversion cost
+        # ~20us at this fixture, a tenth of the answer itself.
+        self._native = (lib, table, blocks, block_records, words,
+                        table_addr)
+        return estimated
+
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
+        if self._native is not None:
+            lib, _table, blocks, width, words, table_addr = self._native
+            import ctypes
+            out = getattr(self._native_out, "buf", None)
+            if out is None:
+                out = self._native_out.buf = ctypes.create_string_buffer(
+                    words * 8)
+                self._native_out.addr = ctypes.addressof(out)
+            # +8 padding bytes: the C bit reader may load past the
+            # logical mask end for selectors beyond item_count.
+            lib.aegis_pir_answer_subset(
+                table_addr, query_mask + bytes(8),
+                self._native_out.addr, blocks, width, words)
+            return ctypes.string_at(
+                self._native_out.addr, self.record_bytes)
         if self._numpy_subsets is not None:
             subsets, block_offsets, np = self._numpy_subsets
             mask_bytes = np.frombuffer(query_mask, dtype=np.uint8)
