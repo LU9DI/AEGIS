@@ -39,6 +39,24 @@ References:
 4. For reproducibility, record each list's canonical source URL, upstream revision/date, SHA-256, license/terms, attribution and supported-rule count for test fixtures and release manifests.
 5. Do not vendor or redistribute a list until its own license and attribution requirements have been checked. Filter-list licensing is separate from the `adblock-rust` MPL-2.0 license. The AEGIS project license is still undecided; compatibility review is required before distribution.
 
+### Uniform baseline profile and compiled filter cache
+
+1. v0.1 uses one canonical default ruleset/profile for every client in the same release cohort. Do not let the server assign per-user combinations of lists. This reduces configuration variation visible to sites, but **does not make clients un-fingerprintable**: sites can still infer blocking behavior and release version from requests that do or do not occur.
+2. Per-site allowlists and user exceptions remain local-only. They are never uploaded, synchronized as user identity data, or included in per-user telemetry.
+3. A precompiled binary cache may be generated from `adblock-rust`'s `Engine::serialize()` output to reduce startup work. Treat it as a versioned cache artifact, **not a stable cross-version interchange format**: the engine documents that later versions may not deserialize earlier minor-version data.
+4. The signed artifact manifest must bind: exact crate version, enabled features, target/runtime compatibility, canonical source-list URLs and revisions, list SHA-256 digests, build/source revision, generation tool version, artifact byte length and SHA-256, artifact format/version, and signing key identifier.
+5. Verify manifest signature and artifact digest **before** deserializing. Reject unknown format versions, mismatched engine versions, corrupt/truncated artifacts and untrusted signers; retain the last known-good artifact. Do not silently fall back to an unsigned or partially parsed ruleset.
+6. Distribute the same canonical profile and artifact to all clients for a release target only after cross-platform compatibility is demonstrated. If the serialized cache is target-specific, publish deterministic per-target artifacts generated from the same pinned ruleset manifest; do not pretend their bytes are necessarily identical across architectures.
+
+### Filter-update canary and transport separation
+
+1. An upstream list update is a candidate, not an automatic production update. Run a staged canary against a pinned, permissioned browser corpus before signing/promoting it.
+2. The canary must measure newly blocked and newly allowed requests, false positives, navigation and login flows, media playback, downloads, forms, layout/DOM regressions, console errors and added CPU/memory/latency. Compare against the previous known-good list snapshot.
+3. Pre-register thresholds for severe breakage and false-positive regressions. A failing canary blocks promotion and preserves the last known-good lists and compiled artifact. Preserve raw results and the exact list revisions/hashes.
+4. Do not use production users' browsing histories or unconsented live-site crawling as the canary corpus. Any live-site fixture must be permissioned or otherwise appropriately authorized.
+5. **Do not describe blocked-ad flow-control capacity as reusable bandwidth credits.** A stream/connection flow-control window is scoped to that transport context; cancelling an ad request saves bytes and work but does not mint a transferable credit for another origin.
+6. Speculative preconnect is not part of v0.1 and must not be triggered by ad-block decisions. Any later preconnect work needs a separate privacy/performance experiment, conservative same-origin policy, limits on sockets/DNS/TLS work, and proof that it does not disclose cross-origin page interests earlier than normal navigation.
+
 ### Release scope
 
 | Stage | Included | Explicitly excluded |
