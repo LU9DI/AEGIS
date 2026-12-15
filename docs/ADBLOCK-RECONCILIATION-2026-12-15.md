@@ -54,7 +54,7 @@ Encoded in `adblock_bridge.sponsored_placement_allowed` + tests:
   (`blocker_exception_for_payment` is always `False`).
 - Optional **Pro (B2C, #174/#175)**: absolute suppression of
   AEGIS-sponsored placements even if opted-in/paid; differentiation
-  is capacity/controls, not removal of ads Free already removes and
+  is capacity/controls (e.g. 20 domains, priority for short domains), not removal of ads Free already removes and
   not privacy (Free/Pro blocking identical). Billing unlinkability
   (blind-signed entitlements, issuer/redemption split) is a
   requirement before launch, per #175 — not implemented here.
@@ -65,3 +65,32 @@ Encoded in `adblock_bridge.sponsored_placement_allowed` + tests:
 `PYTHONPATH=src:tests python3 -m unittest test_adblock_bridge
 test_adblock` — 17 tests OK locally (pytest absent in this VM; CI runs pytest). Rust compile and
 real-list pinning remain open gates, stated plainly.
+
+## Pro domain quota design (Lucas, 2026-12-15)
+
+- **Pro = 20 domains** + priority for short domains + other
+  capacity/control advantages. No forced subscription: Free keeps
+  full privacy/blocking and zero-ad opt-out.
+- Original vision was "first 2 domains free, further domains paid".
+  Reconciled with the dual policy (#174/#175): domain quota is a
+  **capacity** differentiation (Free quota TBD by cost/abuse data,
+  with the original 2-free as the starting hypothesis to validate,
+  not a promise), Pro raises it to 20. Quota never gates blocking,
+  tracker protection, or privacy; exceeding quota never degrades
+  existing domains' protection.
+- **Short-domain priority is not a guarantee of a name and not an
+  opaque auction.** Anti-squatting/anti-abuse rules must be public:
+  transparent allocation order (e.g. timestamped queue within tier),
+  per-identity caps, reserved/trademark/confusable-name handling,
+  use-it-or-lose-it/renewal rules, and an appeal path. Priority must
+  not enable impersonation or resale speculation; allocation
+  decisions auditable in aggregate without exposing subscriber
+  identity (billing unlinkability, #175).
+- Other Pro advantages stay capacity/control class: more profiles/
+  devices, encrypted sync/backup quota, advanced local controls/
+  diagnostics/automation, higher bounded quotas where costed.
+  No faster/more-anonymous transport claim without threat-model
+  evidence (cross-tier indistinguishability, #175).
+- **No billing implementation** until public policy (advertiser +
+  Pro terms, pricing, refunds, unlinkability design) is published
+  and reviewed. Numbers above are product definition, not a launch.
