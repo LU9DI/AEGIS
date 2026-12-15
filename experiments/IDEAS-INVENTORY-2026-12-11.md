@@ -8157,3 +8157,74 @@ Testes: 1108-1127 20/20; test_simulator 1033/1034 local
 ausente no import de onion_relay, fora destes ciclos).
 43/29. AGPL provavel nao aplicada. Sem claim
 privacidade/ZK/PQ.
+
+## Ciclos 1128-1147: limiares pre-fixados (2026-12-14, antes de implementar)
+1128 superficie: tres spaces, pin meio, focus primeiro,
+tabs/spaces/active exatos.
+1129 offline: fetch retorna item exato com links.
+1130 namespace: curto + oceanologia/oceanology
+(metaoceanologia, oceanologymeta) recusado;
+lojaoceanology ok.
+1131 overlay: anquiloblefaro/ankyloblepharon rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1132 PQ (sem claim PQ): coeficientes t multiplos de 239
+recusados puro/hibrido; legitimo valida.
+1133 superficie: focus em space fechado ValueError,
+spaces/tabs/active intactos.
+1134 offline: refs de tres itens em ordem exata.
+1135 namespace: curto + biogeografia/biogeography
+(metabiogeografia, biogeographymeta) recusado;
+lojabiogeography ok.
+1136 overlay: blefaroptose/blepharoptosis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1137 PQ (sem claim PQ): rho todos multiplos de 241
+nao-constante recusado puro/hibrido; legitimo valida.
+1138 superficie: pin primeiro/terceiro, fechar meio sem
+pin, spaces/tabs/active restantes exatos.
+1139 offline: draft ausente None, draft existente intacto.
+1140 namespace: curto + paleogeografia/paleogeography
+(metapaleogeografia, paleogeographymeta) recusado;
+lojapaleogeography ok.
+1141 overlay: blefaroespasmo/blepharospasm rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1142 PQ (sem claim PQ): coeficientes t periodo 48
+exato recusados puro/hibrido; legitimo valida.
+1143 superficie: pin desconhecido ValueError,
+spaces/tabs/active intactos.
+1144 offline: prefetch busca link ausente exato,
+contagem/refs exatas.
+1145 namespace: curto + fitogeografia/phytogeography
+(metafitogeografia, phytogeographymeta) recusado;
+lojaphytogeography ok.
+1146 overlay: blefarocalaze/blepharochalasis rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1147 PQ (sem claim PQ): rho todos multiplos de 251
+nao-constante recusado puro/hibrido; legitimo valida.
+43/29 mantidos. Sem claim privacidade/ZK/PQ. AGPL
+provavel nao aplicada. Abaixo=reprovado no ciclo.
+
+## Ciclos 1128-1147: veredito (2026-12-14)
+1128 focus primeiro, pin meio intacto. 1129 fetch exato
+com links. 1130 oceanologia/oceanology vestido recusado.
+1131 anquiloblefaro/ankyloblepharon recusados.
+1132 t multiplo de 239 recusado puro/hibrido.
+1133 focus fechado ValueError, resto intacto.
+1134 refs tres itens ordem exata. 1135 biogeografia/
+biogeography vestido recusado. 1136 blefaroptose/
+blepharoptosis recusados. 1137 rho multiplo de 241
+recusado puro/hibrido. 1138 fechar meio sem pin,
+pins/active intactos. 1139 draft ausente None.
+1140 paleogeografia/paleogeography vestido recusado.
+1141 blefaroespasmo/blepharospasm recusados.
+1142 t periodo 48 exato recusado puro/hibrido
+(divisores proprios excluidos; legitimo valida).
+1143 pin desconhecido ValueError, resto intacto.
+1144 prefetch link ausente exato. 1145 fitogeografia/
+phytogeography vestido recusado. 1146 blefarocalaze/
+blepharochalasis recusados. 1147 rho multiplo de 251
+recusado puro/hibrido.
+Testes: 1128-1147 20/20; test_simulator 1053/1054 local
+(1 erro pre-existente de ambiente: cryptography
+ausente no import de onion_relay, fora destes ciclos).
+43/29. AGPL provavel nao aplicada. Sem claim
+privacidade/ZK/PQ.
