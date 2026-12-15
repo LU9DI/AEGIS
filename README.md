@@ -103,6 +103,23 @@ that fixture. DHT distribution, BYOAI injection and
 context tabs are recorded direction, not delivered
 capability -- no claim without a measurement.
 
+**Monetization direction (recorded 2026-12-14; nothing
+charged or implemented now).** Lucas's constraint: make
+money without charging the end user for the core. In
+order: 1. **Optional always-on hosting** -- paid
+convenience (a node/replica that stays online for you),
+never required to use AEGIS. 2. **Corporate/B2B** --
+organizations pay for deployment, support and compliance
+around the same core. 3. **Contextual search without
+tracking** -- ads/search placement matched to the query
+context only, no user profiling or tracking. Guardrails:
+premium domains only for short, contested names, without
+taking away the free common name; a Pro tier (AI/PIR
+capacity) must not degrade the free tier. No billing,
+paywall or pricing exists in this repository today, and
+the probable AGPL choice remains not applied (final
+license decision at the end).
+
 Honest limits: global uniqueness of human names without consensus is
 impossible (partitioned views can both see a name as available;
 merging detects the conflict and picks a deterministic winner, which
