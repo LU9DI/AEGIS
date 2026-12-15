@@ -1,4 +1,7 @@
-"""Local semantic ad scoring (A1 first slice, 2026-12-15).
+"""LATER-RESEARCH layer (ADR-0001): semantic scoring is post-v0.3,
+only with a real labelled corpus. Not part of v0.1 network blocking.
+
+Local semantic ad scoring (A1 first slice, 2026-12-15).
 
 Small, explainable, on-device scorer for native/disguised ads that
 network+cosmetic rules miss. Features come from the element

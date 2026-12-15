@@ -1,4 +1,8 @@
-"""Signed filter-list format + PIR distribution interface (local only).
+"""LEGACY/RESEARCH (ADR-0001): PIR list distribution is NOT the v0.1
+path (public lists download whole over HTTPS). Signed-list checks may
+be reused; do not build production distribution on this module.
+
+Signed filter-list format + PIR distribution interface (local only).
 
 Format (UTF-8 text): header comment lines, then rule lines verbatim.
 

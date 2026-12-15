@@ -1,4 +1,8 @@
-"""Local ad/tracker filter engine (first slice, 2026-12-15).
+"""LEGACY/SMOKE ONLY (ADR-0001): superseded as engine by adblock-rust.
+Do not expand this parser; production path is anonlab.adblock_bridge
++ crates/aegis-adblock-bridge. Kept for smoke tests/history.
+
+Local ad/tracker filter engine (first slice, 2026-12-15).
 
 Brave-style blocking as part of the AEGIS integral goal: filtering
 happens entirely on the client. Filter lists are data the client

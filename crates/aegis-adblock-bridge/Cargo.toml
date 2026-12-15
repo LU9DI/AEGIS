@@ -1,0 +1,14 @@
+[package]
+name = "aegis-adblock-bridge"
+version = "0.1.0"
+edition = "2021"
+# AEGIS project license undecided; do not add one here.
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# ADR-0001 pin. MPL-2.0. Bump only after build/API/license/perf checks.
+adblock = "=0.13.7"
+pyo3 = { version = "0.23", features = ["extension-module"] }

@@ -1,3 +1,5 @@
+> **Reconciled 2026-12-15 (PR #158):** ADR-0001/ADR-0002 (merged, PR #159) govern. adblock-rust is the engine; the custom Python engine is legacy/smoke; monetization stays disabled until public policy. See docs/ADBLOCK-RECONCILIATION-2026-12-15.md. Where this document conflicts with the ADRs, the ADRs win.
+
 # AEGIS ad blocking — spec (2026-12-15, Lucas's requirement)
 
 ## Integral goal

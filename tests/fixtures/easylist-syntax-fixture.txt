@@ -1,0 +1,5 @@
+! AEGIS synthetic EasyList-syntax fixture -- NOT upstream EasyList.
+! Own rules on example domains; no real list content vendored.
+||ads.example.net^
+||tracker.example.com^$third-party
+@@||ads.example.net/house
