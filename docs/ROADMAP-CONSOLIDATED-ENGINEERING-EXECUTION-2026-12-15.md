@@ -157,12 +157,11 @@ Do not transfer flow-control credits saved by blocked ad requests: those credits
 ## 5. Monetization and advertiser governance
 
 ADR-0002 is binding design direction, not a launched marketplace:
-- User pays zero for core browser and default blocking.
-- Ads blocked by default; separate AEGIS-owned inventory only with explicit, revocable opt-in.
+- Free pays zero money, blocks ordinary ads/trackers, sees company-paid ads in separate AEGIS inventory with **no opt-out** (Lucas final model); optional Pro blocks everything incl. paid ads.
 - Payment never creates exceptions to blocker, tracker, anti-fingerprinting or site rules.
 - No tracking, fingerprinting, cookies, pixels, beacons, per-user impression callbacks or user-level reports.
 - Company payment may later use per permitted impression or monthly subscription. CPM anchor and percentage X remain undecided.
-- No billing or paid inventory until public eligibility/creative/review/appeal rules, technical isolation, opt-in/revocation, aggregate anti-fraud accounting, audit and legal review exist.
+- No billing or paid inventory until public eligibility/creative/review/appeal rules, technical isolation, identified+capped no-tracking ads, aggregate anti-fraud accounting, audit and legal review exist.
 
 ### Static creative standard (#170)
 
@@ -178,13 +177,13 @@ A hash proves payload identity, not truthfulness, legality or safety. No money o
 
 ### Optional AEGIS Pro — proposed advertiser suppression (#173)
 
-A new proposal is tracked in [ADR-0003](ADR-0003-pro-tier-advertiser-suppression.md) and [Issue #173](https://github.com/LU9DI/AEGIS/issues/173):
+A new proposal is tracked in [ADR-0003](adr/ADR-0003-pro-tier-advertiser-suppression.md) and [Issue #173](https://github.com/LU9DI/AEGIS/issues/173):
 
 - A valid Pro entitlement suppresses all AEGIS-owned paid/sponsored placements across first-party surfaces, regardless of advertiser payment, bid, campaign or prior Free-tier display preference.
 - Advertisers cannot identify Pro users, buy a Pro audience, receive a suppression signal or obtain impression data for Pro users.
 - Pro does not buy stronger network blocking, tracker protection or anti-fingerprinting; those protections remain identical and free.
-- Expiration/cancellation returns the user to the Free consent state and must not silently activate ads.
-- **Product decision still open:** ADR-0002 already allows Free users to opt out and see zero ads. Thus Pro's ad-free guarantee is stronger than an opted-in Free account, but not visibly different from Free opt-out. Do not remove Free opt-out or force ads into Free merely to create a paywall. Define either additional Pro value or a separately reviewed Free-tier consent/default change before launch.
+- **Lucas final model (supersedes opt-in/opt-out):** Free blocks ordinary ads/trackers, sees company-paid AEGIS-channel ads with **no opt-out**, never pays money; companies pay % of ad value or monthly company subscription. Pro (optional, never forced) blocks everything incl. paid ads + 20 domains/short-domain priority + capacity/control benefits (larger custom quotas, expanded encrypted sync, more devices/profiles, larger bounded PIR quotas, advanced local controls, support). No Free degradation to push upgrades; no untested network-priority/latency promise. Expiration/cancellation returns to Free, disclosed in advance.
+- Guardrails: paid ads identified, frequency/format-capped, no tracking; payment never unlocks tracker/blocker exception; AEGIS spaces only, no ads over third-party content without authorization; monetization only after public policy. Honest risk: Free-no-opt-out is more coercive than Brave's opt-in Rewards — expect rejection/churn, measure it.
 
 ADR-0003 is Proposed; it does not silently supersede ADR-0002 or authorize billing.
 

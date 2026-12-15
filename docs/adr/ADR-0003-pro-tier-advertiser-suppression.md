@@ -1,6 +1,6 @@
 # ADR-0003: Optional Pro tier with absolute suppression of AEGIS-sponsored placements
 
-- **Status:** Proposed — product differentiation and free-tier consent require explicit ratification
+- **Status:** Proposed ADR implementing Lucas's final model (2026-12-15, below; supersedes opt-in/opt-out) — no billing/launch authorized
 - **Decision date:** 2026-12-15
 - **Scope:** Optional AEGIS user subscription and all AEGIS-controlled paid/sponsored inventory
 - **Related:** [ADR-0002](ADR-0002-advertiser-policy-before-monetization.md), [Issue #173](https://github.com/LU9DI/AEGIS/issues/173)
@@ -12,6 +12,56 @@ AEGIS may receive revenue from companies for clearly labeled placements in a sep
 This proposal must preserve the central AEGIS promise: core browser functionality, network/ad/tracker blocking and anti-fingerprinting protections are not paywalled. A subscription cannot become a fee for basic privacy or protection from third-party advertising.
 
 ## Proposed decision
+
+## Final model (Lucas, 2026-12-15 — supersedes all opt-in/opt-out versions)
+
+- **Free:** blocks ordinary/third-party ads and trackers, but **sees
+  company-paid ads** in the AEGIS channel, **with no opt-out**.
+  Free never pays money for the browser, privacy or blocking.
+- **Pro (optional subscription, never forced):** blocks
+  **everything, including company-paid ads**; 20 domains with
+  priority for short domains; plus capacity/control benefits —
+  larger custom rule/domain quotas, expanded encrypted sync, more
+  devices/profiles, larger bounded PIR quotas, advanced local
+  controls, and support. Free must not be degraded to push
+  upgrades, and no network-priority/latency benefit is promised
+  until implemented and measured (fairness/classification risk).
+- **Companies pay:** a percentage of the ad's own value
+  (segment/format/country CPM) per permitted display, or a monthly
+  company subscription anchored the same way.
+
+### Guardrails (non-negotiable)
+
+- Paid ads: **no tracking** (no profiling, identifiers,
+  fingerprinting, beacons, per-user reporting; local selection,
+  aggregate-only reporting), **clearly identified** as ads, with
+  **frequency/format caps** (no autoplay/in-stream interruption).
+- **Payment never unlocks a tracker or a blocker exception** —
+  paid placements live only in the separate AEGIS channel, never
+  as an exception (`@@`) in filter rules.
+- The channel starts in **AEGIS's own spaces**; **no ads over
+  third-party content without that party's authorization**.
+- **Monetization only after a public policy** (eligibility,
+  categories, creative/format rules, allowlist, review/appeals,
+  pricing formula) is published and reviewed; until then it stays
+  disabled. No billing/ad-serving is implemented by this decision.
+
+### Honest trust/adoption risk
+
+Free-without-opt-out is the riskiest part of this model and may
+simply be rejected: users chose an ad blocker to see no ads, and
+"pay Pro to remove ads we insert" reads as pay-to-remove/extortion
+optics, however clean the guardrails. Brave, the closest
+comparison, made its ads **opt-in** (Rewards) — AEGIS Free would be
+strictly more coercive than Brave on this axis, and reviewers/
+communities will say so. Expect churn, forks/circumvention, and
+consent/consumer-law scrutiny in some jurisdictions; revenue
+projections must assume a smaller, self-selected Free base, not
+the whole ad-fatigued mainstream. Mitigations are only the
+guardrails above plus radical transparency (public policy,
+allowlist, caps, aggregate reporting) — they reduce, not remove,
+the risk. This risk is recorded, not solved, by this decision.
+
 
 Offer an optional **AEGIS Pro** entitlement whose defining advertising guarantee is:
 
@@ -27,7 +77,7 @@ For each AEGIS-owned inventory decision:
 
 1. Legal/safety policy and the general-purpose blocker remain mandatory.
 2. A valid Pro entitlement suppresses all paid/sponsored placements.
-3. Only eligible Free-tier users with valid affirmative consent may enter the permitted-ad selection path, subject to the final free-tier policy.
+3. Free users enter the permitted-ad selection path (company-paid ads, no opt-out), subject to the guardrails below.
 4. Advertiser payment only makes an approved creative eligible within the permitted inventory; it never overrides user preferences or policy.
 
 Suppression must be enforced at the inventory-policy boundary and client rendering boundary. It must not depend on the advertiser honoring a flag or filtering a subscriber after an impression request.
@@ -44,29 +94,25 @@ A Pro user must not trigger an impression, selection receipt, click receipt or a
 - Use a minimal signed entitlement containing only necessary plan, validity, version and revocation information.
 - Malformed, expired, revoked or unverifiable entitlements must not cause paid placements to appear while status is being resolved.
 
-## Free-tier compatibility and unresolved product question
+## Free-tier model (resolved by Lucas, 2026-12-15)
 
-ADR-0002 currently states:
-- ads are blocked by default;
-- a Free user may explicitly opt into a separate AEGIS inventory;
-- the user may revoke consent at any time and return to a zero-ad experience;
-- a user subscription solely to remove ads was rejected.
-
-This creates a product-differentiation issue: Free already permits a zero-ad experience by opting out. Under this proposal, Pro provides a stronger **guarantee** (no AEGIS-sponsored content even if the user previously opted in), but does not yet provide a distinct visible outcome for a Free user who opts out.
-
-Before launch, the product owner must choose and document one of these paths:
-
-1. **Keep Free opt-out unchanged:** Pro is an automatic/strong guarantee, and any further Pro value must be independently specified. Do not claim that ad removal is exclusive to Pro.
-2. **Change the Free inventory consent/default:** requires a separate explicit decision, transparent disclosure, affirmative consent where required, immediate revocation, and legal/privacy review. Do not make sponsored content mandatory merely to create a paywall.
-3. **Define a broader Pro bundle:** any additional feature must be described, priced and evaluated separately; core security/privacy protections must remain equal.
-
-This ADR does not silently change the Free-tier defaults or remove the Free user's existing ability to opt out.
+The earlier differentiation question is resolved by the final
+model above: Free blocks ordinary ads/trackers, sees
+company-paid AEGIS-channel ads with **no opt-out**, and never
+pays money; optional Pro blocks everything including paid ads
+and adds capacity/control benefits (20 domains, short-domain
+priority, larger custom rule/domain quotas, expanded encrypted
+sync, more devices/profiles, larger bounded PIR quotas, advanced
+local controls, support). Pro is never forced, Free must not be
+degraded to push upgrades, and no network-priority/latency
+benefit is promised until measured. The honest trust/adoption
+risk (rejection/churn vs Brave's opt-in Rewards) is recorded
+above and in ADOPTION-RISKS R5; it is not solved by this ADR.
 
 ## Lifecycle and edge cases
 
 The implementation specification must cover:
-- Free opted out;
-- Free opted in;
+- Free (paid ads shown, no opt-out);
 - active Pro;
 - expired Pro;
 - canceled subscription;
@@ -76,7 +122,7 @@ The implementation specification must cover:
 - stale, malformed or unverifiable entitlement;
 - account recovery and device migration.
 
-Expiration/cancellation must not silently enable sponsored placements. The client returns to the Free-tier consent state; if the Free inventory is opt-in, fresh affirmative consent is required. Grace periods and offline renewal behavior must be specified before implementation.
+Expiration/cancellation returns the client to Free (paid ads shown); this transition, grace periods and offline renewal behavior must be disclosed in advance and specified before implementation — never a surprise mid-session switch.
 
 ## Required tests
 
@@ -84,7 +130,7 @@ Expiration/cancellation must not silently enable sponsored placements. The clien
 2. Pro status and suppression reason are absent from advertiser-facing payloads, reports and logs.
 3. Free and Pro have identical core blocker, tracker and anti-fingerprinting rules.
 4. Expiration, cancellation, malformed or revoked entitlement never silently enables Free-tier sponsored inventory.
-5. Free opt-out continues to produce a zero-ad experience unless a separate approved ADR changes that behavior.
+5. Free shows identified, capped, no-tracking paid ads (no opt-out); Pro shows none; tier state is never exposed to advertisers.
 6. Entitlement checks do not introduce per-impression network callbacks or user-level advertiser receipts.
 
 ## Commercial safeguards
@@ -99,11 +145,10 @@ Expiration/cancellation must not silently enable sponsored placements. The clien
 - **Advertiser override for Pro users:** rejected; violates the defining Pro guarantee.
 - **Require Pro to block third-party ads/trackers:** rejected; core protection remains free.
 - **Tell advertisers which users are Pro:** rejected; reveals a subscriber attribute and enables profiling.
-- **Automatically show ads to Free users without consent merely to differentiate Pro:** not approved by this proposal; requires a separate decision and legal/privacy review.
-- **Remove the Free opt-out:** rejected unless the product owner explicitly reopens the decision and approves a new ADR after review.
+- **Earlier opt-in/opt-out variants:** superseded by Lucas's final model above (Free paid ads, no opt-out; Pro blocks all). Legal/privacy review of consent/consumer rules remains a launch prerequisite.
 
 ## Consequences
 
-Pro could add a recurring user-revenue stream while reinforcing a clear contractual separation between advertiser spend and user preference. However, because ADR-0002 already gives Free users a zero-ad opt-out, Pro's economic differentiation is not yet established. This proposal therefore remains **Proposed**, not Accepted, until the Free-tier consent model and product value are explicitly resolved.
+Pro adds a recurring user-revenue stream and clear separation between advertiser spend and Pro suppression; Free is funded by companies paying a percentage of ad value or a monthly company subscription. Differentiation is now explicit — and so is the risk: Free-no-opt-out may drive rejection/churn (Brave comparison above). This ADR remains **Proposed** until public policy, legal review and measurement gates pass.
 
 No implementation, subscription pricing, billing integration or launch is authorized by this ADR.
