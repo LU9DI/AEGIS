@@ -86,3 +86,33 @@ load harness with loss/CPU/memory/TTFB split before any
 QUIC/MASQUE commitment (P0c); OHTTP (P1) and profiles (P3) need
 explicit threat models; preprocessing/hints (P2) is a Lucas
 model decision.
+
+## Slice 2 (pre-registered before measurement): depth sweep + harness
+
+Next P0 step named above. No library/wire/mask/model/surface change;
+bench + doc only (`experiments/bench_framed_pipe_sweep.py`, committed
+before any run of it). Same fixture/transport as slice 1: N=10,000 x
+1 KiB, native nodes as separate processes, delay proxy 10 ms per
+direction (20 ms RTT) in front of PIR nodes and `direct_framed`
+alike. Each round moves 64 records chunked by depth
+{1,2,4,8,16,32,64} (PIR `fetch`/`fetch_many`, direct pipelined
+framed sends of the same depth), 7 measured rounds + 2 warmup,
+order rotated, two full runs, none discarded, exact records asserted.
+
+- Primary PASS iff median records/s PIR depth32 >= 1.50x PIR depth8
+  in BOTH runs (theory: RTT amortizes until server scan/client mask
+  work dominates; 1.5x is well under the ~3x pure-RTT prediction).
+- Secondary (reported, not pass/fail): full sweep PIR vs direct at
+  same depth (95% bar unchanged, expected FAILED at every depth; no
+  metric swap), knee = smallest depth within 90% of best PIR rate,
+  p50/p95 round latency.
+- Harness (reported, no invented pass/fail): stall injection
+  (seeded p=0.02 per forwarded chunk, +40 ms; app-level loss-LIKE
+  head-of-line stall, NOT packet loss — no TCP retransmit/congestion
+  emulation) at depths 8/32 PIR vs direct retention; node/client
+  CPU + RSS deltas over the run (node A also hosts direct responder,
+  raw attribution); TTFB vs full-batch at depth 8 via raw framed
+  probes through the same proxies.
+- Limitations unchanged: fixed-delay loopback, batch size/timing
+  visibility, session linkage; single-fetch surface untouched.
+  Preprocessing/hints (P2) remains a Lucas model decision.
