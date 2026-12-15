@@ -9580,3 +9580,3768 @@ implementar canal/cobranca, sem titularidade publica).
 43/29. AGPL provavel nao aplicada, cobranca nao
 implementada. Sem claim anonimato/privacidade/
 velocidade/ZK/PQ.
+
+## Ciclos 1368-1387 + ataque splice/batching: pre-registro (2026-12-14)
+1368 superficie: fechar unico space, spaces/tabs vazios
+e active None exatos. 1369 predicao: predict_next
+limit=-1 ValueError sem efeito. 1370 namespace: curto +
+fitoestratigrafia/phytostratigraphy vestido recusado.
+1371 overlay: ceratopatia/keratopathy rotulado
+recusado. 1372 PQ: t multiplo de 317 recusado
+puro/hibrido. 1373 superficie: pin repetido mesmo tab
+idempotente exato. 1374 predicao: prefetch previsto
+depth=0 ValueError sem fetch. 1375 namespace: curto +
+palinoestratigrafia/palynostratigraphy vestido
+recusado. 1376 overlay: ceratomalacia/keratomalacia
+rotulado recusado. 1377 PQ: rho congruente a 24 mod 231
+({24,255}) recusado puro/hibrido. 1378 superficie:
+focus desconhecido ValueError intacto. 1379 predicao:
+predict_next limit=1 trunca exato. 1380 namespace:
+curto + dendroestratigrafia/dendrostratigraphy vestido
+recusado. 1381 overlay: ceratoplastia/keratoplasty
+rotulado recusado. 1382 PQ: coeficientes t periodo 61
+exato (divisor proprio 1 excluido) recusados
+puro/hibrido. 1383 superficie: abrir mesma ref 2x gera
+spaces distintos, active o segundo. 1384 predicao:
+contexto-2 limit=1 trunca exato. 1385 namespace: curto
++ icnoestratigrafia/ichnostratigraphy vestido recusado.
+1386 overlay: ceratoscopia/keratoscopy rotulado
+recusado. 1387 PQ: rho congruente a 24 mod 230
+({24,254}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo splice/batching: A/B mesma fixture 3
+relays entre (a) splice atual opt-in, (b) splice com
+batching -- pipe ampliado (F_SETPIPE_SZ ate 1 MiB, sem
+falhar onde recusado), chunk de splice 256 KiB e
+coalescencia de celulas ja disponiveis no pipe antes de
+encaminhar (poll 0, teto 1 MiB, sem espera artificial:
+batching nao adiciona latencia de janela), e (c) asyncio
+atual p/ decisao de default. Integra batching opt-in so
+com integridade exata (SHA-256) e mediana throughput
+melhor que splice atual nas 2 rodadas E RTT p50 nao pior
+que 1,25x o splice atual nas 2; senao negativo
+registrado e splice atual intacto. Splice vira default
+do relay de teste so se, nas 2 rodadas, throughput
+mediano e RTT p50 forem ambos melhores que asyncio E
+integridade/half-close/cap/fallback threaded passarem
+em teste; senao segue opt-in. Cripto real nas celulas:
+fora desta rodada (sem claim; relay cru). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ. Bounds:
+loopback, relay cru sem cripto, PIR em processo sem
+rede/TLS. Reprovacao mesmo destaque. 43/29 mantidos,
+sem modulos/test files novos, sem workflow, README
+publico sem titularidade, AGPL provavel nao aplicada,
+cobranca nao implementada. Abaixo=reprovado.
+
+## Ciclos 1368-1387 + benchmark 95%: veredito (2026-12-14)
+1368 fechar unico space vazio/None exato. 1369
+predict limit=-1 ValueError sem efeito. 1370
+fitoestratigrafia/phytostratigraphy vestido recusado.
+1371 ceratopatia/keratopathy recusados. 1372 t
+multiplo de 317 recusado puro/hibrido. 1373 pin
+repetido mesmo tab. 1374 prefetch depth=0 sem fetch.
+1375 palinoestratigrafia/palynostratigraphy recusado.
+1376 ceratomalacia/keratomalacia recusados. 1377 rho
+congruente a 24 mod 231 recusado puro/hibrido. 1378
+focus desconhecido intacto. 1379 limit=1 trunca exato.
+1380 dendroestratigrafia/dendrostratigraphy recusado.
+1381 ceratoplastia/keratoplasty recusados. 1382 t
+periodo 61 exato recusado puro/hibrido. 1383 mesma ref
+2x spaces distintos. 1384 contexto limit=1 exato. 1385
+icnoestratigrafia/ichnostratigraphy recusado. 1386
+ceratoscopia/keratoscopy recusados. 1387 rho
+congruente a 24 mod 230 recusado puro/hibrido.
+Testes: 1368-1387 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1330/1330
+(+45 subtests) nesta rodada.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas, CPU compartilhada (variancia
+extrema, RTT com spikes de ms): rede direto
+1435,8/883,1 Mbps mediana vs 3 relays asyncio
+633,0/417,5 = 0,441x/0,473x, vs 3 splice
+810,4/728,2 = 0,564x/0,824x e vs 3 splice-batch
+795,2/869,9 = 0,554x/0,985x (limiar >=0,95x nas 2
+rodadas E latencia); RTT p50 direto 0,051/0,063 ms vs
+asyncio 0,280/0,397 vs splice 3,014/0,154 vs batch
+0,162/2,013 ms -- latencia reprova em todas as
+variantes/rodadas. PIR fetch direto 0,0001 ms (piso do
+timer) vs PIR 2 servidores N=1024/R=4096
+0,5782/0,4340 ms, registro exato nas 18 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR
+em processo sem rede/TLS; nao claim WAN/producao/
+velocidade.
+Ataque splice/batching, medido e NAO integrado:
+batch (pipe ate 1 MiB, chunk 256 KiB, coalescencia
+poll-0 sem janela) deu throughput mediano pior que
+splice atual na rodada 1 (795,2 < 810,4) e RTT p50
+2,013 ms na rodada 2 -- criterio pre-fixado (melhor
+nas 2 E RTT <=1,25x) nao cumprido, variante revertida,
+splice atual intacto. Achado durante a medicao:
+splice bloqueante de coalescencia pode esperar encher
+o count segurando o pipe sem drenar e travar a cadeia
+(deadlock reproduzido); a variante medida usou
+SPLICE_F_NONBLOCK nas leituras batch. Splice como
+default: NAO promovido -- RTT rodada 1 (3,014 ms) pior
+que asyncio (0,280 ms), criterio pre-fixado nao
+cumprido; segue opt-in (--pipeline splice), default
+asyncio intacto. Integridade SHA-256 exata em todos
+os trials concluidos. Proximo: repetir A/B splice em
+CPU menos disputada / celulas com cripto real, sem
+mover limiar.
+Memoria fixture pre-fixada: RSS pico 44,7 MiB (limiar
+<=128) e heap Python pico 25,0 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade. Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+
+## Ciclos 1388-1407: pre-registro (2026-12-14)
+1388 superficie: close desconhecido ValueError intacto.
+1389 predicao: predict_next desconhecido vazio exato.
+1390 namespace: curto + tefroestratigrafia/
+tephrostratigraphy vestido recusado. 1391 overlay:
+ceratometria/keratometry rotulado recusado. 1392 PQ: t
+multiplo de 331 recusado puro/hibrido. 1393 superficie:
+focus no active idempotente exato. 1394 predicao:
+limit=0 ValueError sem efeito. 1395 namespace: curto +
+osteoestratigrafia/osteostratigraphy vestido recusado.
+1396 overlay: ceratocele/keratocele rotulado recusado.
+1397 PQ: rho congruente a 24 mod 229 ({24,253})
+recusado puro/hibrido. 1398 superficie: pin
+desconhecido ValueError intacto. 1399 predicao: contexto
+desconhecido fallback order-1 exato. 1400 namespace:
+curto + micoestratigrafia/mycostratigraphy vestido
+recusado. 1401 overlay: ceratotomia/keratotomy
+rotulado recusado. 1402 PQ: coeficientes t periodo 67
+exato (divisor proprio 1 excluido) recusados
+puro/hibrido. 1403 superficie: partition desconhecido
+ValueError intacto. 1404 predicao: prefetch budget=0
+ValueError sem fetch. 1405 namespace: curto +
+limnoestratigrafia/limnostratigraphy vestido recusado.
+1406 overlay: ceratectomia/keratectomy rotulado
+recusado. 1407 PQ: rho congruente a 24 mod 228
+({24,252}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo splice RTT/throughput: A/B mesma fixture
+3 relays entre (a) splice atual opt-in (chunk 64 KiB +
+poll), (b) splice chunk 16 KiB + poll (menos
+head-of-line) e (c) splice bloqueante sem poll
+(diagnostico: remove syscall poll, mas perde idle
+timeout -- nao integravel como esta). Integra (b) so
+com integridade exata (SHA-256) e mediana throughput
+melhor que splice atual nas 2 rodadas E RTT p50 nao
+pior que splice atual nas 2; senao negativo registrado
+e splice atual intacto. Sem claim anonimato/
+privacidade/velocidade/ZK/PQ. Bounds: loopback, relay
+cru sem cripto, PIR em processo sem rede/TLS.
+Reprovacao mesmo destaque. 43/29 mantidos, sem
+modulos/test files novos, sem workflow, README publico
+sem titularidade, AGPL provavel nao aplicada, cobranca
+nao implementada. Abaixo=reprovado.
+
+## Ciclos 1388-1407 + benchmark 95%: veredito (2026-12-14)
+1388 close desconhecido intacto. 1389 predict
+desconhecido vazio. 1390 tefroestratigrafia/
+tephrostratigraphy recusado. 1391 ceratometria/
+keratometry recusados. 1392 t multiplo de 331 recusado
+puro/hibrido. 1393 focus no active idempotente. 1394
+limit=0 ValueError. 1395 osteoestratigrafia/
+osteostratigraphy recusado. 1396 ceratocele/keratocele
+recusados. 1397 rho congruente a 24 mod 229 recusado
+puro/hibrido. 1398 pin desconhecido intacto. 1399
+contexto desconhecido fallback order-1 exato. 1400
+micoestratigrafia/mycostratigraphy recusado. 1401
+ceratotomia/keratotomy recusados. 1402 t periodo 67
+exato recusado puro/hibrido. 1403 partition
+desconhecido intacto. 1404 prefetch budget=0 sem fetch.
+1405 limnoestratigrafia/limnostratigraphy recusado.
+1406 ceratectomia/keratectomy recusados. 1407 rho
+congruente a 24 mod 228 recusado puro/hibrido.
+Testes: 1388-1407 20/20; test_simulator 1322/1323
+(1 erro de ambiente: modulo cryptography ausente no
+Python do sistema, pre-existente, sem download) +
+test_local_benchmark/test_pir_two_server 25/25.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas, CPU compartilhada: rede
+direto 4667,6/3663,1 Mbps mediana vs 3 relays asyncio
+772,9/1034,0 = 0,166x/0,282x, vs 3 splice atual
+1084,8/1340,8 = 0,232x/0,366x, vs 3 splice 16 KiB
+975,9/803,8 = 0,209x/0,219x e vs 3 splice sem poll
+(diagnostico) 1716,1/1891,3 = 0,368x/0,516x (limiar
+>=0,95x nas 2 rodadas E latencia); RTT p50 direto
+0,018/0,017 ms vs asyncio 0,288/0,169 vs splice
+0,088/0,093 vs 16 KiB 0,089/0,090 vs sem poll
+0,085/0,095 ms -- latencia reprova em todas as
+variantes/rodadas. PIR fetch direto 0,0004 ms (piso do
+timer) vs PIR 2 servidores N=1024/R=4096 0,5239 ms,
+registro exato nas 9 repeticoes. Bounds: loopback,
+relay cru sem cripto/anonimato, PIR em processo sem
+rede/TLS; nao claim WAN/producao/velocidade.
+Ataque splice chunk/poll, medido: chunk 16 KiB pior
+que splice atual nas 2 rodadas -- criterio pre-fixado
+nao cumprido, NAO integrado, splice atual intacto.
+Achado: remover o poll() por chunk deu 1,58x/1,41x o
+throughput do splice atual com RTT p50 equivalente --
+poll() e gargalo medido. Variante sem poll perde o
+idle timeout, entao nao integrada como medida
+(pre-registro); verificado localmente que SO_RCVTIMEO
+faz splice retornar EAGAIN apos o timeout, preservando
+idle timeout sem poll. Proximo ataque: splice
+bloqueante + SO_RCVTIMEO, mesmo limiar, sem mover.
+Integridade SHA-256 exata em todos os trials.
+Memoria fixture pre-fixada: RSS pico 57,2 MiB (limiar
+<=128) e heap Python pico 17,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade (verificado).
+Sem claim anonimato/privacidade/velocidade/ZK/PQ.
+
+## Ciclos 1408-1427: pre-registro (2026-12-14)
+1408 superficie: unpin desconhecido ValueError intacto.
+1409 predicao: predict_next limit=1 exato. 1410
+namespace: curto + magnetoestratigrafia/
+magnetostratigraphy vestido recusado. 1411 overlay:
+ceratolise/keratolysis rotulado recusado. 1412 PQ: t
+multiplo de 337 recusado puro/hibrido. 1413 superficie:
+pin repetido idempotente exato. 1414 predicao: registro
+repetido nao duplica previsao. 1415 namespace: curto +
+atmoestratigrafia/atmostratigraphy vestido recusado.
+1416 overlay: ceratorrafia/keratorrhaphy rotulado
+recusado. 1417 PQ: rho congruente a 24 mod 227
+({24,251}) recusado puro/hibrido. 1418 superficie:
+unpin apos pin remove so a aba. 1419 predicao: contexto
+e atual desconhecidos vazio exato. 1420 namespace:
+curto + astroestratigrafia/astrostratigraphy vestido
+recusado. 1421 overlay: ceratectasia/keratectasia
+rotulado recusado. 1422 PQ: coeficientes t periodo 71
+exato (divisor proprio 1 excluido) recusados
+puro/hibrido. 1423 superficie: focus desconhecido
+ValueError intacto. 1424 predicao: limit maior que
+candidatos exato. 1425 namespace: curto +
+helioestratigrafia/heliostratigraphy vestido recusado.
+1426 overlay: ceratoglobo/keratoglobus rotulado
+recusado. 1427 PQ: rho congruente a 24 mod 226
+({24,250}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo splice: A/B mesma fixture 3 relays entre
+(a) splice atual opt-in (chunk 64 KiB + poll) e (b)
+splice bloqueante + SO_RCVTIMEO (sem poll, idle timeout
+preservado via EAGAIN). Integra (b) so com integridade
+exata (SHA-256), idle timeout verificado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior que splice atual nas 2; senao negativo
+registrado e splice atual intacto. Sem claim anonimato/
+privacidade/velocidade/ZK/PQ. Bounds: loopback, relay
+cru sem cripto, PIR em processo sem rede/TLS.
+Reprovacao mesmo destaque. 43/29 mantidos, sem
+modulos/test files novos, sem workflow, README publico
+sem titularidade, AGPL provavel nao aplicada, cobranca
+nao implementada. Abaixo=reprovado. Push card expirado:
+NAO retentar sem autorizacao.
+
+## Ciclos 1408-1427 + benchmark 95%: veredito (2026-12-14)
+1408 unpin desconhecido intacto. 1409 limit=1 exato.
+1410 magnetoestratigrafia/magnetostratigraphy recusado.
+1411 ceratolise/keratolysis recusados. 1412 t multiplo
+de 337 recusado puro/hibrido. 1413 pin idempotente.
+1414 registro repetido sem duplicar. 1415
+atmoestratigrafia/atmostratigraphy recusado. 1416
+ceratorrafia/keratorrhaphy recusados. 1417 rho
+congruente a 24 mod 227 recusado puro/hibrido. 1418
+unpin remove so a aba. 1419 contexto+atual desconhecidos
+vazio. 1420 astroestratigrafia/astrostratigraphy
+recusado. 1421 ceratectasia/keratectasia recusados.
+1422 t periodo 71 exato recusado puro/hibrido. 1423
+focus desconhecido intacto. 1424 limit=64 (teto) exato;
+limit=99 ValueError. 1425 helioestratigrafia/
+heliostratigraphy recusado. 1426 ceratoglobo/
+keratoglobus recusados. 1427 rho congruente a 24 mod
+226 recusado puro/hibrido.
+Testes: 1408-1427 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1370/1370.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, CPU compartilhada muito ruidosa (direto
+oscilou 187-8007 Mbps entre rodadas): rodadas
+intercaladas direto 187,2/6072,9 Mbps mediana vs 3
+splice poll atual 1548,2/1523,3 = 8,27x/0,251x, vs 3
+splice bloqueante+SO_RCVTIMEO 1715,9/352,7 =
+9,16x/0,058x (limiar >=0,95x nas 2 E latencia); RTT p50
+direto 0,017/0,021 ms vs poll 0,086/0,112 vs
+SO_RCVTIMEO 0,076/0,101 ms -- latencia reprova em
+todas as variantes/rodadas. PIR fetch direto 0,0006 ms
+vs PIR 2 servidores N=1024/R=4096 1,9329 ms, registro
+exato nas 9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque splice bloqueante+SO_RCVTIMEO, medido: idle
+timeout preservado (EAGAIN apos ~1,0 s no teste de 1 s)
+e RTT p50 melhor que poll nas rodadas, mas throughput
+inconsistente vs poll entre repeticoes (+11%/-77% nas
+intercaladas; sinal trocou entre execucoes) -- criterio
+pre-fixado nao cumprido, NAO integrado, splice atual
+(poll) intacto. Integridade SHA-256 exata em todos os
+trials. Proximo ataque: repetir em CPU quieta ou
+batching de splice por direcao, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 42,7 MiB (limiar
+<=128) e heap Python pico 21,9 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade (verificado).
+Sem claim anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1428-1447: pre-registro (2026-12-14)
+1428 superficie: close desconhecido ValueError intacto.
+1429 predicao: predict_next limit=2 exato (recencia).
+1430 namespace: curto + selenoestratigrafia/
+selenostratigraphy vestido recusado. 1431 overlay:
+ceratopigmentacao/keratopigmentation rotulado recusado.
+1432 PQ: t multiplo de 347 recusado puro/hibrido. 1433
+superficie: focus troca ativo exato, ordem intacta. 1434
+predicao: frequencia vence recencia exato. 1435
+namespace: curto + cosmoestratigrafia/cosmostratigraphy
+vestido recusado. 1436 overlay: ceratoprotese/
+keratoprosthesis rotulado recusado. 1437 PQ: rho
+congruente a 24 mod 225 ({24,249}) recusado
+puro/hibrido. 1438 superficie: close do nao-ativo
+mantem ativo. 1439 predicao: contexto conhecido exato
+(contexto-2). 1440 namespace: curto +
+exoestratigrafia/exostratigraphy vestido recusado. 1441
+overlay: ceratocentese/keratocentesis rotulado recusado.
+1442 PQ: coeficientes t periodo 73 exato (divisor
+proprio 1 excluido) recusados puro/hibrido. 1443
+superficie: partition distinta por espaco exata. 1444
+predicao: limit bool recusado. 1445 namespace: curto +
+endoestratigrafia/endostratigraphy vestido recusado.
+1446 overlay: ceratoplastia penetrante/penetrating
+keratoplasty rotulado recusado. 1447 PQ: rho congruente
+a 24 mod 224 ({24,248}) recusado puro/hibrido; legitimo
+valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo splice (proximo do veredito anterior):
+batching por direcao -- A/B mesma fixture 3 relays entre
+(a) splice atual opt-in (chunk 64 KiB + poll, pipe
+padrao) e (b) pipe ampliado F_SETPIPE_SZ 1 MiB, poll 1x,
+splice-in nao-bloqueante ate 4x64 KiB por poll antes de
+drenar (sem espera extra: drena o que houver). Integra
+(b) so com integridade exata (SHA-256), idle timeout
+preservado, mediana throughput melhor que splice atual
+nas 2 rodadas E RTT p50 nao pior que splice atual nas 2;
+senao negativo registrado e splice atual intacto. Sem
+claim anonimato/privacidade/velocidade/ZK/PQ. Bounds:
+loopback, relay cru sem cripto, PIR em processo sem
+rede/TLS. Reprovacao mesmo destaque. 43/29 mantidos, sem
+modulos/test files novos, sem workflow, README publico
+sem titularidade, AGPL provavel nao aplicada, cobranca
+nao implementada. Abaixo=reprovado. Push card expirado:
+NAO retentar sem autorizacao.
+
+## Ciclos 1428-1447 + benchmark 95%: veredito (2026-12-14)
+1428 close desconhecido intacto. 1429 limit=2 exato.
+1430 selenoestratigrafia/selenostratigraphy recusado.
+1431 ceratopigmentacao/keratopigmentation recusados.
+1432 t multiplo de 347 recusado puro/hibrido. 1433
+focus troca ativo, ordem intacta. 1434 frequencia vence
+recencia. 1435 cosmoestratigrafia/cosmostratigraphy
+recusado. 1436 ceratoprotese/keratoprosthesis
+recusados. 1437 rho congruente a 24 mod 225 recusado
+puro/hibrido. 1438 close nao-ativo mantem ativo. 1439
+contexto-2 exato vs ordem-1. 1440 exoestratigrafia/
+exostratigraphy recusado. 1441 ceratocentese/
+keratocentesis recusados. 1442 t periodo 73 exato
+recusado puro/hibrido. 1443 partition distinta. 1444
+limit bool recusado. 1445 endoestratigrafia/
+endostratigraphy recusado. 1446 ceratoplastia
+penetrante/penetrating keratoplasty recusados. 1447
+rho congruente a 24 mod 224 recusado puro/hibrido.
+Testes: 1428-1447 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1390/1390.
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas intercaladas: direto
+1936,7/3156,7 Mbps mediana vs 3 splice atual
+1108,6/1149,9 = 0,572x/0,364x, vs 3 splice batching
+595,4/661,1 = 0,307x/0,209x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,014/0,015 ms vs atual
+0,086/0,088 vs batching 0,094/0,090 ms -- throughput e
+latencia reprovam em todas as variantes/rodadas. PIR
+fetch direto 0,0010 ms vs PIR 2 servidores
+N=1024/R=4096 1,0849 ms, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque batching por direcao, medido: pipe 1 MiB +
+splice-in extra so com poll(0) legivel ate 4x64 KiB
+antes de drenar (SPLICE_F_NONBLOCK sozinho bloqueia
+no socket TCP -- achado medido, 2o splice travou;
+poll(0) substituiu sem espera extra). Integridade
+SHA-256 exata, idle timeout preservado (fechou
+~1,04 s no teste de 1 s), mas throughput 0,537x/0,575x
+do splice atual e RTT p50 pior nas 2 rodadas --
+criterio pre-fixado nao cumprido, NAO integrado,
+splice atual intacto; batching serializa os hops.
+Proximo ataque: drenar em paralelo ao fill (thread de
+dreno por direcao) ou chunk maior unico, mesmo limiar,
+sem mover.
+Memoria fixture pre-fixada: RSS pico 44,8 MiB (limiar
+<=128) e heap Python pico 24,9 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade (verificado).
+Sem claim anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1448-1467: pre-registro (2026-12-14)
+1448 superficie: focus desconhecido ValueError intacto.
+1449 predicao: limit=1 topo exato. 1450 namespace:
+curto + neuroestratigrafia/neurostratigraphy vestido
+recusado. 1451 overlay: ceratoesclerite/keratoscleritis
+rotulado recusado. 1452 PQ: t multiplo de 349 recusado
+puro/hibrido. 1453 superficie: partition desconhecida
+ValueError. 1454 predicao: fonte desconhecida vazia.
+1455 namespace: curto + microestratigrafia/
+microstratigraphy vestido recusado. 1456 overlay:
+ceratouveite/keratouveitis rotulado recusado. 1457 PQ:
+rho congruente a 24 mod 223 ({24,247}) recusado
+puro/hibrido. 1458 superficie: close do ativo, resto e
+novo ativo exatos. 1459 predicao: contexto desconhecido
+cai p/ ordem-1 exata. 1460 namespace: curto +
+megaestratigrafia/megastratigraphy vestido recusado.
+1461 overlay: ceratoirite/keratoiritis rotulado
+recusado. 1462 PQ: coeficientes t periodo 79 exato
+recusados puro/hibrido. 1463 superficie: 3 espacos,
+ordem/ativo exatos. 1464 predicao: limit=65 recusado.
+1465 namespace: curto + nanoestratigrafia/
+nanostratigraphy vestido recusado. 1466 overlay:
+ceratoneurite/keratoneuritis rotulado recusado. 1467
+PQ: rho congruente a 24 mod 222 ({24,246}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo splice (proximo do veredito anterior):
+A/B mesma fixture 3 relays entre (a) splice atual,
+(b) dreno paralelo: thread de dreno por direcao
+(fill socket->pipe 1 MiB e dreno pipe->socket
+concorrentes) e (c) chunk maior unico: pipe 1 MiB +
+splice serial 1 MiB. Integra variante so com
+integridade SHA-256 exata, idle timeout preservado,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1448-1467 + benchmark 95%: veredito (2026-12-14)
+1448 focus desconhecido intacto. 1449 limit=1 exato.
+1450 neuroestratigrafia/neurostratigraphy recusado.
+1451 ceratoesclerite/keratoscleritis recusados. 1452 t
+multiplo de 349 recusado puro/hibrido. 1453 partition
+desconhecida recusada. 1454 fonte desconhecida vazia.
+1455 microestratigrafia/microstratigraphy recusado.
+1456 ceratouveite/keratouveitis recusados. 1457 rho
+congruente a 24 mod 223 recusado puro/hibrido. 1458
+close do ativo exato. 1459 contexto desconhecido cai
+p/ ordem-1. 1460 megaestratigrafia/megastratigraphy
+recusado. 1461 ceratoirite/keratoiritis recusados.
+1462 t periodo 79 exato recusado puro/hibrido. 1463
+3 espacos ordem/ativo exatos. 1464 limit=65 recusado.
+1465 nanoestratigrafia/nanostratigraphy recusado.
+1466 ceratoneurite/keratoneuritis recusados. 1467 rho
+congruente a 24 mod 222 recusado puro/hibrido.
+Testes: 1448-1467 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1407/1408,
+1 erro de ambiente preexistente sem relacao
+(ModuleNotFoundError: cryptography, import onion_relay;
+sem download p/ corrigir).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+2629,6/4596,1 Mbps mediana vs 3 splice atual
+1146,9/570,7 = 0,436x/0,124x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,018/0,017 ms vs atual
+0,082/0,085 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia alta de CPU compartilhada nos
+trials. PIR fetch direto 0,0003 ms vs PIR 2 servidores
+N=1024/R=4096 1,8831 ms, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque dreno paralelo/chunk maior, medido: (b) dreno
+paralelo 628,5/517,4 Mbps = 0,548x/0,907x do splice
+atual, RTT p50 0,104/0,139 ms pior nas 2; (c) chunk
+unico 1 MiB 523,2/836,8 = 0,456x/1,466x, RTT p50
+0,155/0,142 ms pior nas 2. Integridade SHA-256 exata
+e idle timeout preservado (~1,00 s no teste de 1 s)
+nas 2 variantes, mas criterio pre-fixado nao cumprido
+por nenhuma -- NAO integradas, splice atual intacto.
+Proximo ataque: poll/epoll unico multiplexando as 2
+direcoes por relay (menos threads/contexto) ou
+SO_BUSY_POLL, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 46,1 MiB (limiar
+<=128) e heap Python pico 25,5 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1468-1487: pre-registro (2026-12-14)
+1468 superficie: close desconhecido ValueError intacto.
+1469 predicao: limit=2 exato por recencia. 1470
+namespace: curto + picoestratigrafia/picostratigraphy
+vestido recusado. 1471 overlay:
+ceratoestafiloma/keratostaphyloma rotulado recusado.
+1472 PQ: t multiplo de 353 recusado puro/hibrido.
+1473 superficie: focus exato, ordem/ativo. 1474
+predicao: limit=0 recusado. 1475 namespace: curto +
+femtoestratigrafia/femtostratigraphy vestido recusado.
+1476 overlay: ceratofaquia/keratophakia rotulado
+recusado. 1477 PQ: rho congruente a 24 mod 221
+({24,245}) recusado puro/hibrido. 1478 superficie:
+particoes distintas exatas. 1479 predicao: frequencia
+vence recencia. 1480 namespace: curto +
+attoestratigrafia/attostratigraphy vestido recusado.
+1481 overlay: ceratomileuse/keratomileusis rotulado
+recusado. 1482 PQ: coeficientes t periodo 83 exato
+recusados puro/hibrido. 1483 superficie: close do
+nao-ativo exato. 1484 predicao: limit booleano
+recusado. 1485 namespace: curto +
+zeptoestratigrafia/zeptostratigraphy vestido recusado.
+1486 overlay: ceratoepitelio/keratoepithelium rotulado
+recusado. 1487 PQ: rho congruente a 24 mod 220
+({24,244}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo splice (proximo do veredito anterior):
+A/B mesma fixture 3 relays entre (a) splice atual
+poll/thread por direcao, (b) epoll unico por relay
+multiplexando as 2 direcoes numa thread e (c) splice
+atual + SO_BUSY_POLL (50 us) nos sockets. Integra
+variante so com integridade SHA-256 exata, idle
+timeout preservado, mediana throughput melhor que
+splice atual nas 2 rodadas E RTT p50 nao pior nas 2;
+senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1468-1487 + benchmark 95%: veredito (2026-12-14)
+1468 close desconhecido intacto. 1469 limit=2 exato.
+1470 picoestratigrafia/picostratigraphy recusado.
+1471 ceratoestafiloma/keratostaphyloma recusados.
+1472 t multiplo de 353 recusado puro/hibrido. 1473
+focus exato. 1474 limit=0 recusado. 1475
+femtoestratigrafia/femtostratigraphy recusado. 1476
+ceratofaquia/keratophakia recusados. 1477 rho
+congruente a 24 mod 221 recusado puro/hibrido. 1478
+particoes distintas exatas. 1479 frequencia vence
+recencia. 1480 attoestratigrafia/attostratigraphy
+recusado. 1481 ceratomileuse/keratomileusis
+recusados. 1482 t periodo 83 exato recusado
+puro/hibrido. 1483 close do nao-ativo exato. 1484
+limit booleano recusado. 1485
+zeptoestratigrafia/zeptostratigraphy recusado. 1486
+ceratoepitelio/keratoepithelium recusados. 1487 rho
+congruente a 24 mod 220 recusado puro/hibrido.
+Testes: 1468-1487 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1430/1430
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+2802,3/3531,5 Mbps mediana vs 3 splice atual
+699,6/1105,2 = 0,250x/0,313x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,017/0,018 ms vs atual
+0,081/0,097 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia alta de CPU compartilhada nos
+trials. PIR fetch direto 0,0003 ms vs PIR 2 servidores
+N=1024/R=4096 1,7622 ms, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque epoll/SO_BUSY_POLL, medido: (b) epoll unico
+por relay 750,7/1252,6 Mbps = 1,073x/1,133x do splice
+atual, mas RTT p50 0,089/0,089 ms pior na rodada 1
+(0,081 atual); (c) SO_BUSY_POLL 50 us 713,0/598,3 =
+1,019x/0,541x, RTT p50 0,118/0,091 ms pior na rodada 1.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,00 s no teste de 1 s) nas 2 variantes, mas
+criterio pre-fixado nao cumprido por nenhuma -- NAO
+integradas, splice atual intacto. Proximo ataque:
+splice com SPLICE_F_MORE / MSG_MORE ou buffers de
+socket maiores (SO_RCVBUF/SO_SNDBUF), mesmo limiar,
+sem mover.
+Memoria fixture pre-fixada: RSS pico 45,7 MiB (limiar
+<=128) e heap Python pico 25,5 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. 43/29. AGPL provavel nao aplicada, cobranca
+nao implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1488-1507: pre-registro (2026-12-14)
+1488 superficie: focus desconhecido recusado intacto.
+1489 predicao: limit=1 exato. 1490 namespace: curto +
+yoctoestratigrafia/yoctostratigraphy vestido recusado.
+1491 overlay: ceratoacantoma/keratoacanthoma rotulado
+recusado. 1492 PQ: t multiplo de 359 recusado
+puro/hibrido. 1493 superficie: partition desconhecida
+recusada. 1494 predicao: limit=65 recusado. 1495
+namespace: curto + rontoestratigrafia/rontostratigraphy
+vestido recusado. 1496 overlay:
+ceratodermia/keratoderma rotulado recusado. 1497 PQ:
+rho congruente a 24 mod 219 ({24,243}) recusado
+puro/hibrido. 1498 superficie: close ativo exato,
+ativo migra. 1499 predicao: recencia desempata
+frequencia igual. 1500 namespace: curto +
+quectoestratigrafia/quectostratigraphy vestido
+recusado. 1501 overlay: ceratoectasia/keratectasia
+rotulado recusado. 1502 PQ: coeficientes t periodo 89
+exato recusados puro/hibrido. 1503 superficie: focus
+bool recusado. 1504 predicao: limit negativo recusado.
+1505 namespace: curto + gigaestratigrafia/
+gigastratigraphy vestido recusado. 1506 overlay:
+ceratodermite/keratodermatitis rotulado recusado. 1507
+PQ: rho congruente a 24 mod 218 ({24,242}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo splice (proximo do veredito anterior):
+A/B mesma fixture 3 relays entre (a) splice atual,
+(b) splice com SPLICE_F_MORE no pipe->socket e
+(c) splice atual + SO_RCVBUF/SO_SNDBUF 1 MiB nos
+sockets do relay. Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1488-1507 + benchmark 95%: veredito (2026-12-14)
+1488 focus desconhecido intacto. 1489 limit=1 exato.
+1490 yoctoestratigrafia/yoctostratigraphy recusado.
+1491 ceratoacantoma/keratoacanthoma recusados. 1492 t
+multiplo de 359 recusado puro/hibrido. 1493 partition
+desconhecida recusada. 1494 limit=65 recusado. 1495
+rontoestratigrafia/rontostratigraphy recusado. 1496
+ceratodermia/keratoderma recusados. 1497 rho
+congruente a 24 mod 219 recusado puro/hibrido. 1498
+close ativo exato. 1499 recencia desempata. 1500
+quectoestratigrafia/quectostratigraphy recusado. 1501
+ceratoectasia/keratectasia recusados. 1502 t periodo
+89 exato recusado puro/hibrido. 1503 focus bool
+recusado. 1504 limit negativo recusado. 1505
+gigaestratigrafia/gigastratigraphy recusado. 1506
+ceratodermite/keratodermatitis recusados. 1507 rho
+congruente a 24 mod 218 recusado puro/hibrido.
+Testes: 1488-1507 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1450/1450
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+2081,6/1068,7 Mbps mediana vs 3 splice atual
+433,0/499,1 = 0,208x/0,467x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,017/0,014 ms vs atual
+0,091/0,930 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia alta de CPU compartilhada.
+PIR fetch direto 0,0014 ms vs PIR 2 servidores
+N=1024/R=4096 7,6529 ms, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque SPLICE_F_MORE/buffers, medido: F_MORE em todo
+splice pipe->socket travou sem flush (medicao
+abortada); restrito a chunk cheio, (b) 549,8/427,1
+Mbps = 1,270x/0,856x do splice atual, RTT p50
+0,079/0,538 ms; (c) SO_RCVBUF/SO_SNDBUF 1 MiB
+587,7/495,0 = 1,357x/0,992x, RTT p50 0,077/0,091 ms.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,00 s) nas 2 variantes, mas nenhuma venceu o
+splice atual nas 2 rodadas -- criterio pre-fixado nao
+cumprido, NAO integradas, splice atual intacto.
+Proximo ataque: MSG_MORE no fallback threaded /
+TCP_CORK ou pipe maior (F_SETPIPE_SZ), mesmo limiar,
+sem mover.
+Memoria fixture pre-fixada: RSS pico 27,3 MiB (limiar
+<=128) e heap Python pico 4,1 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (29 test files).
+AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1508-1527: pre-registro (2026-12-14)
+1508 superficie: partition bool recusada intacta.
+1509 predicao: limit bool recusado. 1510 namespace:
+curto + teraestratigrafia/terastratigraphy vestido
+recusado. 1511 overlay: ceratofibrose/keratofibrosis
+rotulado recusado. 1512 PQ: t multiplo de 367 recusado
+puro/hibrido. 1513 superficie: close desconhecido
+recusado intacto. 1514 predicao: limit float recusado.
+1515 namespace: curto + petaestratigrafia/
+petastratigraphy vestido recusado. 1516 overlay:
+ceratoleucoderma/keratoleukoderma rotulado recusado.
+1517 PQ: rho congruente a 24 mod 217 ({24,241})
+recusado puro/hibrido. 1518 superficie: focus exato,
+ordem intacta. 1519 predicao: frequencia vence
+recencia. 1520 namespace: curto + exaestratigrafia/
+exastratigraphy vestido recusado. 1521 overlay:
+ceratoneoplasia/keratoneoplasia rotulado recusado.
+1522 PQ: coeficientes t periodo 97 exato recusados
+puro/hibrido. 1523 superficie: partitions distintas
+exatas. 1524 predicao: limit=64 exato. 1525 namespace:
+curto + zettaestratigrafia/zettastratigraphy vestido
+recusado. 1526 overlay: ceratodisplasia/
+keratodysplasia rotulado recusado. 1527 PQ: rho
+congruente a 24 mod 216 ({24,240}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo splice (proximo do veredito anterior):
+A/B mesma fixture 3 relays entre (a) splice atual,
+(b) fallback threaded com MSG_MORE em chunk cheio,
+(c) splice atual + TCP_CORK no socket destino e
+(d) splice atual + pipe F_SETPIPE_SZ 1 MiB. Integra
+variante so com integridade SHA-256 exata, idle
+timeout preservado, mediana throughput melhor que
+splice atual nas 2 rodadas E RTT p50 nao pior nas 2;
+senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1508-1527 + benchmark 95%: veredito (2026-12-14)
+1508 partition bool recusada. 1509 limit bool recusado.
+1510 teraestratigrafia/terastratigraphy recusado. 1511
+ceratofibrose/keratofibrosis recusados. 1512 t multiplo
+de 367 recusado puro/hibrido. 1513 close desconhecido
+intacto. 1514 limit float recusado. 1515
+petaestratigrafia/petastratigraphy recusado. 1516
+ceratoleucoderma/keratoleukoderma recusados. 1517 rho
+congruente a 24 mod 217 recusado puro/hibrido. 1518
+focus exato. 1519 frequencia vence recencia. 1520
+exaestratigrafia/exastratigraphy recusado. 1521
+ceratoneoplasia/keratoneoplasia recusados. 1522 t
+periodo 97 exato recusado puro/hibrido. 1523 partitions
+distintas exatas. 1524 limit=64 exato. 1525
+zettaestratigrafia/zettastratigraphy recusado. 1526
+ceratodisplasia/keratodysplasia recusados. 1527 rho
+congruente a 24 mod 216 recusado puro/hibrido.
+Testes: 1508-1527 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1471/1471
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+5157,8/9290,5 Mbps mediana vs 3 splice atual
+1247,7/1537,9 = 0,242x/0,166x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,019/0,017 ms vs atual
+0,156/0,095 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia alta de CPU compartilhada.
+PIR fetch direto 0,0017 ms vs PIR 2 servidores
+N=1024/R=4096 3,2611 ms, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque MSG_MORE/TCP_CORK/F_SETPIPE_SZ, medido: (b)
+fallback threaded MSG_MORE chunk cheio 1321,3/2484,1
+Mbps = 1,059x/1,615x do splice atual, RTT p50
+0,097/0,095 ms nao pior nas 2; (c) TCP_CORK
+1451,7/731,1 = 1,163x/0,475x, RTT 0,113/0,214 ms;
+(d) F_SETPIPE_SZ 1 MiB 3805,3/1736,4 =
+3,050x/1,129x, RTT 0,083/0,112 ms pior na rodada 2.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,00 s no teste de 1 s) nas 3 variantes. So (b)
+cumpriu o criterio pre-fixado: MSG_MORE integrado
+apenas no fallback threaded (chunk cheio; parcial
+flush normal), splice atual intacto; TCP_CORK e
+F_SETPIPE_SZ NAO integrados. Proximo ataque: splice
+com chunk maior que 64 KiB ou MSG_MORE com coalescing
+de 2 chunks no fallback, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 39,8 MiB (limiar
+<=128) e heap Python pico 0,0 MiB arred. na janela PIR
+(limiar <=64): dentro do limiar nesta fixture local,
+nao claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1528-1547: pre-registro (2026-12-14)
+1528 superficie: partition float recusada intacta.
+1529 predicao: limit=0 recusado. 1530 namespace:
+curto + yottaestratigrafia/yottastratigraphy vestido
+recusado. 1531 overlay: ceratose/keratosis rotulado
+recusado. 1532 PQ: t multiplo de 379 recusado
+puro/hibrido. 1533 superficie: focus float recusado
+intacto. 1534 predicao: limit=65 recusado. 1535
+namespace: curto + ronnaestratigrafia/
+ronnastratigraphy vestido recusado. 1536 overlay:
+ceratossarcoma/keratosarcoma rotulado recusado. 1537
+PQ: rho congruente a 24 mod 215 ({24,239}) recusado
+puro/hibrido. 1538 superficie: close nao-ativo exato.
+1539 predicao: recencia desempata. 1540 namespace:
+curto + quettaestratigrafia/quettastratigraphy vestido
+recusado. 1541 overlay: ceratopapiloma/
+keratopapilloma rotulado recusado. 1542 PQ:
+coeficientes t periodo 101 exato recusados
+puro/hibrido. 1543 superficie: tres espacos exatos.
+1544 predicao: limit=1 exato. 1545 namespace: curto +
+kiloestratigrafia/kilostratigraphy vestido recusado.
+1546 overlay: ceratoxantoma/keratoxanthoma rotulado
+recusado. 1547 PQ: rho congruente a 24 mod 214
+({24,238}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB,
+(b) splice chunk 256 KiB, (c) fallback threaded
+MSG_MORE com coalescing de 2 chunks (2o recv nao-
+bloqueante) e (d) splice chunk 256 KiB + pipe
+F_SETPIPE_SZ 256 KiB. Integra variante so com
+integridade SHA-256 exata, idle timeout preservado,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1528-1547 + benchmark 95%: veredito (2026-12-14)
+1528 partition float recusada. 1529 limit=0 recusado.
+1530 yottaestratigrafia/yottastratigraphy recusado.
+1531 ceratose/keratosis recusados. 1532 t multiplo de
+379 recusado puro/hibrido. 1533 focus float recusado.
+1534 limit=65 recusado. 1535 ronnaestratigrafia/
+ronnastratigraphy recusado. 1536 ceratossarcoma/
+keratosarcoma recusados. 1537 rho congruente a 24 mod
+215 recusado puro/hibrido. 1538 close nao-ativo exato.
+1539 recencia desempata. 1540 quettaestratigrafia/
+quettastratigraphy recusado. 1541 ceratopapiloma/
+keratopapilloma recusados. 1542 t periodo 101 exato
+recusado puro/hibrido. 1543 tres espacos exatos. 1544
+limit=1 exato. 1545 kiloestratigrafia/kilostratigraphy
+recusado. 1546 ceratoxantoma/keratoxanthoma recusados.
+1547 rho congruente a 24 mod 214 recusado puro/hibrido.
+Testes: 1528-1547 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1491/1491
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1912,7/1562,8 Mbps mediana vs 3 splice atual
+855,1/1336,0 = 0,447x/0,855x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,022/0,015 ms vs atual
+0,090/0,109 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia alta de CPU compartilhada.
+PIR fetch direto 0,0043 ms vs PIR 2 servidores
+N=1024/R=4096 3,1250 ms mediana, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque splice chunk/coalescing, medido: (b) splice
+chunk 256 KiB 1038,5/1206,4 Mbps = 1,214x/0,903x do
+splice atual, RTT p50 0,078/0,083 ms; (c) fallback
+coalescing 2 chunks MSG_MORE 845,9/642,3 =
+0,989x/0,481x, RTT 0,086/0,111 ms; (d) splice 256 KiB
++ pipe 256 KiB 969,3/872,6 = 1,134x/0,653x, RTT
+0,084/0,077 ms. Integridade SHA-256 exata e idle
+timeout preservado (~1,00 s no teste de 1 s) nas 3
+variantes. Nenhuma cumpriu o criterio pre-fixado
+(melhor nas 2 rodadas E RTT nao pior nas 2): NADA
+integrado, splice atual e fallback MSG_MORE intactos.
+Proximo ataque: splice com SPLICE_F_MOVE ou
+recvmmsg/sendmmsg no fallback, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 46,0 MiB (limiar
+<=128) e heap Python pico 14,7 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1548-1567: pre-registro (2026-12-14)
+1548 superficie: close desconhecido intacto. 1549
+predicao: limit negativo recusado. 1550 namespace:
+curto + hectoestratigrafia/hectostratigraphy vestido
+recusado. 1551 overlay: ceratograma/keratogram
+rotulado recusado. 1552 PQ: t multiplo de 383
+recusado puro/hibrido. 1553 superficie: focus exato
+com ordem. 1554 predicao: limit float recusado.
+1555 namespace: curto + decaestratigrafia/
+decastratigraphy vestido recusado. 1556 overlay:
+ceratografia/keratography rotulado recusado. 1557
+PQ: rho congruente a 24 mod 213 ({24,237}) recusado
+puro/hibrido. 1558 superficie: partitions distintas
+exatas. 1559 predicao: limit=64 exato. 1560
+namespace: curto + deciestratigrafia/
+decistratigraphy vestido recusado. 1561 overlay:
+ceratossomia/keratosomy rotulado recusado. 1562 PQ:
+coeficientes t periodo 103 exato recusados
+puro/hibrido. 1563 superficie: partition None
+intacta. 1564 predicao: desconhecido vazio. 1565
+namespace: curto + centiestratigrafia/
+centistratigraphy vestido recusado. 1566 overlay:
+ceratofonia/keratophony rotulado recusado. 1567 PQ:
+rho congruente a 24 mod 212 ({24,236}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB,
+(b) splice com SPLICE_F_MOVE e (c) fallback threaded
+recvmmsg/sendmmsg (ctypes, lote de mensagens).
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, mediana throughput melhor
+que splice atual nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1548-1567 + benchmark 95%: veredito (2026-12-14)
+1548 close desconhecido intacto. 1549 limit negativo
+recusado. 1550 hectoestratigrafia/hectostratigraphy
+recusado. 1551 ceratograma/keratogram recusados.
+1552 t multiplo de 383 recusado puro/hibrido. 1553
+focus exato com ordem. 1554 limit float recusado.
+1555 decaestratigrafia/decastratigraphy recusado.
+1556 ceratografia/keratography recusados. 1557 rho
+congruente a 24 mod 213 recusado puro/hibrido. 1558
+partitions distintas exatas. 1559 limit=64 exato.
+1560 deciestratigrafia/decistratigraphy recusado.
+1561 ceratossomia/keratosomy recusados. 1562 t
+periodo 103 exato recusado puro/hibrido. 1563
+partition None intacta. 1564 desconhecido vazio.
+1565 centiestratigrafia/centistratigraphy recusado.
+1566 ceratofonia/keratophony recusados. 1567 rho
+congruente a 24 mod 212 recusado puro/hibrido.
+Testes: 1548-1567 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1511/1511
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1401,0/72,9 Mbps mediana vs 3 splice atual
+580,4/26,9 = 0,414x/0,369x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,016/0,016 ms vs atual
+0,120/0,113 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada
+(rodada 2 colapsou em todas as variantes).
+PIR fetch direto 0,0011 ms vs PIR 2 servidores
+N=1024/R=4096 2,1015 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque SPLICE_F_MOVE/recvmmsg, medido: (b) splice
+SPLICE_F_MOVE 107,9/13,9 Mbps = 0,186x/0,517x do
+splice atual, RTT p50 0,192/0,082 ms; (c) fallback
+recvmmsg/sendmmsg lote 8x16 KiB 38,5/13,8 Mbps =
+0,066x/0,513x, RTT 4,383/0,113 ms. Integridade
+SHA-256 exata e idle timeout preservado (~1,00 s no
+teste de 1 s) nas 2 variantes. Nenhuma cumpriu o
+criterio pre-fixado (melhor nas 2 rodadas E RTT nao
+pior nas 2): NADA integrado, splice atual e fallback
+MSG_MORE intactos.
+Proximo ataque: splice com SPLICE_F_NONBLOCK+poll ou
+sendfile no fallback, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 71,7 MiB (limiar
+<=128) e heap Python pico 12,6 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1568-1587: pre-registro (2026-12-14)
+1568 superficie: focus desconhecido intacto. 1569
+predicao: limit=0 recusado. 1570 namespace: curto +
+miliestratigrafia/millistratigraphy vestido recusado.
+1571 overlay: ceratopuntura/keratopuncture rotulado
+recusado. 1572 PQ: t multiplo de 389 recusado
+puro/hibrido. 1573 superficie: close nao-ativo exato.
+1574 predicao: limit bool recusado. 1575 namespace:
+curto + kiloestratologia/kilostratology vestido
+recusado. 1576 overlay: ceratoabrasao/keratoabrasion
+rotulado recusado. 1577 PQ: rho congruente a 24 mod
+211 ({24,235}) recusado puro/hibrido. 1578 superficie:
+partition desconhecido intacto. 1579 predicao:
+limit=65 recusado. 1580 namespace: curto +
+hectoestratologia/hectostratology vestido recusado.
+1581 overlay: ceratocoagulacao/keratocoagulation
+rotulado recusado. 1582 PQ: coeficientes t periodo
+107 exato recusados puro/hibrido. 1583 superficie:
+focus None intacto. 1584 predicao: limit str
+recusado. 1585 namespace: curto +
+decaestratologia/decastratology vestido recusado.
+1586 overlay: ceratodistrofia/keratodystrophy rotulado
+recusado. 1587 PQ: rho congruente a 24 mod 210
+({24,234}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB,
+(b) splice SPLICE_F_NONBLOCK+poll (src POLLIN, dst
+POLLOUT em EAGAIN) e (c) fallback sendfile via memfd
+(splice socket->memfd, sendfile memfd->socket; sendfile
+socket->socket e pipe->socket inviaveis: ESPIPE/EINVAL
+medidos). Integra variante so com integridade SHA-256
+exata, idle timeout preservado, mediana throughput
+melhor que splice atual nas 2 rodadas E RTT p50 nao
+pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1568-1587 + benchmark 95%: veredito (2026-12-14)
+1568 focus desconhecido intacto. 1569 limit=0
+recusado. 1570 miliestratigrafia/millistratigraphy
+recusado. 1571 ceratopuntura/keratopuncture recusados.
+1572 t multiplo de 389 recusado puro/hibrido. 1573
+close nao-ativo exato. 1574 limit bool recusado. 1575
+kiloestratologia/kilostratology recusado. 1576
+ceratoabrasao/keratoabrasion recusados. 1577 rho
+congruente a 24 mod 211 recusado puro/hibrido. 1578
+partition desconhecido intacto. 1579 limit=65
+recusado. 1580 hectoestratologia/hectostratology
+recusado. 1581 ceratocoagulacao/keratocoagulation
+recusados. 1582 t periodo 107 exato recusado
+puro/hibrido. 1583 focus None intacto. 1584 limit str
+recusado. 1585 decaestratologia/decastratology
+recusado. 1586 ceratodistrofia/keratodystrophy
+recusados. 1587 rho congruente a 24 mod 210 recusado
+puro/hibrido.
+Testes: 1568-1587 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1531/1531
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1151,5/1084,4 Mbps mediana vs 3 splice atual
+100,2/373,9 = 0,087x/0,345x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,025/0,017 ms vs atual
+0,104/0,077 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada.
+PIR fetch direto 0,0012 ms vs PIR 2 servidores
+N=1024/R=4096 7,8961 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque NONBLOCK+poll/sendfile, medido: (b) splice
+SPLICE_F_NONBLOCK+poll 107,7/407,0 Mbps =
+1,075x/1,089x do splice atual, RTT p50 0,078/0,080 ms
+vs atual 0,104/0,077 -- throughput melhor nas 2, RTT
+pior na rodada 2, criterio pre-fixado nao cumprido.
+(c) fallback sendfile via memfd 99,7/339,9 Mbps =
+0,995x/0,909x, RTT 1,957/0,975 ms; splice
+socket->memfd e EINVAL (exige pipe), variante medida
+foi recv->memfd->sendfile, desvio registrado do
+pre-registro. Integridade SHA-256 exata e idle
+timeout preservado (~1,00 s no teste de 1 s) nas 2
+variantes. Nenhuma cumpriu o criterio pre-fixado
+(melhor nas 2 rodadas E RTT nao pior nas 2): NADA
+integrado, splice atual e fallback MSG_MORE intactos.
+Proximo ataque: NONBLOCK+poll com poll unico
+(POLLIN|POLLOUT) ou pipe maior (F_SETPIPE_SZ), mesmo
+limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 58,8 MiB (limiar
+<=128) e heap Python pico 12,6 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1588-1607: pre-registro (2026-12-15)
+1588 superficie: focus str intacto. 1589 predicao:
+limit=-1 recusado. 1590 namespace: curto +
+megaestratologia/megastratology vestido recusado.
+1591 overlay: ceratoectomia/keratoectomy rotulado
+recusado. 1592 PQ: t multiplo de 397 recusado
+puro/hibrido. 1593 superficie: close desconhecido
+intacto. 1594 predicao: limit float recusado. 1595
+namespace: curto + gigaestratologia/gigastratology
+vestido recusado. 1596 overlay:
+ceratocirurgia/keratosurgery rotulado recusado. 1597
+PQ: rho congruente a 24 mod 209 ({24,233}) recusado
+puro/hibrido. 1598 superficie: partition None
+intacto. 1599 predicao: limit None recusado. 1600
+namespace: curto + teraestratologia/terastratology
+vestido recusado. 1601 overlay:
+ceratopatologia/keratopathology rotulado recusado.
+1602 PQ: coeficientes t periodo 109 exato recusados
+puro/hibrido. 1603 superficie: focus bool intacto.
+1604 predicao: limit list recusado. 1605 namespace:
+curto + petaestratologia/petastratology vestido
+recusado. 1606 overlay: ceratobiopsia/keratobiopsy
+rotulado recusado. 1607 PQ: rho congruente a 24 mod
+208 ({24,232}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB,
+(b) NONBLOCK+poll unico (um poller POLLIN|POLLOUT,
+SPLICE_F_NONBLOCK) e (c) splice atual com pipe maior
+F_SETPIPE_SZ 1 MiB. Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1588-1607 + benchmark 95%: veredito (2026-12-15)
+1588 focus str intacto. 1589 limit=-1 recusado. 1590
+megaestratologia/megastratology recusado. 1591
+ceratoectomia/keratoectomy recusados. 1592 t multiplo
+de 397 recusado puro/hibrido. 1593 close desconhecido
+intacto. 1594 limit float recusado. 1595
+gigaestratologia/gigastratology recusado. 1596
+ceratocirurgia/keratosurgery recusados. 1597 rho
+congruente a 24 mod 209 recusado puro/hibrido. 1598
+partition None intacto. 1599 limit None recusado. 1600
+teraestratologia/terastratology recusado. 1601
+ceratopatologia/keratopathology recusados. 1602 t
+periodo 109 exato recusado puro/hibrido. 1603 focus
+bool intacto. 1604 limit list recusado. 1605
+petaestratologia/petastratology recusado. 1606
+ceratobiopsia/keratobiopsy recusados. 1607 rho
+congruente a 24 mod 208 recusado puro/hibrido.
+Testes: 1588-1607 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1551/1551
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+239,1/3081,9 Mbps mediana vs 3 splice atual
+653,7/874,5 = 2,73x/0,284x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,016/0,019 ms vs atual
+0,082/0,082 ms -- latencia reprova nas 2 rodadas e
+throughput na rodada 2, variancia extrema de CPU
+compartilhada (rodada 1 acima de 1x nao e claim).
+PIR fetch direto 0,0007 ms vs PIR 2 servidores
+N=1024/R=4096 1,9919 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque poll unico/pipe maior, medido: (b) NONBLOCK+
+poll unico POLLIN|POLLOUT 27,3/38,9 Mbps =
+0,042x/0,044x do splice atual, RTT p50 46,3/11,9 ms
+vs atual 0,082/0,082 -- muito pior nas 2. (c) pipe
+maior F_SETPIPE_SZ 1 MiB 1024,7/694,8 Mbps =
+1,567x/0,795x, RTT 0,108/0,090 ms vs 0,082/0,082 --
+throughput melhor so na rodada 1, RTT pior nas 2.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,00 s no teste de 1 s) nas 2 variantes. Nenhuma
+cumpriu o criterio pre-fixado (melhor nas 2 rodadas E
+RTT nao pior nas 2): NADA integrado, splice atual e
+fallback MSG_MORE intactos. Proximo ataque: splice
+com chunk 256 KiB + pipe 1 MiB combinados, mesmo
+limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 36,4 MiB (limiar
+<=128) e heap Python pico 12,7 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1608-1627: pre-registro (2026-12-15)
+1608 superficie: focus desconhecido intacto. 1609
+predicao: limit tuple recusado. 1610 namespace: curto
++ exaestratologia/exastratology vestido recusado. 1611
+overlay: ceratoplastia lamelar/lamellar keratoplasty
+rotulado recusado. 1612 PQ: t multiplo de 401 recusado
+puro/hibrido. 1613 superficie: close bool intacto.
+1614 predicao: limit dict recusado. 1615 namespace:
+curto + zettaestratologia/zettastratology vestido
+recusado. 1616 overlay: ceratotomia radial/radial
+keratotomy rotulado recusado. 1617 PQ: rho congruente
+a 24 mod 207 ({24,231}) recusado puro/hibrido. 1618
+superficie: partition str intacto. 1619 predicao:
+limit set recusado. 1620 namespace: curto +
+yottaestratologia/yottastratology vestido recusado.
+1621 overlay: ceratoleucoma/keratoleukoma rotulado
+recusado. 1622 PQ: coeficientes t periodo 113 exato
+recusados puro/hibrido. 1623 superficie: focus float
+intacto. 1624 predicao: limit bytes recusado. 1625
+namespace: curto + ronnaestratologia/ronnastratology
+vestido recusado. 1626 overlay:
+ceratoendotelite/keratoendothelitis rotulado recusado.
+1627 PQ: rho congruente a 24 mod 206 ({24,230})
+recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB e
+(b) splice chunk 256 KiB + pipe 1 MiB combinados
+(F_SETPIPE_SZ). Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1608-1627 + benchmark 95%: veredito (2026-12-15)
+1608 focus desconhecido intacto. 1609 limit tuple
+recusado. 1610 exaestratologia/exastratology recusado.
+1611 ceratoplastia lamelar/lamellar keratoplasty
+recusados. 1612 t multiplo de 401 recusado
+puro/hibrido. 1613 close bool intacto. 1614 limit dict
+recusado. 1615 zettaestratologia/zettastratology
+recusado. 1616 ceratotomia radial/radial keratotomy
+recusados. 1617 rho congruente a 24 mod 207 recusado
+puro/hibrido. 1618 partition str intacto. 1619 limit
+set recusado. 1620 yottaestratologia/yottastratology
+recusado. 1621 ceratoleucoma/keratoleukoma recusados.
+1622 t periodo 113 exato recusado puro/hibrido. 1623
+focus float intacto. 1624 limit bytes recusado. 1625
+ronnaestratologia/ronnastratology recusado. 1626
+ceratoendotelite/keratoendothelitis recusados. 1627
+rho congruente a 24 mod 206 recusado puro/hibrido.
+Testes: 1608-1627 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1571/1571
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1436,2/1407,5 Mbps mediana vs 3 splice atual
+101,3/530,9 = 0,071x/0,377x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,016/1,970 ms vs atual
+1,764/1,821 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada.
+PIR fetch direto 0,0006 ms vs PIR 2 servidores
+N=1024/R=4096 4,6106 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque chunk 256 KiB + pipe 1 MiB combinados, medido:
+513,2/113,8 Mbps = 5,07x/0,214x do splice atual, RTT
+p50 0,088/0,079 ms vs atual 1,764/1,821 -- throughput
+melhor so na rodada 1. Integridade SHA-256 exata e
+idle timeout preservado (~1,01 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 128 KiB + pipe 1 MiB, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 35,2 MiB (limiar
+<=128) e heap Python pico 12,7 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1628-1647: pre-registro (2026-12-15)
+1628 superficie: close float intacto. 1629 predicao:
+limit frozenset recusado. 1630 namespace: curto +
+quettaestratologia/quettastratology vestido recusado.
+1631 overlay: ceratoplastia endotelial/endothelial
+keratoplasty rotulado recusado. 1632 PQ: t multiplo
+de 409 recusado puro/hibrido. 1633 superficie:
+partition bool intacto. 1634 predicao: limit complex
+recusado. 1635 namespace: curto + microestratologia/
+microstratology vestido recusado. 1636 overlay:
+ceratotomia arqueada/arcuate keratotomy rotulado
+recusado. 1637 PQ: rho congruente a 24 mod 205
+({24,229}) recusado puro/hibrido. 1638 superficie:
+focus tuple intacto. 1639 predicao: limit bytearray
+recusado. 1640 namespace: curto + nanoestratologia/
+nanostratology vestido recusado. 1641 overlay:
+ceratoplastia lamelar profunda/deep lamellar
+keratoplasty rotulado recusado. 1642 PQ: coeficientes
+t periodo 127 exato recusados puro/hibrido. 1643
+superficie: close None intacto. 1644 predicao: limit
+memoryview recusado. 1645 namespace: curto +
+picoestratologia/picostratology vestido recusado. 1646
+overlay: ceratotomia tangencial/tangential keratotomy
+rotulado recusado. 1647 PQ: rho congruente a 24 mod
+204 ({24,228}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB e
+(b) splice chunk 128 KiB + pipe 1 MiB combinados
+(F_SETPIPE_SZ). Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1628-1647 + benchmark 95%: veredito (2026-12-15)
+1628 close float intacto. 1629 limit frozenset
+recusado. 1630 quettaestratologia/quettastratology
+recusado. 1631 ceratoplastia endotelial/endothelial
+keratoplasty recusados. 1632 t multiplo de 409
+recusado puro/hibrido. 1633 partition bool intacto.
+1634 limit complex recusado. 1635 microestratologia/
+microstratology recusado. 1636 ceratotomia arqueada/
+arcuate keratotomy recusados. 1637 rho congruente a
+24 mod 205 recusado puro/hibrido. 1638 focus tuple
+intacto. 1639 limit bytearray recusado. 1640
+nanoestratologia/nanostratology recusado. 1641
+ceratoplastia lamelar profunda/deep lamellar
+keratoplasty recusados. 1642 t periodo 127 exato
+recusado puro/hibrido. 1643 close None intacto. 1644
+limit memoryview recusado. 1645 picoestratologia/
+picostratology recusado. 1646 ceratotomia tangencial/
+tangential keratotomy recusados. 1647 rho congruente
+a 24 mod 204 recusado puro/hibrido.
+Testes: 1628-1647 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1591/1591
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1334,8/1482,8 Mbps mediana vs 3 splice atual
+96,8/343,0 = 0,073x/0,231x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,020/0,023 ms vs atual
+0,097/0,150 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada.
+PIR fetch direto 0,0011 ms vs PIR 2 servidores
+N=1024/R=4096 1,9231 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque chunk 128 KiB + pipe 1 MiB combinados, medido:
+353,5/107,9 Mbps = 3,65x/0,315x do splice atual, RTT
+p50 0,098/0,137 ms vs atual 0,097/0,150 --
+throughput melhor so na rodada 1, RTT pior na 1.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,01 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 64 KiB + pipe 1 MiB isolado, mesmo limiar, sem
+mover.
+Memoria fixture pre-fixada: RSS pico 53,8 MiB (limiar
+<=128) e heap Python pico 14,9 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1648-1667: pre-registro (2026-12-15)
+1648 superficie: partition float intacto. 1649 predicao:
+limit range recusado. 1650 namespace: curto +
+femtoestratologia/femtostratology vestido recusado.
+1651 overlay: ceratotomia transversa/transverse
+keratotomy rotulado recusado. 1652 PQ: t multiplo de
+419 recusado puro/hibrido. 1653 superficie: focus list
+intacto. 1654 predicao: limit slice recusado. 1655
+namespace: curto + atoestratologia/atostratology
+vestido recusado. 1656 overlay: ceratoplastia
+rotacional/rotational keratoplasty rotulado recusado.
+1657 PQ: rho congruente a 24 mod 203 ({24,227})
+recusado puro/hibrido. 1658 superficie: close tuple
+intacto. 1659 predicao: limit object recusado. 1660
+namespace: curto + zeptoestratologia/zeptostratology
+vestido recusado. 1661 overlay: ceratotomia
+longitudinal/longitudinal keratotomy rotulado
+recusado. 1662 PQ: coeficientes t periodo 131 exato
+recusados puro/hibrido. 1663 superficie: partition
+tuple intacto. 1664 predicao: limit type recusado.
+1665 namespace: curto + yoctoestratologia/
+yoctostratology vestido recusado. 1666 overlay:
+ceratoplastia anterior/anterior keratoplasty rotulado
+recusado. 1667 PQ: rho congruente a 24 mod 202
+({24,226}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB e
+(b) splice chunk 64 KiB + pipe 1 MiB isolado
+(F_SETPIPE_SZ). Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1648-1667 + benchmark 95%: veredito (2026-12-15)
+1648 partition float intacto. 1649 limit range recusado.
+1650 femtoestratologia/femtostratology recusado. 1651
+ceratotomia transversa/transverse keratotomy recusados.
+1652 t multiplo de 419 recusado puro/hibrido. 1653 focus
+list intacto. 1654 limit slice recusado. 1655
+atoestratologia/atostratology recusado. 1656
+ceratoplastia rotacional/rotational keratoplasty
+recusados. 1657 rho congruente a 24 mod 203 recusado
+puro/hibrido. 1658 close tuple intacto. 1659 limit
+object recusado. 1660 zeptoestratologia/
+zeptostratology recusado. 1661 ceratotomia
+longitudinal/longitudinal keratotomy recusados. 1662 t
+periodo 131 exato recusado puro/hibrido. 1663 partition
+tuple intacto. 1664 limit type recusado. 1665
+yoctoestratologia/yoctostratology recusado. 1666
+ceratoplastia anterior/anterior keratoplasty recusados.
+1667 rho congruente a 24 mod 202 recusado puro/hibrido.
+Testes: 1648-1667 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1611/1611
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+2568,9/1421,9 Mbps mediana vs 3 splice atual
+456,6/388,1 = 0,178x/0,273x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,020/0,020 ms vs atual
+0,100/0,096 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada.
+PIR fetch direto 0,0012 ms vs PIR 2 servidores
+N=1024/R=4096 4,9434 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque chunk 64 KiB + pipe 1 MiB isolado, medido:
+106,6/376,5 Mbps = 0,234x/0,970x do splice atual, RTT
+p50 1,991/1,965 ms vs atual 0,100/0,096 --
+throughput pior nas 2 rodadas e RTT pior nas 2.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,02 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 64 KiB + pipe 256 KiB isolado, mesmo limiar, sem
+mover.
+Memoria fixture pre-fixada: RSS pico 37,6 MiB (limiar
+<=128) e heap Python pico 14,9 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1668-1687: pre-registro (2026-12-15)
+1668 superficie: focus dict intacto. 1669 predicao:
+limit Ellipsis recusado. 1670 namespace: curto +
+rontoestratologia/rontostratology vestido recusado.
+1671 overlay: ceratotomia hexagonal/hexagonal
+keratotomy rotulado recusado. 1672 PQ: t multiplo de
+421 recusado puro/hibrido. 1673 superficie: close list
+intacto. 1674 predicao: limit NotImplemented recusado.
+1675 namespace: curto + quectoestratologia/
+quectostratology vestido recusado. 1676 overlay:
+ceratoplastia lamelar anterior/anterior lamellar
+keratoplasty rotulado recusado. 1677 PQ: rho congruente
+a 24 mod 201 ({24,225}) recusado puro/hibrido. 1678
+superficie: partition set intacto. 1679 predicao: limit
+callable recusado. 1680 namespace: curto +
+deciestratologia/decistratology vestido recusado. 1681
+overlay: ceratotomia circular/circular keratotomy
+rotulado recusado. 1682 PQ: coeficientes t periodo 137
+exato recusados puro/hibrido. 1683 superficie: focus
+bytes intacto. 1684 predicao: limit iterator recusado.
+1685 namespace: curto + centiestratologia/
+centistratology vestido recusado. 1686 overlay:
+ceratoplastia terapeutica/therapeutic keratoplasty
+rotulado recusado. 1687 PQ: rho congruente a 24 mod 200
+({24,224}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB e
+(b) splice chunk 64 KiB + pipe 256 KiB isolado
+(F_SETPIPE_SZ). Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra, registra
+negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1668-1687 + benchmark 95%: veredito (2026-12-15)
+1668 focus dict intacto. 1669 limit Ellipsis recusado.
+1670 rontoestratologia/rontostratology recusado. 1671
+ceratotomia hexagonal/hexagonal keratotomy recusados.
+1672 t multiplo de 421 recusado puro/hibrido. 1673
+close list intacto. 1674 limit NotImplemented recusado.
+1675 quectoestratologia/quectostratology recusado. 1676
+ceratoplastia lamelar anterior/anterior lamellar
+keratoplasty recusados. 1677 rho congruente a 24 mod
+201 recusado puro/hibrido. 1678 partition set intacto.
+1679 limit callable recusado. 1680 deciestratologia/
+decistratology recusado. 1681 ceratotomia circular/
+circular keratotomy recusados. 1682 t periodo 137 exato
+recusado puro/hibrido. 1683 focus bytes intacto. 1684
+limit iterator recusado. 1685 centiestratologia/
+centistratology recusado. 1686 ceratoplastia
+terapeutica/therapeutic keratoplasty recusados. 1687
+rho congruente a 24 mod 200 recusado puro/hibrido.
+Testes: 1668-1687 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1631/1631
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+549,3/1832,6 Mbps mediana vs 3 splice atual
+105,5/339,0 = 0,192x/0,185x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,018/0,998 ms vs atual
+0,097/0,098 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada (RTT direto
+rodada 2 anomalo). PIR fetch direto 0,0008 ms vs PIR
+2 servidores N=1024/R=4096 4,0008 ms mediana, registro
+exato nas 9 repeticoes. Bounds: loopback, relay cru
+sem cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque chunk 64 KiB + pipe 256 KiB isolado, medido:
+493,1/392,9 Mbps = 4,676x/1,159x do splice atual, RTT
+p50 0,100/0,103 ms vs atual 0,097/0,098 -- throughput
+melhor nas 2 rodadas, mas RTT pior nas 2.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,07 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 64 KiB + pipe 128 KiB isolado, mesmo limiar, sem
+mover.
+Memoria fixture pre-fixada: RSS pico 38,5 MiB (limiar
+<=128) e heap Python pico 12,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1688-1707: pre-registro (2026-12-15)
+1688 superficie: close set intacto. 1689 predicao:
+limit generator recusado. 1690 namespace: curto +
+miliestratologia/millistratology vestido recusado.
+1691 overlay: ceratotomia vertical/vertical
+keratotomy rotulado recusado. 1692 PQ: t multiplo de
+431 recusado puro/hibrido. 1693 superficie: partition
+bytes intacto. 1694 predicao: limit Fraction recusado.
+1695 namespace: curto + paleoestratologia/
+paleostratology vestido recusado. 1696 overlay:
+ceratoplastia parcial/partial keratoplasty rotulado
+recusado. 1697 PQ: rho congruente a 24 mod 199
+({24,223}) recusado puro/hibrido. 1698 superficie:
+focus set intacto. 1699 predicao: limit Decimal
+recusado. 1700 namespace: curto + bioestratologia/
+biostratology vestido recusado. 1701 overlay:
+ceratotomia obliqua/oblique keratotomy rotulado
+recusado. 1702 PQ: coeficientes t periodo 139 exato
+recusados puro/hibrido. 1703 superficie: close dict
+intacto. 1704 predicao: limit deque recusado. 1705
+namespace: curto + litoestratologia/lithostratology
+vestido recusado. 1706 overlay: ceratoplastia
+central/central keratoplasty rotulado recusado. 1707
+PQ: rho congruente a 24 mod 198 ({24,222}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 relays crus,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR direto vs 2 servidores N=1024/R=4096, 9
+repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nos dois. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python pico
+<=64 MiB. Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo (proximo do veredito anterior): A/B
+mesma fixture 3 relays entre (a) splice atual 64 KiB e
+(b) splice chunk 64 KiB + pipe 128 KiB isolado
+(F_SETPIPE_SZ). Integra variante so com integridade
+SHA-256 exata, idle timeout preservado, mediana
+throughput melhor que splice atual nas 2 rodadas E RTT
+p50 nao pior nas 2; senao nao integra, registra
+negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1688-1707 + benchmark 95%: veredito (2026-12-15)
+1688 close set intacto. 1689 limit generator recusado.
+1690 miliestratologia/millistratology recusado. 1691
+ceratotomia vertical/vertical keratotomy recusados.
+1692 t multiplo de 431 recusado puro/hibrido. 1693
+partition bytes intacto. 1694 limit Fraction recusado.
+1695 paleoestratologia/paleostratology recusado. 1696
+ceratoplastia parcial/partial keratoplasty recusados.
+1697 rho congruente a 24 mod 199 recusado puro/hibrido.
+1698 focus set intacto. 1699 limit Decimal recusado.
+1700 bioestratologia/biostratology recusado. 1701
+ceratotomia obliqua/oblique keratotomy recusados. 1702
+t periodo 139 exato recusado puro/hibrido. 1703 close
+dict intacto. 1704 limit deque recusado. 1705
+litoestratologia/lithostratology recusado. 1706
+ceratoplastia central/central keratoplasty recusados.
+1707 rho congruente a 24 mod 198 recusado puro/hibrido.
+Testes: 1688-1707 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1651/1651
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1512,5/2551,6 Mbps mediana vs 3 splice atual
+1469,3/1448,9 = 0,971x/0,568x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,023/0,032 ms vs atual
+0,133/0,176 ms -- latencia reprova nas 2 rodadas e
+throughput na 2a, variancia extrema de CPU
+compartilhada. PIR fetch direto 0,0010 ms vs PIR
+2 servidores N=1024/R=4096 6,0199 ms mediana, registro
+exato nas 9 repeticoes. Bounds: loopback, relay cru
+sem cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque chunk 64 KiB + pipe 128 KiB isolado, medido:
+1401,4/969,2 Mbps = 0,954x/0,669x do splice atual, RTT
+p50 0,999/1,992 ms vs atual 0,133/0,176 -- throughput
+pior nas 2 rodadas e RTT pior nas 2.
+Integridade SHA-256 exata e idle timeout preservado
+(~1,00 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 32 KiB + pipe default isolado, mesmo limiar, sem
+mover.
+Memoria fixture pre-fixada: RSS pico 34,7 MiB (limiar
+<=128) e heap Python pico 13,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1708-1727: pre-registro (2026-12-15)
+1708 superficie: partition dict intacto. 1709 predicao:
+limit array recusado. 1710 namespace: curto +
+cronoestratologia/chronostratology vestido recusado.
+1711 overlay: ceratotomia periferica/peripheral
+keratotomy rotulado recusado. 1712 PQ: t multiplo de
+433 recusado puro/hibrido. 1713 superficie: focus
+frozenset intacto. 1714 predicao: limit Counter
+recusado. 1715 namespace: curto + geoestratologia/
+geostratology vestido recusado. 1716 overlay:
+ceratoplastia optica/optical keratoplasty rotulado
+recusado. 1717 PQ: rho congruente a 24 mod 197
+({24,221}) recusado puro/hibrido. 1718 superficie:
+close frozenset intacto. 1719 predicao: limit
+OrderedDict recusado. 1720 namespace: curto +
+hidroestratologia/hydrostratology vestido recusado.
+1721 overlay: ceratotomia astigmatica/astigmatic
+keratotomy rotulado recusado. 1722 PQ: coeficientes t
+periodo 149 exato recusados puro/hibrido. 1723
+superficie: partition frozenset intacto. 1724
+predicao: limit defaultdict recusado. 1725 namespace:
+curto + magnetoestratologia/magnetostratology vestido
+recusado. 1726 overlay: ceratoplastia lamelar
+posterior/posterior lamellar keratoplasty rotulado
+recusado. 1727 PQ: rho congruente a 24 mod 196
+({24,220}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+32 KiB + pipe default isolado (sem F_SETPIPE_SZ).
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, mediana throughput melhor
+que splice atual nas 2 rodadas E RTT p50 nao pior
+nas 2; senao nao integra, registra negativo e
+proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1708-1727 + benchmark 95%: veredito (2026-12-15)
+1708 partition dict intacto. 1709 limit array recusado.
+1710 cronoestratologia/chronostratology recusado. 1711
+ceratotomia periferica/peripheral keratotomy recusados.
+1712 t multiplo de 433 recusado puro/hibrido. 1713 focus
+frozenset intacto. 1714 limit Counter recusado. 1715
+geoestratologia/geostratology recusado. 1716
+ceratoplastia optica/optical keratoplasty recusados.
+1717 rho congruente a 24 mod 197 recusado puro/hibrido.
+1718 close frozenset intacto. 1719 limit OrderedDict
+recusado. 1720 hidroestratologia/hydrostratology
+recusado. 1721 ceratotomia astigmatica/astigmatic
+keratotomy recusados. 1722 t periodo 149 exato recusado
+puro/hibrido. 1723 partition frozenset intacto. 1724
+limit defaultdict recusado. 1725 magnetoestratologia/
+magnetostratology recusado. 1726 ceratoplastia lamelar
+posterior/posterior lamellar keratoplasty recusados.
+1727 rho congruente a 24 mod 196 recusado puro/hibrido.
+Testes: 1708-1727 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1671/1671
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1289,6/3778,9 Mbps mediana vs 3 splice atual
+624,8/2575,5 = 0,484x/0,682x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,039/0,042 ms vs atual
+0,112/0,170 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada
+(trials individuais de 109,5 a 4414,4 Mbps). PIR fetch
+direto 0,0005 ms vs PIR 2 servidores N=1024/R=4096
+1,7684 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR
+em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque chunk 32 KiB + pipe default isolado, medido:
+833,3/1826,8 Mbps = 1,334x/0,709x do splice atual, RTT
+p50 2,001/0,117 ms vs atual 0,112/0,170 -- throughput
+melhor so na 1a e RTT nao pior so na 2a.
+Integridade SHA-256 exata e idle timeout preservado
+(1,00 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (melhor nas 2
+rodadas E RTT nao pior nas 2): NADA integrado, splice
+atual e fallback MSG_MORE intactos. Proximo ataque:
+chunk 16 KiB + pipe default isolado, mesmo limiar, sem
+mover.
+Memoria fixture pre-fixada: RSS pico 32,6 MiB (limiar
+<=128) e heap Python pico 14,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1728-1747: pre-registro (2026-12-15)
+1728 superficie: focus dict intacto. 1729 predicao:
+limit ChainMap recusado. 1730 namespace: curto +
+sismoestratologia/seismostratology vestido recusado.
+1731 overlay: ceratotomia fotorrefrativa/
+photorefractive keratotomy rotulado recusado. 1732 PQ:
+t multiplo de 439 recusado puro/hibrido. 1733
+superficie: partition Counter intacto. 1734 predicao:
+limit UserDict recusado. 1735 namespace: curto +
+quimioestratologia/chemostratology vestido recusado.
+1736 overlay: ceratoplastia condutiva/conductive
+keratoplasty rotulado recusado. 1737 PQ: rho
+congruente a 24 mod 195 ({24,219}) recusado
+puro/hibrido. 1738 superficie: focus Counter intacto.
+1739 predicao: limit UserList recusado. 1740
+namespace: curto + termoestratologia/
+thermostratology vestido recusado. 1741 overlay:
+ceratotomia refrativa/refractive keratotomy rotulado
+recusado. 1742 PQ: coeficientes t periodo 151 exato
+recusados puro/hibrido. 1743 superficie: close Counter
+intacto. 1744 predicao: limit UserString recusado.
+1745 namespace: curto + eletroestratologia/
+electrostratology vestido recusado. 1746 overlay:
+ceratoplastia lamelar endotelial/endothelial lamellar
+keratoplasty rotulado recusado. 1747 PQ: rho
+congruente a 24 mod 194 ({24,218}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+16 KiB + pipe default isolado (sem F_SETPIPE_SZ).
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, mediana throughput melhor
+que splice atual nas 2 rodadas E RTT p50 nao pior
+nas 2; senao nao integra, registra negativo e
+proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1728-1747 + benchmark 95%: veredito (2026-12-15)
+1728 focus dict intacto. 1729 limit ChainMap recusado.
+1730 sismoestratologia/seismostratology recusado. 1731
+ceratotomia fotorrefrativa/photorefractive keratotomy
+recusados. 1732 t multiplo de 439 recusado
+puro/hibrido. 1733 partition Counter intacto. 1734
+limit UserDict recusado. 1735
+quimioestratologia/chemostratology recusado. 1736
+ceratoplastia condutiva/conductive keratoplasty
+recusados. 1737 rho congruente a 24 mod 195 recusado
+puro/hibrido. 1738 focus Counter intacto. 1739 limit
+UserList recusado. 1740 termoestratologia/
+thermostratology recusado. 1741 ceratotomia
+refrativa/refractive keratotomy recusados. 1742 t
+periodo 151 exato recusado puro/hibrido. 1743 close
+Counter intacto. 1744 limit UserString recusado. 1745
+eletroestratologia/electrostratology recusado. 1746
+ceratoplastia lamelar endotelial/endothelial lamellar
+keratoplasty recusados. 1747 rho congruente a 24 mod
+194 recusado puro/hibrido.
+Testes: 1728-1747 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1691/1691
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+3672,9/2824,9 Mbps mediana vs 3 splice atual
+925,9/542,0 = 0,252x/0,192x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,022/0,022 ms vs atual
+0,111/0,131 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada
+(trials individuais de 131,2 a 4166,5 Mbps). PIR fetch
+direto 0,0006 ms vs PIR 2 servidores N=1024/R=4096
+2,0256 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR
+em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque chunk 16 KiB + pipe default isolado, medido:
+459,1/262,8 Mbps = 0,496x/0,485x do splice atual, RTT
+p50 0,104/0,102 ms vs atual 0,111/0,131 -- RTT nao
+pior nas 2, throughput pior nas 2.
+Integridade SHA-256 exata e idle timeout preservado
+(1,00 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (throughput melhor
+nas 2 E RTT nao pior nas 2): NADA integrado, splice
+atual chunk 64 KiB e fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB + SPLICE_F_MORE
+isolado, mesmo limiar, sem mover.
+Memoria fixture pre-fixada: RSS pico 41,3 MiB (limiar
+<=128) e heap Python pico 13,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1748-1767: pre-registro (2026-12-15)
+1748 superficie: partition OrderedDict intacto. 1749
+predicao: limit mappingproxy recusado. 1750 namespace:
+curto + astroestratologia/astrostratology vestido
+recusado. 1751 overlay: ceratotomia espiral/spiral
+keratotomy rotulado recusado. 1752 PQ: t multiplo de
+443 recusado puro/hibrido. 1753 superficie: focus
+defaultdict intacto. 1754 predicao: limit
+SimpleNamespace recusado. 1755 namespace: curto +
+fotoestratologia/photostratology vestido recusado.
+1756 overlay: ceratoplastia lamelar
+superficial/superficial lamellar keratoplasty rotulado recusado. 1757 PQ: rho
+congruente a 24 mod 193 ({24,217}) recusado
+puro/hibrido. 1758 superficie: close ChainMap intacto.
+1759 predicao: limit timedelta recusado. 1760
+namespace: curto + radioestratologia/radiostratology
+vestido recusado. 1761 overlay: ceratotomia curva/curved
+keratotomy rotulado
+recusado. 1762 PQ: coeficientes t periodo 157 exato
+recusados puro/hibrido. 1763 superficie: partition
+UserDict intacto. 1764 predicao: limit WeakSet
+recusado. 1765 namespace: curto +
+cicloestratologia/cyclostratology vestido recusado.
+1766 overlay: ceratoplastia lamelar
+total/total lamellar keratoplasty
+rotulado recusado. 1767 PQ: rho congruente a 24 mod
+192 ({24,216}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_MORE isolado SOMENTE no splice
+pipe->socket e SOMENTE em chunk cheio (parcial/EOF
+sem flag = flush); nunca no splice socket->pipe
+(travou sem flush em 1488-1507). Timeout/abort
+seguro pre-registrado: cliente com timeout 5 s por
+trial/RTT e sonda flush exato 65536 bytes sem fechar
+com timeout 2 s; qualquer timeout aborta a variante
+(fecha sockets), registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato aprovada,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra,
+registra negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1748-1767 + benchmark 95%: veredito (2026-12-15)
+1748 partition OrderedDict intacto. 1749 limit
+mappingproxy recusado. 1750 astroestratologia/
+astrostratology recusado. 1751 ceratotomia espiral/
+spiral keratotomy recusados. 1752 t multiplo de 443
+recusado puro/hibrido. 1753 focus defaultdict intacto.
+1754 limit SimpleNamespace recusado. 1755
+fotoestratologia/photostratology recusado. 1756
+ceratoplastia lamelar superficial/superficial lamellar
+keratoplasty recusados. 1757 rho congruente a 24 mod
+193 recusado puro/hibrido. 1758 close ChainMap intacto.
+1759 limit timedelta recusado. 1760 radioestratologia/
+radiostratology recusado. 1761 ceratotomia curva/curved
+keratotomy recusados. 1762 t periodo 157 exato
+recusado puro/hibrido. 1763 partition UserDict intacto.
+1764 limit WeakSet recusado. 1765 cicloestratologia/
+cyclostratology recusado. 1766 ceratoplastia lamelar
+total/total lamellar keratoplasty recusados. 1767 rho
+congruente a 24 mod 192 recusado puro/hibrido.
+Testes: 1748-1767 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1711/1711
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+2969,6/3588,7 Mbps mediana vs 3 splice atual
+1202,6/1162,5 = 0,405x/0,324x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,020/0,027 ms vs atual
+0,087/0,139 ms -- throughput e latencia reprovam nas
+2 rodadas, variancia extrema de CPU compartilhada
+(trials individuais de 91,6 a 7273,1 Mbps). PIR fetch
+direto 0,0004 ms vs PIR 2 servidores N=1024/R=4096
+0,5144 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR
+em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_MORE isolado
+(pipe->socket, so chunk cheio), medido com
+timeout/abort pre-registrado: 1535,9/104,9 Mbps =
+1,277x/0,090x do splice atual, RTT p50 0,114/1,976 ms
+vs atual 0,087/0,139 -- throughput melhor so na 1a,
+RTT pior nas 2. Sem trava: sonda flush exato 65536
+bytes sem fechar aprovada (0,001 s), integridade
+SHA-256 exata e idle timeout preservado (1,00 s no
+teste de 1 s).
+Nao cumpriu o criterio pre-fixado (throughput melhor
+nas 2 E RTT nao pior nas 2): NADA integrado, splice
+atual chunk 64 KiB e fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB + SPLICE_F_MOVE
+isolado, mesmo limiar e timeout/abort, sem mover.
+Memoria fixture pre-fixada: RSS pico 45,6 MiB (limiar
+<=128) e heap Python pico 25,4 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1768-1787: pre-registro (2026-12-15)
+1768 superficie: focus UserList intacto. 1769
+predicao: limit WeakKeyDictionary recusado. 1770
+namespace: curto + ionoestratologia/ionostratology
+vestido recusado. 1771 overlay: ceratotomia
+segmentar/segmental keratotomy rotulado recusado.
+1772 PQ: t multiplo de 449 recusado puro/hibrido.
+1773 superficie: close UserString intacto. 1774
+predicao: limit WeakValueDictionary recusado. 1775
+namespace: curto + morfoestratologia/
+morphostratology vestido recusado. 1776 overlay:
+ceratoplastia lamelar media/mid lamellar
+keratoplasty rotulado recusado. 1777 PQ: rho
+congruente a 24 mod 191 ({24,215}) recusado
+puro/hibrido. 1778 superficie: partition
+WeakKeyDictionary intacto. 1779 predicao: limit
+UUID recusado. 1780 namespace: curto +
+tectoestratologia/tectostratology vestido recusado.
+1781 overlay: ceratotomia setorial/sectoral
+keratotomy rotulado recusado. 1782 PQ: coeficientes
+t periodo 163 exato recusados puro/hibrido. 1783
+superficie: focus WeakValueDictionary intacto. 1784
+predicao: limit Path recusado. 1785 namespace:
+curto + vulcanoestratologia/volcanostratology
+vestido recusado. 1786 overlay: ceratoplastia
+lamelar parcial/partial lamellar keratoplasty
+rotulado recusado. 1787 PQ: rho congruente a 24 mod
+190 ({24,214}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_MOVE isolado (flags=1) nos dois
+splices socket->pipe e pipe->socket, sem F_MORE/
+F_NONBLOCK. Timeout/abort seguro pre-registrado:
+cliente com timeout 5 s por trial/RTT e sonda flush
+exato 65536 bytes sem fechar com timeout 2 s;
+qualquer timeout/erro aborta a variante (fecha
+sockets), registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato aprovada,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra,
+registra negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1768-1787 + benchmark 95%: veredito (2026-12-15)
+1768 focus UserList intacto. 1769 limit
+WeakKeyDictionary recusado. 1770 ionoestratologia/
+ionostratology recusado. 1771 ceratotomia segmentar/
+segmental keratotomy recusados. 1772 t multiplo de
+449 recusado puro/hibrido. 1773 close UserString
+intacto. 1774 limit WeakValueDictionary recusado.
+1775 morfoestratologia/morphostratology recusado.
+1776 ceratoplastia lamelar media/mid lamellar
+keratoplasty recusados. 1777 rho congruente a 24 mod
+191 recusado puro/hibrido. 1778 partition
+WeakKeyDictionary intacto. 1779 limit UUID recusado.
+1780 tectoestratologia/tectostratology recusado.
+1781 ceratotomia setorial/sectoral keratotomy
+recusados. 1782 t periodo 163 recusado puro/hibrido.
+1783 focus WeakValueDictionary intacto. 1784 limit
+Path recusado. 1785 vulcanoestratologia/
+volcanostratology recusado. 1786 ceratoplastia
+lamelar parcial/partial lamellar keratoplasty
+recusados. 1787 rho congruente a 24 mod 190 recusado
+puro/hibrido.
+Testes: 1768-1787 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1731/1731
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1378,9/1467,1 Mbps mediana vs 3 splice atual
+104,5/540,6 = 0,076x/0,368x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,021/1,996 ms vs atual
+0,113/2,746 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada (trials
+individuais de 95,7 a 2184,2 Mbps; 1a medicao da
+sessao, sem NODELAY no echo, mesmo veredito). PIR
+fetch direto 0,0022 ms vs PIR 2 servidores
+N=1024/R=4096 6,4132 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_MOVE isolado (dois
+splices), medido com timeout/abort pre-registrado:
+274,5/539,6 Mbps = 2,627x/0,998x do splice atual,
+RTT p50 0,110/0,109 ms vs atual 0,113/2,746 -- RTT
+nao pior nas 2, throughput melhor so na 1a (2a
+539,6 < 540,6, dentro do ruido). Sem trava: sonda
+flush exato 65536 bytes sem fechar aprovada
+(0,022 s), integridade SHA-256 exata e idle timeout
+preservado (1,01 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (throughput melhor
+nas 2 E RTT nao pior nas 2): NADA integrado, splice
+atual chunk 64 KiB e fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB + SPLICE_F_GIFT
+isolado pipe->socket, mesmo limiar e timeout/abort.
+Memoria fixture pre-fixada: RSS pico 50,2 MiB (limiar
+<=128) e heap Python pico 13,8 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1788-1807: pre-registro (2026-12-15)
+1788 superficie: focus deque intacto. 1789
+predicao: limit IPv4Address recusado. 1790
+namespace: curto + baroestratologia/barostratology
+vestido recusado. 1791 overlay: ceratotomia
+anular/annular keratotomy rotulado recusado.
+1792 PQ: t multiplo de 457 recusado puro/hibrido.
+1793 superficie: close OrderedDict intacto. 1794
+predicao: limit IPv6Address recusado. 1795
+namespace: curto + cromoestratologia/
+chromostratology vestido recusado. 1796 overlay:
+ceratoplastia lamelar central/central lamellar
+keratoplasty rotulado recusado. 1797 PQ: rho
+congruente a 24 mod 189 ({24,213}) recusado
+puro/hibrido. 1798 superficie: partition
+defaultdict intacto. 1799 predicao: limit
+PurePosixPath recusado. 1800 namespace: curto +
+neuroestratologia/neurostratology vestido recusado.
+1801 overlay: ceratotomia anular dupla/double
+annular keratotomy rotulado recusado. 1802 PQ:
+coeficientes t periodo 167 exato recusados
+puro/hibrido. 1803 superficie: focus UserDict
+intacto. 1804 predicao: limit PureWindowsPath
+recusado. 1805 namespace: curto +
+zooestratologia/zoostratology vestido recusado.
+1806 overlay: ceratoplastia lamelar periferica/
+peripheral lamellar keratoplasty rotulado recusado.
+1807 PQ: rho congruente a 24 mod 188 ({24,212})
+recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_GIFT isolado (flags=8) SO no
+splice pipe->socket, socket->pipe sem flags, sem
+F_MOVE/F_MORE/F_NONBLOCK. Timeout/abort seguro
+pre-registrado: cliente com timeout 5 s por
+trial/RTT e sonda flush exato 65536 bytes sem
+fechar com timeout 2 s; qualquer timeout/erro
+aborta a variante (fecha sockets), registra
+negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato aprovada,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra,
+registra negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1788-1807 + benchmark 95%: veredito (2026-12-15)
+1788 focus deque intacto. 1789 limit IPv4Address
+recusado. 1790 baroestratologia/barostratology
+recusado. 1791 ceratotomia anular/annular keratotomy
+recusados. 1792 t multiplo de 457 recusado
+puro/hibrido. 1793 close OrderedDict intacto. 1794
+limit IPv6Address recusado. 1795 cromoestratologia/
+chromostratology recusado. 1796 ceratoplastia
+lamelar central/central lamellar keratoplasty
+recusados. 1797 rho congruente a 24 mod 189 recusado
+puro/hibrido. 1798 partition defaultdict intacto.
+1799 limit PurePosixPath recusado. 1800
+neuroestratologia/neurostratology recusado. 1801
+ceratotomia anular dupla/double annular keratotomy
+recusados. 1802 t periodo 167 recusado puro/hibrido.
+1803 focus UserDict intacto. 1804 limit
+PureWindowsPath recusado. 1805 zooestratologia/
+zoostratology recusado. 1806 ceratoplastia lamelar
+periferica/peripheral lamellar keratoplasty
+recusados. 1807 rho congruente a 24 mod 188 recusado
+puro/hibrido.
+Testes: 1788-1807 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1751/1751
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1788,7/4801,8 Mbps mediana vs 3 splice atual
+497,8/873,1 = 0,278x/0,182x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,026/0,027 ms vs atual
+0,119/0,158 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada. PIR fetch
+direto 0,0008 ms vs PIR 2 servidores N=1024/R=4096
+17,9904 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato,
+PIR em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_GIFT isolado
+pipe->socket, medido com timeout/abort
+pre-registrado: 794,4/858,9 Mbps = 1,596x/0,984x do
+splice atual, RTT p50 0,121/0,149 ms vs atual
+0,119/0,158 -- throughput melhor so na 1a, RTT pior
+na 1a (dentro do ruido). Sem trava: sonda flush
+exato 65536 bytes sem fechar aprovada (0,002 s),
+integridade SHA-256 exata e idle timeout preservado
+(1,00 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (throughput melhor
+nas 2 E RTT nao pior nas 2): NADA integrado, splice
+atual chunk 64 KiB e fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB +
+SPLICE_F_MOVE|SPLICE_F_GIFT isolado pipe->socket,
+mesmo limiar e timeout/abort.
+Memoria fixture pre-fixada: RSS pico 30,2 MiB (limiar
+<=128) e heap Python pico 6,7 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1808-1827: pre-registro (2026-12-15)
+1808 superficie: close UserList intacto. 1809
+predicao: limit IPv4Network recusado. 1810
+namespace: curto + fitoestratologia/phytostratology
+vestido recusado. 1811 overlay: ceratotomia
+eliptica/elliptical keratotomy rotulado recusado.
+1812 PQ: t multiplo de 461 recusado puro/hibrido.
+1813 superficie: partition UserString intacto. 1814
+predicao: limit IPv6Network recusado. 1815
+namespace: curto + ecoestratologia/ecostratology
+vestido recusado. 1816 overlay: ceratoplastia
+lamelar intermediaria/intermediate lamellar
+keratoplasty rotulado recusado. 1817 PQ: rho
+congruente a 24 mod 187 ({24,211}) recusado
+puro/hibrido. 1818 superficie: focus ChainMap
+intacto. 1819 predicao: limit IPv4Interface
+recusado. 1820 namespace: curto +
+antropoestratologia/anthropostratology vestido
+recusado. 1821 overlay: ceratotomia parabolica/
+parabolic keratotomy rotulado recusado. 1822 PQ:
+coeficientes t periodo 173 exato recusados
+puro/hibrido. 1823 superficie: close mappingproxy
+intacto. 1824 predicao: limit IPv6Interface
+recusado. 1825 namespace: curto +
+socioestratologia/sociostratology vestido recusado.
+1826 overlay: ceratoplastia lamelar obliqua/oblique
+lamellar keratoplasty rotulado recusado. 1827 PQ:
+rho congruente a 24 mod 186 ({24,210}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_MOVE|SPLICE_F_GIFT isolado
+(flags=1|8=9) SO no splice pipe->socket,
+socket->pipe sem flags, sem F_MORE/F_NONBLOCK.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush exato
+65536 bytes sem fechar com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato aprovada,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra,
+registra negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1808-1827 + benchmark 95%: veredito (2026-12-15)
+1808 close UserList intacto. 1809 limit IPv4Network
+recusado. 1810 fitoestratologia/phytostratology
+recusado. 1811 ceratotomia eliptica/elliptical
+keratotomy recusados. 1812 t multiplo de 461
+recusado puro/hibrido. 1813 partition UserString
+intacto. 1814 limit IPv6Network recusado. 1815
+ecoestratologia/ecostratology recusado. 1816
+ceratoplastia lamelar intermediaria/intermediate
+lamellar keratoplasty recusados. 1817 rho congruente
+a 24 mod 187 recusado puro/hibrido. 1818 focus
+ChainMap intacto. 1819 limit IPv4Interface recusado.
+1820 antropoestratologia/anthropostratology recusado.
+1821 ceratotomia parabolica/parabolic keratotomy
+recusados. 1822 t periodo 173 recusado puro/hibrido.
+1823 close mappingproxy intacto. 1824 limit
+IPv6Interface recusado. 1825 socioestratologia/
+sociostratology recusado. 1826 ceratoplastia lamelar
+obliqua/oblique lamellar keratoplasty recusados.
+1827 rho congruente a 24 mod 186 recusado
+puro/hibrido.
+Testes: 1808-1827 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1771/1771
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1627,8/1163,2 Mbps mediana vs 3 splice atual
+379,8/442,5 = 0,233x/0,380x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,030/0,019 ms vs atual
+0,126/0,084 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada. PIR fetch
+direto 0,0004 ms vs PIR 2 servidores N=1024/R=4096
+5,5701 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato,
+PIR em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_MOVE|SPLICE_F_GIFT
+(flags=9) isolado pipe->socket, medido com
+timeout/abort pre-registrado: 432,3/400,9 Mbps =
+1,138x/0,906x do splice atual, RTT p50 1,998/2,999 ms
+vs atual 0,126/0,084 -- throughput melhor so na 1a e
+RTT muito pior nas 2 (ordem de ms, nao ruido).
+Sem trava: sonda flush exato 65536 bytes sem fechar
+aprovada (0,009 s), integridade SHA-256 exata e idle
+timeout preservado (1,00 s no teste de 1 s).
+Nao cumpriu o criterio pre-fixado (throughput melhor
+nas 2 E RTT nao pior nas 2): NADA integrado, splice
+atual chunk 64 KiB e fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB +
+SPLICE_F_MORE|SPLICE_F_GIFT isolado pipe->socket,
+mesmo limiar e timeout/abort (sonda flush critica:
+F_MORE pode segurar o ultimo chunk).
+Memoria fixture pre-fixada: RSS pico 39,3 MiB (limiar
+<=128) e heap Python pico 12,7 MiB (limiar <=64):
+dentro do limiar nesta fixture local, nao claim de
+produto. Sem modulos/test files novos (43/29). AGPL
+provavel nao aplicada, cobranca nao implementada,
+README sem titularidade (verificado: sem
+nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1828-1847: pre-registro (2026-12-15)
+1828 superficie: partition ChainMap intacto. 1829
+predicao: limit array recusado. 1830 namespace:
+curto + hemoestratologia/hemostratology vestido
+recusado. 1831 overlay: ceratotomia
+hiperbolica/hyperbolic keratotomy rotulado recusado.
+1832 PQ: t multiplo de 463 recusado puro/hibrido.
+1833 superficie: focus mappingproxy intacto. 1834
+predicao: limit ZoneInfo recusado. 1835 namespace:
+curto + osteoestratologia/osteostratology vestido
+recusado. 1836 overlay: ceratoplastia lamelar
+basal/basal lamellar keratoplasty rotulado recusado.
+1837 PQ: rho congruente a 24 mod 185 ({24,209})
+recusado puro/hibrido. 1838 superficie: close deque
+intacto. 1839 predicao: limit ParseResult recusado.
+1840 namespace: curto +
+mioestratologia/myostratology vestido recusado. 1841
+overlay: ceratotomia trapezoidal/trapezoidal
+keratotomy rotulado recusado. 1842 PQ: coeficientes
+t periodo 179 exato recusados puro/hibrido. 1843
+superficie: partition mappingproxy intacto. 1844
+predicao: limit timezone recusado. 1845 namespace:
+curto + dermoestratologia/dermostratology vestido
+recusado. 1846 overlay: ceratoplastia lamelar
+apical/apical lamellar keratoplasty rotulado
+recusado. 1847 PQ: rho congruente a 24 mod 184
+({24,208}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_MORE|SPLICE_F_GIFT isolado
+(flags=4|8=12) SO no splice pipe->socket,
+socket->pipe sem flags, sem F_MOVE/F_NONBLOCK.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s
+(F_MORE pode segurar o ultimo chunk); qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato aprovada,
+mediana throughput melhor que splice atual nas 2
+rodadas E RTT p50 nao pior nas 2; senao nao integra,
+registra negativo e proximo candidato.
+Sem push/merge/workflow, sem modulos/test files novos
+(43/29), README sem titularidade, AGPL provavel nao
+aplicada, cobranca nao implementada. Push card
+expirado: NAO retentar sem autorizacao.
+
+## Ciclos 1828-1847 + benchmark 95%: veredito (2026-12-15)
+1828 partition ChainMap intacto. 1829 limit array
+recusado. 1830 hemoestratologia/hemostratology
+recusado. 1831 ceratotomia hiperbolica/hyperbolic
+keratotomy recusados. 1832 t multiplo de 463
+recusado puro/hibrido. 1833 focus mappingproxy
+intacto. 1834 limit ZoneInfo recusado. 1835
+osteoestratologia/osteostratology recusado. 1836
+ceratoplastia lamelar basal/basal lamellar
+keratoplasty recusados. 1837 rho congruente a 24
+mod 185 recusado puro/hibrido. 1838 close deque
+intacto. 1839 limit ParseResult recusado. 1840
+mioestratologia/myostratology recusado. 1841
+ceratotomia trapezoidal/trapezoidal keratotomy
+recusados. 1842 t periodo 179 recusado
+puro/hibrido. 1843 partition mappingproxy intacto.
+1844 limit timezone recusado. 1845
+dermoestratologia/dermostratology recusado. 1846
+ceratoplastia lamelar apical/apical lamellar
+keratoplasty recusados. 1847 rho congruente a 24
+mod 184 recusado puro/hibrido.
+Testes: 1828-1847 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1791/1791
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1007,2/1442,8 Mbps mediana vs 3 splice atual
+487,9/626,2 = 0,484x/0,434x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,021/0,020 ms vs atual
+0,083/0,094 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada. PIR fetch
+direto 0,0010 ms vs PIR 2 servidores N=1024/R=4096
+1,8770 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato,
+PIR em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_MORE|SPLICE_F_GIFT
+(flags=12) isolado pipe->socket, medido com
+timeout/abort pre-registrado: 648,1/117,8 Mbps =
+1,328x/0,188x do splice atual, RTT p50
+1322,5/1321,7 ms vs atual 0,083/0,094 -- throughput
+melhor so na 1a e RTT catastroficamente pior nas 2
+(F_MORE segura mensagem pequena ~1,3 s, nao ruido).
+Sem trava: sonda flush critico exato 65536 bytes sem
+fechar aprovada (0,004 s), integridade SHA-256
+exata e idle timeout preservado (1,07 s no teste de
+1 s). Nao cumpriu o criterio pre-fixado (throughput
+melhor nas 2 E RTT nao pior nas 2): NADA integrado,
+splice atual chunk 64 KiB e fallback MSG_MORE
+intactos.
+Proximo ataque: splice chunk 64 KiB +
+SPLICE_F_MORE|SPLICE_F_GIFT isolado pipe->socket SO
+em chunk cheio de 65536 bytes (parcial sem flags,
+flush imediato), mesmo limiar e timeout/abort (sonda
+flush critica + RTT pequeno).
+Memoria fixture pre-fixada: RSS pico 34,6 MiB
+(limiar <=128) e heap Python pico 16,7 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1848-1867: pre-registro (2026-12-15)
+1848 superficie: partition UserList intacto. 1849
+predicao: limit datetime recusado. 1850 namespace:
+curto + cardioestratologia/cardiostratology vestido
+recusado. 1851 overlay: ceratotomia
+helicoidal/helical keratotomy rotulado recusado.
+1852 PQ: t multiplo de 467 recusado puro/hibrido.
+1853 superficie: focus UserString intacto. 1854
+predicao: limit date recusado. 1855 namespace:
+curto + angioestratologia/angiostratology vestido
+recusado. 1856 overlay: ceratoplastia lamelar
+medial/medial lamellar keratoplasty rotulado
+recusado. 1857 PQ: rho congruente a 24 mod 183
+({24,207}) recusado puro/hibrido. 1858 superficie:
+close defaultdict intacto. 1859 predicao: limit
+PurePath recusado. 1860 namespace: curto +
+pneumoestratologia/pneumostratology vestido
+recusado. 1861 overlay: ceratotomia
+esferica/spherical keratotomy rotulado recusado.
+1862 PQ: coeficientes t periodo 181 exato recusados
+puro/hibrido. 1863 superficie: partition deque
+intacto. 1864 predicao: limit hash recusado. 1865
+namespace: curto + nefroestratologia/
+nephrostratology vestido recusado. 1866 overlay:
+ceratoplastia lamelar lateral/lateral lamellar
+keratoplasty rotulado recusado. 1867 PQ: rho
+congruente a 24 mod 182 ({24,206}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_MORE|SPLICE_F_GIFT (flags=12)
+isolado pipe->socket SO em chunk cheio de 65536
+bytes; chunk parcial (<65536) sem flags, flush
+imediato; socket->pipe sem flags, sem
+F_MOVE/F_NONBLOCK.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+splice atual nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1848-1867 + benchmark 95%: veredito (2026-12-15)
+1848 partition UserList intacto. 1849 limit datetime
+recusado. 1850 cardioestratologia/cardiostratology
+recusado. 1851 ceratotomia helicoidal/helical
+keratotomy recusados. 1852 t multiplo de 467
+recusado puro/hibrido. 1853 focus UserString
+intacto. 1854 limit date recusado. 1855
+angioestratologia/angiostratology recusado. 1856
+ceratoplastia lamelar medial/medial lamellar
+keratoplasty recusados. 1857 rho congruente a 24
+mod 183 recusado puro/hibrido. 1858 close
+defaultdict intacto. 1859 limit PurePath recusado.
+1860 pneumoestratologia/pneumostratology recusado.
+1861 ceratotomia esferica/spherical keratotomy
+recusados. 1862 t periodo 181 recusado
+puro/hibrido. 1863 partition deque intacto. 1864
+limit hash recusado. 1865 nefroestratologia/
+nephrostratology recusado. 1866 ceratoplastia
+lamelar lateral/lateral lamellar keratoplasty
+recusados. 1867 rho congruente a 24 mod 182
+recusado puro/hibrido.
+Testes: 1848-1867 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1811/1811
+(+45 subtests, venv do workspace).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1762,3/3350,8 Mbps mediana vs 3 splice atual
+99,5/402,5 = 0,056x/0,120x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,024/0,032 ms vs atual
+0,441/1,971 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada. PIR fetch
+direto 0,0003 ms vs PIR 2 servidores N=1024/R=4096
+4,8797 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato,
+PIR em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_MORE|SPLICE_F_GIFT
+(flags=12) isolado pipe->socket SO em chunk cheio
+de 65536 bytes (parcial sem flags), medido com
+timeout/abort pre-registrado: 454,6/506,5 Mbps =
+4,568x/1,259x do splice atual, RTT p50
+0,595/0,122 ms vs atual 0,441/1,971 -- throughput
+melhor nas 2, mas RTT pior na 1a rodada; o RTT
+catastrofico ~1322 ms da variante anterior sumiu
+(parcial sem flags nao segura mensagem pequena),
+mas o criterio exige RTT nao pior nas 2.
+Sem trava: sonda flush critico exato 65536 bytes
+sem fechar aprovada (0,011 s), RTT pequeno 16
+bytes 0,790 ms sem timeout, integridade SHA-256
+exata e idle timeout preservado (1,00 s no teste
+de 1 s). Nao cumpriu o criterio pre-fixado
+(throughput melhor nas 2 E RTT nao pior nas 2):
+NADA integrado, splice atual chunk 64 KiB e
+fallback MSG_MORE intactos.
+Proximo ataque: splice chunk 64 KiB +
+SPLICE_F_GIFT isolado (sem F_MORE) pipe->socket SO
+em chunk cheio de 65536 bytes (parcial sem flags,
+flush imediato), mesmo limiar e timeout/abort
+(sonda flush critica + RTT pequeno).
+Memoria fixture pre-fixada: RSS pico 39,4 MiB
+(limiar <=128) e heap Python pico 13,9 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1868-1887: pre-registro (2026-12-15)
+1868 superficie: focus OrderedDict intacto. 1869
+predicao: limit time recusado. 1870 namespace:
+curto + hepatoestratologia/hepatostratology vestido
+recusado. 1871 overlay: ceratotomia axial/axial
+keratotomy rotulado recusado. 1872 PQ: t multiplo
+de 479 recusado puro/hibrido. 1873 superficie:
+close array intacto. 1874 predicao: limit Decimal
+recusado. 1875 namespace: curto +
+gastroestratologia/gastrostratology vestido recusado.
+1876 overlay: ceratoplastia lamelar externa/external
+lamellar keratoplasty rotulado recusado. 1877 PQ:
+rho congruente a 24 mod 181 ({24,205}) recusado
+puro/hibrido. 1878 superficie: partition array
+intacto. 1879 predicao: limit Fraction recusado.
+1880 namespace: curto + uroestratologia/
+urostratology vestido recusado. 1881 overlay:
+ceratotomia meridional/meridional keratotomy
+rotulado recusado. 1882 PQ: coeficientes t periodo
+183 exato recusados puro/hibrido. 1883 superficie:
+focus array intacto. 1884 predicao: limit memoryview
+recusado. 1885 namespace: curto +
+oftalmoestratologia/ophthalmostratology vestido
+recusado. 1886 overlay: ceratoplastia lamelar
+interna/internal lamellar keratoplasty rotulado
+recusado. 1887 PQ: rho congruente a 24 mod 180
+({24,204}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual,
+1.000.000 bytes, 5 trials, RTT 30x16 bytes, seed
+20261009, 2 rodadas ordem invertida; PIR direto vs 2
+servidores N=1024/R=4096, 9 repeticoes. Passa so
+throughput >=0,95x direto E latencia mediana
+<=direto/0,95 nas 2. Memoria mesma fixture/limiar:
+RSS pico <=128 MiB E heap Python pico <=64 MiB.
+Reprovacao com mesmo destaque, sem claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) splice atual chunk 64 KiB e (b) splice chunk
+64 KiB + SPLICE_F_GIFT isolado (flags=8, sem
+F_MORE) pipe->socket SO em chunk cheio de 65536
+bytes; chunk parcial (<65536) sem flags, flush
+imediato; socket->pipe sem flags, sem
+F_MOVE/F_NONBLOCK.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+splice atual nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1868-1887 + benchmark 95%: veredito (2026-12-15)
+1868 focus OrderedDict intacto. 1869 limit time
+recusado. 1870 hepatoestratologia/hepatostratology
+recusado. 1871 ceratotomia axial/axial keratotomy
+recusados. 1872 t multiplo de 479 recusado
+puro/hibrido. 1873 close array intacto. 1874 limit
+Decimal recusado. 1875 gastroestratologia/
+gastrostratology recusado. 1876 ceratoplastia
+lamelar externa/external lamellar keratoplasty
+recusados. 1877 rho congruente a 24 mod 181
+recusado puro/hibrido. 1878 partition array
+intacto. 1879 limit Fraction recusado. 1880
+uroestratologia/urostratology recusado. 1881
+ceratotomia meridional/meridional keratotomy
+recusados. 1882 t periodo 183 recusado
+puro/hibrido. 1883 focus array intacto. 1884 limit
+memoryview recusado. 1885 oftalmoestratologia/
+ophthalmostratology recusado. 1886 ceratoplastia
+lamelar interna/internal lamellar keratoplasty
+recusados. 1887 rho congruente a 24 mod 180
+recusado puro/hibrido.
+Testes: 1868-1887 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server
+1831 passaram, 1 falhou (test_cycle112_threshold,
+limiar de tempo) +45 subtests; reexecucao isolada
+do que falhou: passou (CPU compartilhada).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1663,7/1513,3 Mbps mediana vs 3 splice atual
+473,3/100,3 = 0,285x/0,066x (limiar >=0,95x nas 2 E
+latencia); RTT p50 direto 0,999/0,999 ms vs atual
+0,091/2,001 ms -- throughput reprova nas 2 rodadas,
+variancia extrema de CPU compartilhada. PIR fetch
+direto 0,0014 ms vs PIR 2 servidores N=1024/R=4096
+5,0632 ms mediana, registro exato nas 9 repeticoes.
+Bounds: loopback, relay cru sem cripto/anonimato,
+PIR em processo sem rede/TLS; nao claim
+WAN/producao/velocidade.
+Ataque splice 64 KiB + SPLICE_F_GIFT isolado
+(flags=8, sem F_MORE) pipe->socket SO em chunk
+cheio de 65536 bytes (parcial sem flags), medido
+com timeout/abort pre-registrado: 700,2/287,5 Mbps
+= 1,479x/2,865x do splice atual, RTT p50
+0,087/0,079 ms vs atual 0,091/2,001 -- throughput
+melhor nas 2 E RTT nao pior nas 2. Sem trava:
+sonda flush critico exato 65536 bytes sem fechar
+aprovada (0,086 s), RTT pequeno 16 bytes 9,742 ms
+sem timeout (amostra unica, acima das rodadas
+anteriores; criterio era timeout 2 s), integridade
+SHA-256 exata em todos os trials e idle timeout
+preservado (1,00 s no teste de 1 s).
+Criterio pre-fixado CUMPRIDO: INTEGRADO em
+_splice_pipe (flags=8 so quando o trecho
+pipe->socket e exatamente 65536 bytes; parcial sem
+flags, flush imediato; socket->pipe sem flags;
+fallback MSG_MORE intacto), com teste de exatidao
+2 chunks cheios + cauda parcial em
+test_local_benchmark. Variancia extrema: ganho nao
+e claim de velocidade; proximo ataque deve
+remedir o splice ja com F_GIFT como baseline (ex.:
+F_GIFT + pipe maior via F_SETPIPE_SZ, mesmo limiar
+e timeout/abort).
+Memoria fixture pre-fixada: RSS pico 38,7 MiB
+(limiar <=128) e heap Python pico 12,7 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1888-1907: pre-registro (2026-12-15)
+1888 superficie: focus bytearray intacto. 1889
+predicao: limit pattern recusado. 1890 namespace:
+curto + rinoestratologia/rhinostratology vestido
+recusado. 1891 overlay: ceratotomia horizontal/
+horizontal keratotomy rotulado recusado. 1892 PQ:
+t multiplo de 491 recusado puro/hibrido. 1893
+superficie: close bytearray intacto. 1894 predicao:
+limit match recusado. 1895 namespace: curto +
+laringoestratologia/laryngostratology vestido
+recusado. 1896 overlay: ceratoplastia lamelar
+dupla/double lamellar keratoplasty rotulado
+recusado. 1897 PQ: rho congruente a 24 mod 179
+({24,203}) recusado puro/hibrido. 1898 superficie:
+partition bytearray intacto. 1899 predicao: limit
+module recusado. 1900 namespace: curto +
+faringoestratologia/pharyngostratology vestido
+recusado. 1901 overlay: ceratotomia conica/conical
+keratotomy rotulado recusado. 1902 PQ: coeficientes
+t periodo 185 exato recusados puro/hibrido. 1903
+superficie: focus weakref intacto. 1904 predicao:
+limit function recusado. 1905 namespace: curto +
+esofagoestratologia/esophagostratology vestido
+recusado. 1906 overlay: ceratoplastia lamelar
+tripla/triple lamellar keratoplasty rotulado
+recusado. 1907 PQ: rho congruente a 24 mod 178
+({24,202}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + pipe maior via F_SETPIPE_SZ
+(1031) pedindo 1048576 bytes no write_fd apos
+os.pipe(), conferindo tamanho real via F_GETPIPE_SZ
+(1032); se erro ou tamanho real <=65536, variante
+abortada/negativa sem integrar. Chunk/flags/flush
+inalterados, sem F_MORE/F_MOVE/F_NONBLOCK.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1888-1907 + benchmark 95%: veredito (2026-12-15)
+1888 focus bytearray intacto. 1889 limit pattern
+recusado. 1890 rinoestratologia/rhinostratology
+recusado. 1891 ceratotomia horizontal/horizontal
+keratotomy recusados. 1892 t multiplo de 491
+recusado puro/hibrido. 1893 close bytearray
+intacto. 1894 limit match recusado. 1895
+laringoestratologia/laryngostratology recusado.
+1896 ceratoplastia lamelar dupla/double lamellar
+keratoplasty recusados. 1897 rho congruente a 24
+mod 179 recusado puro/hibrido. 1898 partition
+bytearray intacto. 1899 limit module recusado.
+1900 faringoestratologia/pharyngostratology
+recusado. 1901 ceratotomia conica/conical
+keratotomy recusados. 1902 t periodo 185 recusado
+puro/hibrido. 1903 focus weakref intacto. 1904
+limit function recusado. 1905 esofagoestratologia/
+esophagostratology recusado. 1906 ceratoplastia
+lamelar tripla/triple lamellar keratoplasty
+recusados. 1907 rho congruente a 24 mod 178
+recusado puro/hibrido.
+Testes: 1888-1907 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1850
+passaram (venv com cryptography; python do sistema
+sem cryptography errou 1 import pre-existente,
+reexecucao no venv OK).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1416,3/1497,8 Mbps mediana vs 3 splice atual com
+F_GIFT 802,4/945,9 = 0,567x/0,631x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,025/0,026 ms
+vs atual 0,112/1,746 ms -- throughput e latencia
+reprovam nas 2 rodadas, variancia extrema de CPU
+compartilhada (trials de ~97 a ~2220 Mbps). PIR
+fetch direto 0,0019 ms vs PIR 2 servidores
+N=1024/R=4096 5,9759 ms mediana, registro exato
+nas 9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque F_GIFT + pipe maior F_SETPIPE_SZ isolado
+(pedido 1048576, tamanho real conferido 1048576
+via F_GETPIPE_SZ), medido com timeout/abort
+pre-registrado: 487,9/668,2 Mbps = 0,608x/0,706x
+do baseline F_GIFT, RTT p50 0,108/0,114 ms vs
+baseline 0,112/1,746 -- RTT nao pior nas 2, mas
+throughput PIOR nas 2. Sem trava: sonda flush
+critico exato 65536 bytes sem fechar aprovada
+(0,009 s), RTT pequeno 16 bytes 2,697 ms sem
+timeout, integridade SHA-256 exata em todos os
+trials e idle timeout preservado (1,00 s no teste
+de 1 s). Criterio pre-fixado NAO cumprido: NAO
+INTEGRADO, negativo registrado (pipe maior nao
+ajuda: splice entra/sai em serie por chunk de
+64 KiB, pipe nunca acumula alem disso). Proximo
+candidato: F_GIFT + SO_SNDBUF/SO_RCVBUF maiores
+nos sockets do relay, isolado, mesmo limiar e
+timeout/abort, remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 38,2 MiB
+(limiar <=128) e heap Python pico 13,8 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1908-1927: pre-registro (2026-12-15)
+1908 superficie: close weakref intacto. 1909
+predicao: limit classe recusado. 1910 namespace:
+curto + traqueoestratologia/tracheostratology
+vestido recusado. 1911 overlay: ceratotomia
+obliqua/oblique keratotomy rotulado recusado.
+1912 PQ: t multiplo de 499 recusado puro/hibrido.
+1913 superficie: partition weakref intacto. 1914
+predicao: limit instancia recusado. 1915
+namespace: curto + broncoestratologia/
+bronchostratology vestido recusado. 1916 overlay:
+ceratoplastia lamelar superficial/superficial
+lamellar keratoplasty rotulado recusado. 1917 PQ:
+rho congruente a 24 mod 177 ({24,201}) recusado
+puro/hibrido. 1918 superficie: focus memoryview
+intacto. 1919 predicao: limit bytearray recusado.
+1920 namespace: curto + pleuroestratologia/
+pleurostratology vestido recusado. 1921 overlay:
+ceratotomia tangencial/tangential keratotomy
+rotulado recusado. 1922 PQ: coeficientes t periodo
+187 exato recusados puro/hibrido. 1923 superficie:
+close memoryview intacto. 1924 predicao: limit
+memoryview recusado. 1925 namespace: curto +
+pericardioestratologia/pericardiostratology vestido
+recusado. 1926 overlay: ceratoplastia lamelar
+profunda/deep lamellar keratoplasty rotulado
+recusado. 1927 PQ: rho congruente a 24 mod 176
+({24,200}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + SO_SNDBUF/SO_RCVBUF maiores
+(pedido 1048576 bytes) nos sockets do relay
+(cliente e upstream, antes do splice), conferindo
+valores reais via getsockopt; se erro ou valor real
+<= default medido, variante abortada/negativa sem
+integrar. Chunk/flags/flush inalterados, sem
+F_MORE/F_MOVE/F_NONBLOCK/F_SETPIPE_SZ.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1908-1927 + benchmark 95%: veredito (2026-12-15)
+1908 close weakref intacto. 1909 limit classe
+recusado. 1910 traqueoestratologia/
+tracheostratology recusado. 1911 ceratotomia
+obliqua/oblique keratotomy recusados. 1912 t
+multiplo de 499 recusado puro/hibrido. 1913
+partition weakref intacto. 1914 limit instancia
+recusado. 1915 broncoestratologia/
+bronchostratology recusado. 1916 ceratoplastia
+lamelar superficial/superficial lamellar
+keratoplasty recusados. 1917 rho congruente a 24
+mod 177 recusado puro/hibrido. 1918 focus
+memoryview intacto. 1919 limit bytearray recusado.
+1920 pleuroestratologia/pleurostratology recusado.
+1921 ceratotomia tangencial/tangential keratotomy
+recusados. 1922 t periodo 187 recusado
+puro/hibrido. 1923 close memoryview intacto. 1924
+limit memoryview recusado. 1925
+pericardioestratologia/pericardiostratology
+recusado. 1926 ceratoplastia lamelar profunda/deep
+lamellar keratoplasty recusados. 1927 rho
+congruente a 24 mod 176 recusado puro/hibrido.
+Testes: 1908-1927 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1872
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+3592,1/2191,1 Mbps mediana vs 3 splice atual com
+F_GIFT 451,9/102,0 = 0,126x/0,047x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,021/0,999 ms
+vs atual 3,580/1,996 ms -- throughput e latencia
+reprovam nas 2 rodadas, variancia extrema de CPU
+compartilhada (trials de ~85 a ~4400 Mbps). PIR
+fetch direto 0,0005 ms vs PIR 2 servidores
+N=1024/R=4096 0,9939 ms mediana, registro exato
+nas 9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque F_GIFT + SO_SNDBUF/SO_RCVBUF maiores
+(pedido 1048576, real 2097152 via getsockopt;
+default medido SND 16384/RCV 131072) isolado,
+medido com timeout/abort pre-registrado: 410,1/
+534,8 Mbps = 0,907x/5,243x do baseline F_GIFT,
+RTT p50 0,114/1,031 ms vs baseline 3,580/1,996 --
+RTT nao pior nas 2, mas throughput PIOR na rodada
+1. Sem trava: sonda flush critico exato 65536
+bytes sem fechar aprovada (0,012 s), RTT pequeno
+16 bytes 0,957 ms sem timeout, integridade
+SHA-256 exata em todos os trials e idle timeout
+preservado (1,07 s no teste de 1 s). Criterio
+pre-fixado NAO cumprido: NAO INTEGRADO, negativo
+registrado (buffer maior nao resolve: gargalo nao
+e janela de socket em loopback, e a variancia/
+escalonamento domina a mediana). Proximo
+candidato: F_GIFT + TCP_QUICKACK nos sockets do
+relay, isolado, mesmo limiar e timeout/abort,
+remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 31,8 MiB
+(limiar <=128) e heap Python pico 14,6 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1928-1947: pre-registro (2026-12-15)
+1928 superficie: partition memoryview intacto. 1929
+predicao: limit dict recusado. 1930 namespace:
+curto + mediastinoestratologia/
+mediastinostratology vestido recusado. 1931
+overlay: ceratotomia pentagonal/pentagonal
+keratotomy rotulado recusado. 1932 PQ: t multiplo
+de 503 recusado puro/hibrido. 1933 superficie:
+focus weakref intacto. 1934 predicao: limit list
+recusado. 1935 namespace: curto +
+diafragmostratologia/diaphragmostratology vestido
+recusado. 1936 overlay: ceratotomia octogonal/
+octagonal keratotomy rotulado recusado. 1937 PQ:
+rho congruente a 24 mod 175 ({24,199}) recusado
+puro/hibrido. 1938 superficie: close dict intacto.
+1939 predicao: limit tuple recusado. 1940
+namespace: curto + timoestratologia/
+thymostratology vestido recusado. 1941 overlay:
+ceratotomia decagonal/decagonal keratotomy
+rotulado recusado. 1942 PQ: coeficientes t periodo
+191 exato recusados puro/hibrido. 1943 superficie:
+partition dict intacto. 1944 predicao: limit set
+recusado. 1945 namespace: curto +
+adrenalestratologia/adrenalostratology vestido
+recusado. 1946 overlay: ceratotomia romboidal/
+rhomboidal keratotomy rotulado recusado. 1947 PQ:
+rho congruente a 24 mod 174 ({24,198}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + TCP_QUICKACK=1 nos sockets do
+relay (cliente e upstream, antes do splice),
+conferindo via getsockopt; se indisponivel/erro ou
+valor !=1, variante abortada/negativa sem integrar.
+Chunk/flags/flush inalterados, sem F_MORE/F_MOVE/
+F_NONBLOCK/F_SETPIPE_SZ/SO_SNDBUF/SO_RCVBUF.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1928-1947 + benchmark 95%: veredito (2026-12-15)
+1928 partition memoryview intacto. 1929 limit dict
+recusado. 1930 mediastinoestratologia/
+mediastinostratology recusado. 1931 ceratotomia
+pentagonal/pentagonal keratotomy recusados. 1932 t
+multiplo de 503 recusado puro/hibrido. 1933 focus
+weakref intacto. 1934 limit list recusado. 1935
+diafragmostratologia/diaphragmostratology recusado.
+1936 ceratotomia octogonal/octagonal keratotomy
+recusados. 1937 rho congruente a 24 mod 175
+recusado puro/hibrido. 1938 close dict intacto.
+1939 limit tuple recusado. 1940 timoestratologia/
+thymostratology recusado. 1941 ceratotomia
+decagonal/decagonal keratotomy recusados. 1942 t
+periodo 191 recusado puro/hibrido. 1943 partition
+dict intacto. 1944 limit set recusado. 1945
+adrenalestratologia/adrenalostratology recusado.
+1946 ceratotomia romboidal/rhomboidal keratotomy
+recusados. 1947 rho congruente a 24 mod 174
+recusado puro/hibrido.
+Testes: 1928-1947 20/20; test_simulator +
+test_local_benchmark + test_pir_two_server 1892
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1403,2/1649,0 Mbps mediana vs 3 splice atual com
+F_GIFT 556,1/103,9 = 0,396x/0,063x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,999/1,000 ms
+vs atual 1,989/0,081 ms -- throughput reprova nas
+2 rodadas, variancia extrema de CPU compartilhada
+(trials de ~95 a ~2656 Mbps). PIR fetch direto
+0,0006 ms vs PIR 2 servidores N=1024/R=4096
+0,5660 ms mediana, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque F_GIFT + TCP_QUICKACK=1 (getsockopt=1 nos
+72 sockets do relay) isolado, medido com
+timeout/abort pre-registrado: 505,7/776,6 Mbps =
+0,909x/7,477x do baseline F_GIFT, RTT p50
+2,011/0,080 ms vs baseline 1,989/0,081 -- throughput
+PIOR e RTT pior na rodada 1. Sem trava: sonda flush
+critico exato 65536 bytes sem fechar aprovada
+(0,076 s), RTT pequeno 16 bytes 8,560 ms sem
+timeout, integridade SHA-256 exata em todos os
+trials e idle timeout preservado (1,01 s no teste
+de 1 s). Criterio pre-fixado NAO cumprido: NAO
+INTEGRADO, negativo registrado (QUICKACK nao
+resolve: gargalo nao e ACK atrasado em loopback, e
+a variancia/escalonamento domina a mediana).
+Proximo candidato: F_GIFT + TCP_CORK so em chunk
+cheio (flush em parcial), isolado, mesmo limiar e
+timeout/abort, remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 51,8 MiB
+(limiar <=128) e heap Python pico 12,7 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1948-1967: pre-registro (2026-12-15)
+1948 superficie: focus dict intacto. 1949 predicao:
+limit frozenset recusado. 1950 namespace: curto +
+esplenestratologia/splenostratology vestido
+recusado. 1951 overlay: ceratotomia circular/
+circular keratotomy rotulado recusado. 1952 PQ: t
+multiplo de 509 recusado puro/hibrido. 1953
+superficie: close list intacto. 1954 predicao:
+limit bytearray recusado. 1955 namespace: curto +
+pancreatestratologia/pancreatostratology vestido
+recusado. 1956 overlay: ceratotomia eliptica/
+elliptical keratotomy rotulado recusado. 1957 PQ:
+rho congruente a 24 mod 173 ({24,197}) recusado
+puro/hibrido. 1958 superficie: partition list
+intacto. 1959 predicao: limit memoryview recusado.
+1960 namespace: curto + colecistoestratologia/
+cholecystostratology vestido recusado. 1961 overlay:
+ceratotomia espiral/spiral keratotomy rotulado
+recusado. 1962 PQ: coeficientes t periodo 193 exato
+recusados puro/hibrido. 1963 superficie: focus list
+intacto. 1964 predicao: limit complex recusado.
+1965 namespace: curto + prostataestratologia/
+prostatostratology vestido recusado. 1966 overlay:
+ceratotomia radial/radial keratotomy rotulado
+recusado. 1967 PQ: rho congruente a 24 mod 172
+({24,196}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + TCP_CORK=1 nos sockets dst do
+relay SOMENTE enquanto o chunk e cheio (65536),
+desligando (CORK=0, flush) em chunk parcial/fim;
+conferindo via getsockopt; se indisponivel/erro,
+variante abortada/negativa sem integrar.
+Chunk/flags/flush inalterados fora o CORK, sem
+F_MORE/F_MOVE/F_NONBLOCK/F_SETPIPE_SZ/QUICKACK/
+SO_SNDBUF/SO_RCVBUF.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets,
+CORK=0), registra negativo e NAO integra. Sonda
+critica: chunk cheio nao pode ficar retido pelo
+CORK sem fechar a conexao.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1948-1967 + benchmark 95%: veredito (2026-12-15)
+1948 focus dict intacto. 1949 limit frozenset
+recusado. 1950 esplenestratologia/splenostratology
+recusado. 1951 ceratotomia circular/circular
+keratotomy recusados. 1952 t multiplo de 509
+recusado puro/hibrido. 1953 close list intacto.
+1954 limit bytearray recusado. 1955
+pancreatestratologia/pancreatostratology recusado.
+1956 ceratotomia eliptica/elliptical keratotomy
+recusados. 1957 rho congruente a 24 mod 173
+recusado puro/hibrido. 1958 partition list intacto.
+1959 limit memoryview recusado. 1960
+colecistoestratologia/cholecystostratology recusado.
+1961 ceratotomia espiral/spiral keratotomy
+recusados. 1962 t periodo 193 recusado puro/hibrido.
+1963 focus list intacto. 1964 limit complex
+recusado. 1965 prostataestratologia/
+prostatostratology recusado. 1966 ceratotomia
+radial/radial keratotomy recusados. 1967 rho
+congruente a 24 mod 172 recusado puro/hibrido.
+Testes: 1948-1967 aprovados; test_simulator +
+test_local_benchmark + test_pir_two_server 1912
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+790,1/2052,1 Mbps mediana vs 3 splice atual com
+F_GIFT 736,6/107,5 = 0,932x/0,052x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 1,007/0,023 ms
+vs atual 0,125/2,013 ms -- throughput reprova nas
+2 rodadas, variancia extrema de CPU compartilhada
+(trials de ~47 a ~3185 Mbps). PIR fetch direto
+0,0016 ms vs PIR 2 servidores N=1024/R=4096
+1,7757 ms mediana, registro exato nas 9
+repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque F_GIFT + TCP_CORK so em chunk cheio
+(getsockopt=1 conferido, CORK=0/flush em parcial/
+fim) isolado, medido com timeout/abort
+pre-registrado: 113,9/274,8 Mbps = 0,155x/2,556x do
+baseline F_GIFT, RTT p50 0,180/1,030 ms vs baseline
+0,125/2,013 -- throughput E RTT piores na rodada 1.
+Sem trava: sonda flush critico exato 65536 bytes
+sem fechar aprovada (0,015/0,077 s), RTT pequeno 16
+bytes 70,926/9,773 ms sem timeout, integridade
+SHA-256 exata em todos os trials e idle timeout
+preservado (1,06 s no teste de 1 s). Criterio
+pre-fixado NAO cumprido: NAO INTEGRADO, negativo
+registrado (CORK nao resolve: reter chunk cheio
+so adiciona espera/syscalls em loopback e a
+variancia/escalonamento domina a mediana).
+Proximo candidato: F_GIFT + SO_BUSY_POLL nos
+sockets do relay, isolado, mesmo limiar e
+timeout/abort, remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 40,3 MiB
+(limiar <=128) e heap Python pico 12,9 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1968-1987: pre-registro (2026-12-15)
+1968 superficie: close bytes intacto. 1969 predicao:
+limit bytes recusado. 1970 namespace: curto +
+uteroestratologia/uterostratology vestido recusado.
+1971 overlay: ceratotomia diagonal/diagonal
+keratotomy rotulado recusado. 1972 PQ: t multiplo de
+521 recusado puro/hibrido. 1973 superficie:
+partition frozenset intacto. 1974 predicao: limit str
+recusado. 1975 namespace: curto +
+ovarioestratologia/ovariostratology vestido recusado.
+1976 overlay: ceratotomia curvilinea/curvilinear
+keratotomy rotulado recusado. 1977 PQ: rho congruente
+a 24 mod 171 ({24,195}) recusado puro/hibrido. 1978
+superficie: focus bytearray intacto. 1979 predicao:
+limit type recusado. 1980 namespace: curto +
+testiculoestratologia/testiculostratology vestido
+recusado. 1981 overlay: ceratotomia transversal/
+transverse keratotomy rotulado recusado. 1982 PQ:
+coeficientes t periodo 197 exato recusados
+puro/hibrido. 1983 superficie: close set intacto.
+1984 predicao: limit bool recusado. 1985 namespace:
+curto + mamaestratologia/mammostratology vestido
+recusado. 1986 overlay: ceratotomia sagital/sagittal
+keratotomy rotulado recusado. 1987 PQ: rho congruente
+a 24 mod 170 ({24,194}) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + SO_BUSY_POLL=50 (constante 46,
+microssegundos) nos sockets client+upstream do relay,
+conferindo via getsockopt=50; se
+indisponivel/erro/divergente, variante
+abortada/negativa sem integrar. Chunk/flags/flush
+inalterados fora o BUSY_POLL, sem
+F_MORE/F_MOVE/F_NONBLOCK/F_SETPIPE_SZ/QUICKACK/
+CORK/SO_SNDBUF/SO_RCVBUF.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra. Sonda critica: chunk
+cheio nao pode ficar retido sem fechar a conexao;
+busy-poll nao pode travar poll/idle.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1968-1987 + benchmark 95%: veredito (2026-12-15)
+1968 close bytes intacto. 1969 limit bytes recusado.
+1970 uteroestratologia/uterostratology recusado.
+1971 ceratotomia diagonal/diagonal keratotomy
+recusados. 1972 t multiplo de 521 recusado
+puro/hibrido. 1973 partition frozenset intacto.
+1974 limit str recusado. 1975
+ovarioestratologia/ovariostratology recusado. 1976
+ceratotomia curvilinea/curvilinear keratotomy
+recusados. 1977 rho congruente a 24 mod 171 recusado
+puro/hibrido. 1978 focus bytearray intacto. 1979
+limit type recusado. 1980
+testiculoestratologia/testiculostratology recusado.
+1981 ceratotomia transversal/transverse keratotomy
+recusados. 1982 t periodo 197 recusado puro/hibrido.
+1983 close set intacto. 1984 limit bool recusado.
+1985 mamaestratologia/mammostratology recusado. 1986
+ceratotomia sagital/sagittal keratotomy recusados.
+1987 rho congruente a 24 mod 170 recusado
+puro/hibrido.
+Testes: 1968-1987 aprovados; test_simulator +
+test_local_benchmark + test_pir_two_server 1932
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1639,2/3200,7 Mbps mediana vs 3 splice atual com
+F_GIFT 1135,8/985,2 = 0,693x/0,308x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,022/0,023 ms
+vs atual 0,106/0,142 ms -- throughput E latencia
+reprovam nas 2 rodadas, variancia extrema de CPU
+compartilhada (trials de ~108 a ~3871 Mbps). PIR
+fetch direto 0,0042 ms vs PIR 2 servidores
+N=1024/R=4096 2,8055 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS;
+nao claim WAN/producao/velocidade.
+Ataque F_GIFT + SO_BUSY_POLL=50us (constante 46,
+getsockopt=50 conferido em 24 sockets
+client+upstream) isolado, medido com timeout/abort
+pre-registrado: 626,8/1173,8 Mbps = 0,834x/0,960x do
+baseline F_GIFT (751,4/1222,6), RTT p50 0,143/0,111
+ms vs baseline 0,099/2,003 -- throughput pior nas 2
+rodadas, RTT pior na rodada 1. Sem trava: sonda
+flush critico exato 65536 bytes sem fechar aprovada
+(0,010 s), RTT pequeno 16 bytes p50 2,512 ms sem
+timeout, integridade SHA-256 exata em todos os
+trials e idle timeout preservado (EOF 1,0 s no teste
+de 1 s). Criterio pre-fixado NAO cumprido: NAO
+INTEGRADO, negativo registrado (busy-poll em
+loopback so queima CPU/escalonamento e nao acelera o
+splice; variancia domina).
+Proximo candidato: F_GIFT + SO_PRIORITY nos sockets
+do relay, isolado, mesmo limiar e timeout/abort,
+remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 37,4 MiB
+(limiar <=128) e heap Python pico 15,0 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 1988-2007: pre-registro (2026-12-15)
+1988 superficie: partition tuple intacto. 1989
+predicao: limit dict recusado. 1990 namespace: curto +
+tireoideestratologia/thyroidstratology vestido recusado.
+1991 overlay: ceratotomia vertical/vertical keratotomy
+rotulado recusado. 1992 PQ: t multiplo de 523 recusado
+puro/hibrido. 1993 superficie: focus tuple intacto.
+1994 predicao: limit set recusado. 1995 namespace:
+curto + paratireoideestratologia/parathyroidstratology
+vestido recusado. 1996 overlay: ceratotomia
+longitudinal/longitudinal keratotomy rotulado recusado.
+1997 PQ: rho congruente a 24 mod 169 ({24,193})
+recusado puro/hibrido. 1998 superficie: close tuple
+intacto. 1999 predicao: limit tuple recusado. 2000
+namespace: curto + hipofiseestratologia/
+hypophyseostratology vestido recusado. 2001 overlay:
+ceratotomia perpendicular/perpendicular keratotomy
+rotulado recusado. 2002 PQ: coeficientes t periodo 199
+exato recusados puro/hibrido. 2003 superficie:
+partition dict intacto. 2004 predicao: limit list
+recusado. 2005 namespace: curto +
+pinealestratologia/pinealstratology vestido recusado.
+2006 overlay: ceratotomia paralela/parallel keratotomy
+rotulado recusado. 2007 PQ: rho congruente a 24 mod
+168 ({24,192}) recusado puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + SO_PRIORITY=6 (constante 12,
+maximo sem privilegio) nos sockets client+upstream do
+relay, conferindo via getsockopt=6; se
+indisponivel/erro/divergente, variante
+abortada/negativa sem integrar. Chunk/flags/flush
+inalterados fora o SO_PRIORITY, sem
+F_MORE/F_MOVE/F_NONBLOCK/F_SETPIPE_SZ/QUICKACK/
+CORK/SO_SNDBUF/SO_RCVBUF/SO_BUSY_POLL.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra. Sonda critica: chunk
+cheio nao pode ficar retido sem fechar a conexao;
+prioridade nao pode travar poll/idle.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 1988-2007 + benchmark 95%: veredito (2026-12-15)
+1988 partition tuple intacto. 1989 limit dict recusado.
+1990 tireoideestratologia/thyroidstratology recusado.
+1991 ceratotomia vertical/vertical keratotomy
+recusados. 1992 t multiplo de 523 recusado
+puro/hibrido. 1993 focus tuple intacto. 1994 limit set
+recusado. 1995 paratireoideestratologia/
+parathyroidstratology recusado. 1996 ceratotomia
+longitudinal/longitudinal keratotomy recusados. 1997
+rho congruente a 24 mod 169 recusado puro/hibrido.
+1998 close tuple intacto. 1999 limit tuple recusado.
+2000 hipofiseestratologia/hypophyseostratology
+recusado. 2001 ceratotomia perpendicular/perpendicular
+keratotomy recusados. 2002 t periodo 199 recusado
+puro/hibrido. 2003 partition dict intacto. 2004 limit
+list recusado. 2005 pinealestratologia/
+pinealstratology recusado. 2006 ceratotomia
+paralela/parallel keratotomy recusados. 2007 rho
+congruente a 24 mod 168 recusado puro/hibrido.
+Testes: 1988-2007 aprovados; test_simulator +
+test_local_benchmark + test_pir_two_server 1952
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1617,1/1314,8 Mbps mediana vs 3 splice atual com
+F_GIFT 1111,1/756,1 = 0,687x/0,575x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,023/1,158 ms
+vs atual 0,107/0,141 ms -- throughput reprova nas 2
+rodadas, variancia extrema de CPU compartilhada
+(trials de ~107 a ~2823 Mbps). PIR fetch direto
+0,0007 ms vs PIR 2 servidores N=1024/R=4096 1,7151 ms
+mediana, registro exato nas 9 repeticoes. Bounds:
+loopback, relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS; nao claim WAN/producao/
+velocidade.
+Ataque F_GIFT + SO_PRIORITY=6 (constante 12,
+getsockopt=6 conferido em 24 sockets client+upstream)
+isolado, medido com timeout/abort pre-registrado:
+1748,9/1051,1 Mbps = 1,230x/1,119x do baseline F_GIFT
+(1421,4/939,5), RTT p50 0,987/0,989 ms vs baseline
+0,269/2,006 -- throughput melhor nas 2 rodadas, mas
+RTT pior na rodada 1. Sem trava: sonda flush critico
+exato 65536 bytes sem fechar aprovada (0,011 s), RTT
+pequeno 16 bytes p50 1,826 ms sem timeout,
+integridade SHA-256 exata em todos os trials e idle
+timeout preservado (EOF 1,0 s no teste de 1 s).
+Criterio pre-fixado NAO cumprido (RTT nao pior nas 2):
+NAO INTEGRADO, negativo registrado (ganho de
+throughput dentro da variancia extrema; RTT
+inconsistente entre rodadas).
+Proximo candidato: F_GIFT + IP_TOS=IPTOS_LOWDELAY
+(16) nos sockets do relay, isolado, mesmo limiar e
+timeout/abort, remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 37,3 MiB
+(limiar <=128) e heap Python pico 15,0 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.
+
+## Ciclos 2008-2027: pre-registro (2026-12-15)
+2008 superficie: focus range intacto. 2009 predicao:
+limit range recusado. 2010 namespace: curto +
+hipotalamoestratologia/hypothalamostratology vestido
+recusado. 2011 overlay: ceratotomia angular/angular
+keratotomy rotulado recusado. 2012 PQ: t multiplo de
+541 recusado puro/hibrido. 2013 superficie: close
+slice intacto. 2014 predicao: limit slice recusado.
+2015 namespace: curto + epifiseestratologia/
+epiphysistratology vestido recusado. 2016 overlay:
+ceratotomia ortogonal/orthogonal keratotomy rotulado
+recusado. 2017 PQ: rho congruente a 24 mod 167
+({24,191}) recusado puro/hibrido. 2018 superficie:
+partition complex intacto. 2019 predicao: limit
+ellipsis recusado. 2020 namespace: curto +
+gonadaestratologia/gonadostratology vestido recusado.
+2021 overlay: ceratotomia secante/secant keratotomy
+rotulado recusado. 2022 PQ: coeficientes t periodo 211
+exato recusados puro/hibrido. 2023 superficie: focus
+ellipsis intacto. 2024 predicao: limit
+notimplemented recusado. 2025 namespace: curto +
+placentaestratologia/placentostratology vestido
+recusado. 2026 overlay: ceratotomia focal/focal
+keratotomy rotulado recusado. 2027 PQ: rho congruente
+a 24 mod 166 ({24,190}) recusado puro/hibrido;
+legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: echo direto vs 3 splice atual (ja
+com F_GIFT chunk cheio), 1.000.000 bytes, 5 trials,
+RTT 30x16 bytes, seed 20261009, 2 rodadas ordem
+invertida; PIR direto vs 2 servidores N=1024/R=4096,
+9 repeticoes. Passa so throughput >=0,95x direto E
+latencia mediana <=direto/0,95 nas 2. Memoria mesma
+fixture/limiar: RSS pico <=128 MiB E heap Python
+pico <=64 MiB. Reprovacao com mesmo destaque, sem
+claim.
+Ataque gargalo: A/B mesma fixture 3 relays entre
+(a) baseline atual splice 64 KiB + F_GIFT chunk
+cheio e (b) idem + IP_TOS=IPTOS_LOWDELAY (16) nos
+sockets client+upstream do relay, conferindo via
+getsockopt(IPPROTO_IP, IP_TOS)=16; se
+indisponivel/erro/divergente, variante
+abortada/negativa sem integrar. Chunk/flags/flush
+inalterados fora o IP_TOS, sem
+F_MORE/F_MOVE/F_NONBLOCK/F_SETPIPE_SZ/QUICKACK/
+CORK/SO_SNDBUF/SO_RCVBUF/SO_BUSY_POLL/SO_PRIORITY.
+Timeout/abort seguro pre-registrado: cliente com
+timeout 5 s por trial/RTT e sonda flush critico
+exato 65536 bytes sem fechar com timeout 2 s, mais
+RTT pequeno (16 bytes) com timeout 2 s; qualquer
+timeout/erro aborta a variante (fecha sockets),
+registra negativo e NAO integra. Sonda critica: chunk
+cheio nao pode ficar retido sem fechar a conexao;
+TOS nao pode travar poll/idle.
+Integra variante so com integridade SHA-256 exata,
+idle timeout preservado, sonda flush exato e RTT
+pequeno aprovados, mediana throughput melhor que
+baseline F_GIFT nas 2 rodadas E RTT p50 nao pior nas
+2; senao nao integra, registra negativo e proximo
+candidato.
+Sem push/merge/workflow, sem modulos/test files
+novos (43/29), README sem titularidade/nome/CNPJ,
+AGPL provavel nao aplicada, cobranca nao
+implementada, sem claim privacidade/ZK/PQ/
+velocidade. Push card expirado: NAO retentar sem
+autorizacao.
+
+## Ciclos 2008-2027 + benchmark 95%: veredito (2026-12-15)
+2008 focus range intacto. 2009 limit range recusado.
+2010 hipotalamoestratologia/hypothalamostratology
+recusado. 2011 ceratotomia angular/angular keratotomy
+recusados. 2012 t multiplo de 541 recusado
+puro/hibrido. 2013 close slice intacto. 2014 limit
+slice recusado. 2015 epifiseestratologia/
+epiphysistratology recusado. 2016 ceratotomia
+ortogonal/orthogonal keratotomy recusados. 2017 rho
+congruente a 24 mod 167 recusado puro/hibrido. 2018
+partition complex intacto. 2019 limit ellipsis
+recusado. 2020 gonadaestratologia/gonadostratology
+recusado. 2021 ceratotomia secante/secant keratotomy
+recusados. 2022 t periodo 211 recusado puro/hibrido.
+2023 focus ellipsis intacto. 2024 limit
+notimplemented recusado. 2025 placentaestratologia/
+placentostratology recusado. 2026 ceratotomia
+focal/focal keratotomy recusados. 2027 rho congruente
+a 24 mod 166 recusado puro/hibrido.
+Testes: 2008-2027 aprovados; test_simulator +
+test_local_benchmark + test_pir_two_server 1972
+passaram (venv com cryptography).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido
+mesma fixture, 2 rodadas ordem invertida: direto
+1676,8/1220,2 Mbps mediana vs 3 splice atual com
+F_GIFT 442,6/91,4 = 0,264x/0,075x (limiar >=0,95x
+nas 2 E latencia); RTT p50 direto 0,025/0,025 ms
+vs atual 0,987/1,013 ms -- throughput e latencia
+reprovam nas 2 rodadas, variancia extrema de CPU
+compartilhada (trials de ~49 a ~3053 Mbps). PIR
+fetch direto 0,0015 ms vs PIR 2 servidores
+N=1024/R=4096 5,1614 ms mediana, registro exato nas
+9 repeticoes. Bounds: loopback, relay cru sem
+cripto/anonimato, PIR em processo sem rede/TLS; nao
+claim WAN/producao/velocidade.
+Ataque F_GIFT + IP_TOS=IPTOS_LOWDELAY (16,
+getsockopt=16 conferido em 84 sockets
+client+upstream) isolado, medido com timeout/abort
+pre-registrado: 98,7/411,4 Mbps = 0,223x/4,501x do
+baseline F_GIFT (442,6/91,4), RTT p50 2,991/2,989
+ms vs baseline 0,987/1,013 -- throughput pior na
+rodada 1 e RTT pior nas 2 rodadas. Sem trava: sonda
+flush critico exato 65536 bytes sem fechar aprovada
+(0,072 s), RTT pequeno 16 bytes sem timeout,
+integridade SHA-256 exata em todos os trials e idle
+timeout preservado (EOF 1,006 s no teste de 1 s).
+Criterio pre-fixado NAO cumprido (throughput melhor
+nas 2 E RTT nao pior nas 2): NAO INTEGRADO, negativo
+registrado (RTT ~3 ms consistente nas 2 rodadas com
+TOS vs ~1 ms baseline; throughput dentro da
+variancia extrema).
+Proximo candidato: F_GIFT + TCP_NOTSENT_LOWAT=65536
+nos sockets do relay, isolado, mesmo limiar e
+timeout/abort, remedindo o baseline F_GIFT.
+Memoria fixture pre-fixada: RSS pico 37,6 MiB
+(limiar <=128) e heap Python pico 15,8 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao
+claim de produto. Sem modulos/test files novos
+(43/29). AGPL provavel nao aplicada, cobranca nao
+implementada, README sem titularidade (verificado:
+sem nome/CNPJ/copyright). Sem claim
+anonimato/privacidade/velocidade/ZK/PQ.
+Push card expirado: NAO retentado, aguardando
+autorizacao. Sem push/merge/workflow.

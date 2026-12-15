@@ -178,8 +178,18 @@ def _splice_pipe(src: socket.socket,
                 break
             moved = 0
             while moved < moved_in:
+                # Cycles 1868-1887: SPLICE_F_GIFT (8, not
+                # exposed by os) pipe->socket only on a
+                # full 64 KiB chunk; a partial chunk gets
+                # no flags and flushes immediately, so
+                # small messages are never held. Measured
+                # A/B in the ideas inventory; no speed
+                # claim. Idle timeout/poll unchanged.
+                flags = 8 if moved_in - moved == CHUNK_BYTES \
+                    else 0
                 moved += os.splice(
-                    read_fd, dst.fileno(), moved_in - moved)
+                    read_fd, dst.fileno(), moved_in - moved,
+                    flags=flags)
     except OSError:
         pass
     finally:
@@ -191,14 +201,24 @@ def _splice_pipe(src: socket.socket,
 
 def _threaded_pipe(src: socket.socket,
                    dst: socket.socket) -> None:
-    """Fallback where splice is unavailable."""
+    """Fallback where splice is unavailable.
+
+    Cycles 1508-1527: MSG_MORE on full chunks only (a
+    partial chunk flushes normally, so small messages are
+    never held); measured A/B in the ideas inventory.
+    Raw relay: no crypto/anonymity claim either way.
+    """
     try:
         src.settimeout(IDLE_TIMEOUT_S)
         while True:
             data = src.recv(CHUNK_BYTES)
             if not data:
                 break
-            dst.sendall(data)
+            flags = getattr(socket, "MSG_MORE", 0) \
+                if len(data) == CHUNK_BYTES else 0
+            view = memoryview(data)
+            while view:
+                view = view[dst.send(view, flags):]
     except OSError:
         pass
     finally:

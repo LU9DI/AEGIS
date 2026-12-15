@@ -107,5 +107,62 @@ class LocalRelayBenchmarkTests(unittest.TestCase):
         echo.close()
 
 
+    def test_splice_pipe_gift_full_chunk_exact(self):
+        """Cycles 1868-1887: F_GIFT full-chunk exactness."""
+        from anonlab import relay
+        if not relay.splice_available():
+            self.skipTest("splice unavailable")
+        src_a, src_b = socket.socketpair()
+        dst_a, dst_b = socket.socketpair()
+        # Two full chunks plus a partial tail.
+        payload = bytes(range(256)) * 512 + b"tail"
+        worker = threading.Thread(
+            target=relay._splice_pipe,
+            args=(src_b, dst_a), daemon=True)
+        worker.start()
+        sender = threading.Thread(
+            target=src_a.sendall, args=(payload,),
+            daemon=True)
+        sender.start()
+        got = bytearray()
+        dst_b.settimeout(5)
+        while len(got) < len(payload):
+            chunk = dst_b.recv(65536)
+            self.assertTrue(chunk)
+            got += chunk
+        sender.join(timeout=5)
+        self.assertEqual(
+            hashlib.sha256(bytes(got)).hexdigest(),
+            hashlib.sha256(payload).hexdigest())
+        for sock in (src_a, src_b, dst_a, dst_b):
+            sock.close()
+
+    def test_threaded_pipe_msg_more_exact(self):
+        """Cycles 1508-1527: MSG_MORE fallback exactness."""
+        from anonlab import relay
+        src_a, src_b = socket.socketpair()
+        dst_a, dst_b = socket.socketpair()
+        payload = bytes(range(256)) * 512 + b"tail"
+        worker = threading.Thread(
+            target=relay._threaded_pipe,
+            args=(src_b, dst_a), daemon=True)
+        worker.start()
+        sender = threading.Thread(
+            target=src_a.sendall, args=(payload,),
+            daemon=True)
+        sender.start()
+        got = bytearray()
+        while len(got) < len(payload):
+            chunk = dst_b.recv(65536)
+            self.assertTrue(chunk)
+            got += chunk
+        sender.join(timeout=5)
+        self.assertEqual(
+            hashlib.sha256(bytes(got)).hexdigest(),
+            hashlib.sha256(payload).hexdigest())
+        for sock in (src_a, src_b, dst_a, dst_b):
+            sock.close()
+
+
 if __name__ == "__main__":
     unittest.main()

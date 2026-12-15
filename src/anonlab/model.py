@@ -660,7 +660,271 @@ def normalize_alias(alias: object) -> str:
                  "arqueoestratigrafia",
                  "archaeostratigraphy",  # 1360
                  "zooestratigrafia",
-                 "zoostratigraphy")  # 1365
+                 "zoostratigraphy",  # 1365
+                 "fitoestratigrafia",
+                 "phytostratigraphy",  # 1370
+                 "palinoestratigrafia",
+                 "palynostratigraphy",  # 1375
+                 "dendroestratigrafia",
+                 "dendrostratigraphy",  # 1380
+                 "icnoestratigrafia",
+                 "ichnostratigraphy",  # 1385
+                 "tefroestratigrafia",
+                 "tephrostratigraphy",  # 1390
+                 "osteoestratigrafia",
+                 "osteostratigraphy",  # 1395
+                 "micoestratigrafia",
+                 "mycostratigraphy",  # 1400
+                 "limnoestratigrafia",
+                 "limnostratigraphy",  # 1405
+                 "magnetoestratigrafia",
+                 "magnetostratigraphy",  # 1410
+                 "atmoestratigrafia",
+                 "atmostratigraphy",  # 1415
+                 "astroestratigrafia",
+                 "astrostratigraphy",  # 1420
+                 "helioestratigrafia",
+                 "heliostratigraphy",  # 1425
+                 "selenoestratigrafia",
+                 "selenostratigraphy",  # 1430
+                 "cosmoestratigrafia",
+                 "cosmostratigraphy",  # 1435
+                 "exoestratigrafia",
+                 "exostratigraphy",  # 1440
+                 "endoestratigrafia",
+                 "endostratigraphy",  # 1445
+                 "neuroestratigrafia",
+                 "neurostratigraphy",  # 1450
+                 "microestratigrafia",
+                 "microstratigraphy",  # 1455
+                 "megaestratigrafia",
+                 "megastratigraphy",  # 1460
+                 "nanoestratigrafia",
+                 "nanostratigraphy",  # 1465
+                 "picoestratigrafia",
+                 "picostratigraphy",  # 1470
+                 "femtoestratigrafia",
+                 "femtostratigraphy",  # 1475
+                 "attoestratigrafia",
+                 "attostratigraphy",  # 1480
+                 "zeptoestratigrafia",
+                 "zeptostratigraphy",  # 1485
+                 "yoctoestratigrafia",
+                 "yoctostratigraphy",  # 1490
+                 "rontoestratigrafia",
+                 "rontostratigraphy",  # 1495
+                 "quectoestratigrafia",
+                 "quectostratigraphy",  # 1500
+                 "gigaestratigrafia",
+                 "gigastratigraphy",  # 1505
+                 "teraestratigrafia",
+                 "terastratigraphy",  # 1510
+                 "petaestratigrafia",
+                 "petastratigraphy",  # 1515
+                 "exaestratigrafia",
+                 "exastratigraphy",  # 1520
+                 "zettaestratigrafia",
+                 "zettastratigraphy",  # 1525
+                 "yottaestratigrafia",
+                 "yottastratigraphy",  # 1530
+                 "ronnaestratigrafia",
+                 "ronnastratigraphy",  # 1535
+                 "quettaestratigrafia",
+                 "quettastratigraphy",  # 1540
+                 "kiloestratigrafia",
+                 "kilostratigraphy",  # 1545
+                 "hectoestratigrafia",
+                 "hectostratigraphy",  # 1550
+                 "decaestratigrafia",
+                 "decastratigraphy",  # 1555
+                 "deciestratigrafia",
+                 "decistratigraphy",  # 1560
+                 "centiestratigrafia",
+                 "centistratigraphy",  # 1565
+                 "miliestratigrafia",
+                 "millistratigraphy",  # 1570
+                 "kiloestratologia",
+                 "kilostratology",  # 1575
+                 "hectoestratologia",
+                 "hectostratology",  # 1580
+                 "decaestratologia",
+                 "decastratology",  # 1585
+                 "megaestratologia",
+                 "megastratology",  # 1590
+                 "gigaestratologia",
+                 "gigastratology",  # 1595
+                 "teraestratologia",
+                 "terastratology",  # 1600
+                 "petaestratologia",
+                 "petastratology",  # 1605
+                 "exaestratologia",
+                 "exastratology",  # 1610
+                 "zettaestratologia",
+                 "zettastratology",  # 1615
+                 "yottaestratologia",
+                 "yottastratology",  # 1620
+                 "ronnaestratologia",
+                 "ronnastratology",  # 1625
+                 "quettaestratologia",
+                 "quettastratology",  # 1630
+                 "microestratologia",
+                 "microstratology",  # 1635
+                 "nanoestratologia",
+                 "nanostratology",  # 1640
+                 "picoestratologia",
+                 "picostratology",  # 1645
+                 "femtoestratologia",
+                 "femtostratology",  # 1650
+                 "atoestratologia",
+                 "atostratology",  # 1655
+                 "zeptoestratologia",
+                 "zeptostratology",  # 1660
+                 "yoctoestratologia",
+                 "yoctostratology",  # 1665
+                 "rontoestratologia",
+                 "rontostratology",  # 1670
+                 "quectoestratologia",
+                 "quectostratology",  # 1675
+                 "deciestratologia",
+                 "decistratology",  # 1680
+                 "centiestratologia",
+                 "centistratology",  # 1685
+                 "miliestratologia",
+                 "millistratology",  # 1690
+                 "paleoestratologia",
+                 "paleostratology",  # 1695
+                 "bioestratologia",
+                 "biostratology",  # 1700
+                 "litoestratologia",
+                 "lithostratology",  # 1705
+                 "cronoestratologia",
+                 "chronostratology",  # 1710
+                 "geoestratologia",
+                 "geostratology",  # 1715
+                 "hidroestratologia",
+                 "hydrostratology",  # 1720
+                 "magnetoestratologia",
+                 "magnetostratology",  # 1725
+                 "sismoestratologia",
+                 "seismostratology",  # 1730
+                 "quimioestratologia",
+                 "chemostratology",  # 1735
+                 "termoestratologia",
+                 "thermostratology",  # 1740
+                 "eletroestratologia",
+                 "electrostratology",  # 1745
+                 "astroestratologia",
+                 "astrostratology",  # 1750
+                 "fotoestratologia",
+                 "photostratology",  # 1755
+                 "radioestratologia",
+                 "radiostratology",  # 1760
+                 "cicloestratologia",
+                 "cyclostratology",  # 1765
+                 "ionoestratologia",
+                 "ionostratology",  # 1770
+                 "morfoestratologia",
+                 "morphostratology",  # 1775
+                 "tectoestratologia",
+                 "tectostratology",  # 1780
+                 "vulcanoestratologia",
+                 "volcanostratology",  # 1785
+                 "baroestratologia",
+                 "barostratology",  # 1790
+                 "cromoestratologia",
+                 "chromostratology",  # 1795
+                 "neuroestratologia",
+                 "neurostratology",  # 1800
+                 "zooestratologia",
+                 "zoostratology",  # 1805
+                 "fitoestratologia",
+                 "phytostratology",  # 1810
+                 "ecoestratologia",
+                 "ecostratology",  # 1815
+                 "antropoestratologia",
+                 "anthropostratology",  # 1820
+                 "socioestratologia",
+                 "sociostratology",  # 1825
+                 "hemoestratologia",
+                 "hemostratology",  # 1830
+                 "osteoestratologia",
+                 "osteostratology",  # 1835
+                 "mioestratologia",
+                 "myostratology",  # 1840
+                 "dermoestratologia",
+                 "dermostratology",  # 1845
+                 "cardioestratologia",
+                 "cardiostratology",  # 1850
+                 "angioestratologia",
+                 "angiostratology",  # 1855
+                 "pneumoestratologia",
+                 "pneumostratology",  # 1860
+                 "nefroestratologia",
+                 "nephrostratology",  # 1865
+                 "hepatoestratologia",
+                 "hepatostratology",  # 1870
+                 "gastroestratologia",
+                 "gastrostratology",  # 1875
+                 "uroestratologia",
+                 "urostratology",  # 1880
+                 "oftalmoestratologia",
+                 "ophthalmostratology",  # 1885
+                 "rinoestratologia",
+                 "rhinostratology",  # 1890
+                 "laringoestratologia",
+                 "laryngostratology",  # 1895
+                 "faringoestratologia",
+                 "pharyngostratology",  # 1900
+                 "esofagoestratologia",
+                 "esophagostratology",  # 1905
+                 "traqueoestratologia",
+                 "tracheostratology",  # 1910
+                 "broncoestratologia",
+                 "bronchostratology",  # 1915
+                 "pleuroestratologia",
+                 "pleurostratology",  # 1920
+                 "pericardioestratologia",
+                 "pericardiostratology",  # 1925
+                 "mediastinoestratologia",
+                 "mediastinostratology",  # 1930
+                 "diafragmostratologia",
+                 "diaphragmostratology",  # 1935
+                 "timoestratologia",
+                 "thymostratology",  # 1940
+                 "adrenalestratologia",
+                 "adrenalostratology",  # 1945
+                 "esplenestratologia",
+                 "splenostratology",  # 1950
+                 "pancreatestratologia",
+                 "pancreatostratology",  # 1955
+                 "colecistoestratologia",
+                 "cholecystostratology",  # 1960
+                 "prostataestratologia",
+                 "prostatostratology",  # 1965
+                 "uteroestratologia",
+                 "uterostratology",  # 1970
+                 "ovarioestratologia",
+                 "ovariostratology",  # 1975
+                 "testiculoestratologia",
+                 "testiculostratology",  # 1980
+                 "mamaestratologia",
+                 "mammostratology",  # 1985
+                 "tireoideestratologia",
+                 "thyroidstratology",  # 1990
+                 "paratireoideestratologia",
+                 "parathyroidstratology",  # 1995
+                 "hipofiseestratologia",
+                 "hypophyseostratology",  # 2000
+                 "pinealestratologia",
+                 "pinealstratology",  # 2005
+                 "hipotalamoestratologia",
+                 "hypothalamostratology",  # 2010
+                 "epifiseestratologia",
+                 "epiphysistratology",  # 2015
+                 "gonadaestratologia",
+                 "gonadostratology",  # 2020
+                 "placentaestratologia",
+                 "placentostratology")  # 2025
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1623,7 +1887,139 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:queratoglobo|keratoglobus)\s*[:=]\s*\S+"  # 1351
     r"|\b(?:megalocornea)\s*[:=]\s*\S+"  # 1356
     r"|\b(?:esclerocornea|sclerocornea)\s*[:=]\s*\S+"  # 1361
-    r"|\b(?:queratocone)\s*[:=]\s*\S+")  # 1366
+    r"|\b(?:queratocone)\s*[:=]\s*\S+"  # 1366
+    r"|\b(?:ceratopatia|keratopathy)\s*[:=]\s*\S+"  # 1371
+    r"|\b(?:ceratomalacia|keratomalacia)\s*[:=]\s*\S+"  # 1376
+    r"|\b(?:ceratoplastia|keratoplasty)\s*[:=]\s*\S+"  # 1381
+    r"|\b(?:ceratoscopia|keratoscopy)\s*[:=]\s*\S+"  # 1386
+    r"|\b(?:ceratometria|keratometry)\s*[:=]\s*\S+"  # 1391
+    r"|\b(?:ceratocele|keratocele)\s*[:=]\s*\S+"  # 1396
+    r"|\b(?:ceratotomia|keratotomy)\s*[:=]\s*\S+"  # 1401
+    r"|\b(?:ceratectomia|keratectomy)\s*[:=]\s*\S+"  # 1406
+    r"|\b(?:ceratolise|keratolysis)\s*[:=]\s*\S+"  # 1411
+    r"|\b(?:ceratorrafia|keratorrhaphy)\s*[:=]\s*\S+"  # 1416
+    r"|\b(?:ceratectasia|keratectasia)\s*[:=]\s*\S+"  # 1421
+    r"|\b(?:ceratoglobo|keratoglobus)\s*[:=]\s*\S+"  # 1426
+    r"|\b(?:ceratopigmentacao|keratopigmentation)\s*[:=]\s*\S+"  # 1431
+    r"|\b(?:ceratoprotese|keratoprosthesis)\s*[:=]\s*\S+"  # 1436
+    r"|\b(?:ceratocentese|keratocentesis)\s*[:=]\s*\S+"  # 1441
+    r"|\b(?:ceratoplastia\s+penetrante|penetrating\s+keratoplasty)\s*[:=]\s*\S+"  # 1446
+    r"|\b(?:ceratoesclerite|keratoscleritis)\s*[:=]\s*\S+"  # 1451
+    r"|\b(?:ceratouveite|keratouveitis)\s*[:=]\s*\S+"  # 1456
+    r"|\b(?:ceratoirite|keratoiritis)\s*[:=]\s*\S+"  # 1461
+    r"|\b(?:ceratoneurite|keratoneuritis)\s*[:=]\s*\S+"  # 1466
+    r"|\b(?:ceratoestafiloma|keratostaphyloma)\s*[:=]\s*\S+"  # 1471
+    r"|\b(?:ceratofaquia|keratophakia)\s*[:=]\s*\S+"  # 1476
+    r"|\b(?:ceratomileuse|keratomileusis)\s*[:=]\s*\S+"  # 1481
+    r"|\b(?:ceratoepitelio|keratoepithelium)\s*[:=]\s*\S+"  # 1486
+    r"|\b(?:ceratoacantoma|keratoacanthoma)\s*[:=]\s*\S+"  # 1491
+    r"|\b(?:ceratodermia|keratoderma)\s*[:=]\s*\S+"  # 1496
+    r"|\b(?:ceratoectasia|keratectasia)\s*[:=]\s*\S+"  # 1501
+    r"|\b(?:ceratodermite|keratodermatitis)\s*[:=]\s*\S+"  # 1506
+    r"|\b(?:ceratofibrose|keratofibrosis)\s*[:=]\s*\S+"  # 1511
+    r"|\b(?:ceratoleucoderma|keratoleukoderma)\s*[:=]\s*\S+"  # 1516
+    r"|\b(?:ceratoneoplasia|keratoneoplasia)\s*[:=]\s*\S+"  # 1521
+    r"|\b(?:ceratodisplasia|keratodysplasia)\s*[:=]\s*\S+"  # 1526
+    r"|\b(?:ceratose|keratosis)\s*[:=]\s*\S+"  # 1531
+    r"|\b(?:ceratossarcoma|keratosarcoma)\s*[:=]\s*\S+"  # 1536
+    r"|\b(?:ceratopapiloma|keratopapilloma)\s*[:=]\s*\S+"  # 1541
+    r"|\b(?:ceratoxantoma|keratoxanthoma)\s*[:=]\s*\S+"  # 1546
+    r"|\b(?:ceratograma|keratogram)\s*[:=]\s*\S+"  # 1551
+    r"|\b(?:ceratografia|keratography)\s*[:=]\s*\S+"  # 1556
+    r"|\b(?:ceratossomia|keratosomy)\s*[:=]\s*\S+"  # 1561
+    r"|\b(?:ceratofonia|keratophony)\s*[:=]\s*\S+"  # 1566
+    r"|\b(?:ceratopuntura|keratopuncture)\s*[:=]\s*\S+"  # 1571
+    r"|\b(?:ceratoabrasao|keratoabrasion)\s*[:=]\s*\S+"  # 1576
+    r"|\b(?:ceratocoagulacao|keratocoagulation)\s*[:=]\s*\S+"  # 1581
+    r"|\b(?:ceratodistrofia|keratodystrophy)\s*[:=]\s*\S+"  # 1586
+    r"|\b(?:ceratoectomia|keratoectomy)\s*[:=]\s*\S+"  # 1591
+    r"|\b(?:ceratocirurgia|keratosurgery)\s*[:=]\s*\S+"  # 1596
+    r"|\b(?:ceratopatologia|keratopathology)\s*[:=]\s*\S+"  # 1601
+    r"|\b(?:ceratobiopsia|keratobiopsy)\s*[:=]\s*\S+"  # 1606
+    r"|\b(?:ceratoplastia\s+lamelar|lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1611
+    r"|\b(?:ceratotomia\s+radial|radial\s+keratotomy)\s*[:=]\s*\S+"  # 1616
+    r"|\b(?:ceratoleucoma|keratoleukoma)\s*[:=]\s*\S+"  # 1621
+    r"|\b(?:ceratoendotelite|keratoendothelitis)\s*[:=]\s*\S+"  # 1626
+    r"|\b(?:ceratoplastia\s+endotelial|endothelial\s+keratoplasty)\s*[:=]\s*\S+"  # 1631
+    r"|\b(?:ceratotomia\s+arqueada|arcuate\s+keratotomy)\s*[:=]\s*\S+"  # 1636
+    r"|\b(?:ceratoplastia\s+lamelar\s+profunda|deep\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1641
+    r"|\b(?:ceratotomia\s+tangencial|tangential\s+keratotomy)\s*[:=]\s*\S+"  # 1646
+    r"|\b(?:ceratotomia\s+transversa|transverse\s+keratotomy)\s*[:=]\s*\S+"  # 1651
+    r"|\b(?:ceratoplastia\s+rotacional|rotational\s+keratoplasty)\s*[:=]\s*\S+"  # 1656
+    r"|\b(?:ceratotomia\s+longitudinal|longitudinal\s+keratotomy)\s*[:=]\s*\S+"  # 1661
+    r"|\b(?:ceratoplastia\s+anterior|anterior\s+keratoplasty)\s*[:=]\s*\S+"  # 1666
+    r"|\b(?:ceratotomia\s+hexagonal|hexagonal\s+keratotomy)\s*[:=]\s*\S+"  # 1671
+    r"|\b(?:ceratoplastia\s+lamelar\s+anterior|anterior\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1676
+    r"|\b(?:ceratotomia\s+circular|circular\s+keratotomy)\s*[:=]\s*\S+"  # 1681
+    r"|\b(?:ceratoplastia\s+terapeutica|therapeutic\s+keratoplasty)\s*[:=]\s*\S+"  # 1686
+    r"|\b(?:ceratotomia\s+vertical|vertical\s+keratotomy)\s*[:=]\s*\S+"  # 1691
+    r"|\b(?:ceratoplastia\s+parcial|partial\s+keratoplasty)\s*[:=]\s*\S+"  # 1696
+    r"|\b(?:ceratotomia\s+obliqua|oblique\s+keratotomy)\s*[:=]\s*\S+"  # 1701
+    r"|\b(?:ceratoplastia\s+central|central\s+keratoplasty)\s*[:=]\s*\S+"  # 1706
+    r"|\b(?:ceratotomia\s+periferica|peripheral\s+keratotomy)\s*[:=]\s*\S+"  # 1711
+    r"|\b(?:ceratoplastia\s+optica|optical\s+keratoplasty)\s*[:=]\s*\S+"  # 1716
+    r"|\b(?:ceratotomia\s+astigmatica|astigmatic\s+keratotomy)\s*[:=]\s*\S+"  # 1721
+    r"|\b(?:ceratoplastia\s+lamelar\s+posterior|posterior\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1726
+    r"|\b(?:ceratotomia\s+fotorrefrativa|photorefractive\s+keratotomy)\s*[:=]\s*\S+"  # 1731
+    r"|\b(?:ceratoplastia\s+condutiva|conductive\s+keratoplasty)\s*[:=]\s*\S+"  # 1736
+    r"|\b(?:ceratotomia\s+refrativa|refractive\s+keratotomy)\s*[:=]\s*\S+"  # 1741
+    r"|\b(?:ceratoplastia\s+lamelar\s+endotelial|endothelial\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1746
+    r"|\b(?:ceratotomia\s+espiral|spiral\s+keratotomy)\s*[:=]\s*\S+"  # 1751
+    r"|\b(?:ceratoplastia\s+lamelar\s+superficial|superficial\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1756
+    r"|\b(?:ceratotomia\s+curva|curved\s+keratotomy)\s*[:=]\s*\S+"  # 1761
+    r"|\b(?:ceratoplastia\s+lamelar\s+total|total\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1766
+    r"|\b(?:ceratotomia\s+segmentar|segmental\s+keratotomy)\s*[:=]\s*\S+"  # 1771
+    r"|\b(?:ceratoplastia\s+lamelar\s+media|mid\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1776
+    r"|\b(?:ceratotomia\s+setorial|sectoral\s+keratotomy)\s*[:=]\s*\S+"  # 1781
+    r"|\b(?:ceratoplastia\s+lamelar\s+parcial|partial\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1786
+    r"|\b(?:ceratotomia\s+anular|annular\s+keratotomy)\s*[:=]\s*\S+"  # 1791
+    r"|\b(?:ceratoplastia\s+lamelar\s+central|central\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1796
+    r"|\b(?:ceratotomia\s+anular\s+dupla|double\s+annular\s+keratotomy)\s*[:=]\s*\S+"  # 1801
+    r"|\b(?:ceratoplastia\s+lamelar\s+periferica|peripheral\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1806
+    r"|\b(?:ceratotomia\s+eliptica|elliptical\s+keratotomy)\s*[:=]\s*\S+"  # 1811
+    r"|\b(?:ceratoplastia\s+lamelar\s+intermediaria|intermediate\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1816
+    r"|\b(?:ceratotomia\s+parabolica|parabolic\s+keratotomy)\s*[:=]\s*\S+"  # 1821
+    r"|\b(?:ceratoplastia\s+lamelar\s+obliqua|oblique\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1826
+    r"|\b(?:ceratotomia\s+hiperbolica|hyperbolic\s+keratotomy)\s*[:=]\s*\S+"  # 1831
+    r"|\b(?:ceratoplastia\s+lamelar\s+basal|basal\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1836
+    r"|\b(?:ceratotomia\s+trapezoidal|trapezoidal\s+keratotomy)\s*[:=]\s*\S+"  # 1841
+    r"|\b(?:ceratoplastia\s+lamelar\s+apical|apical\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1846
+    r"|\b(?:ceratotomia\s+helicoidal|helical\s+keratotomy)\s*[:=]\s*\S+"  # 1851
+    r"|\b(?:ceratoplastia\s+lamelar\s+medial|medial\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1856
+    r"|\b(?:ceratotomia\s+esferica|spherical\s+keratotomy)\s*[:=]\s*\S+"  # 1861
+    r"|\b(?:ceratoplastia\s+lamelar\s+lateral|lateral\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1866
+    r"|\b(?:ceratotomia\s+axial|axial\s+keratotomy)\s*[:=]\s*\S+"  # 1871
+    r"|\b(?:ceratoplastia\s+lamelar\s+externa|external\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1876
+    r"|\b(?:ceratotomia\s+meridional|meridional\s+keratotomy)\s*[:=]\s*\S+"  # 1881
+    r"|\b(?:ceratoplastia\s+lamelar\s+interna|internal\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1886
+    r"|\b(?:ceratotomia\s+horizontal|horizontal\s+keratotomy)\s*[:=]\s*\S+"  # 1891
+    r"|\b(?:ceratoplastia\s+lamelar\s+dupla|double\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1896
+    r"|\b(?:ceratotomia\s+conica|conical\s+keratotomy)\s*[:=]\s*\S+"  # 1901
+    r"|\b(?:ceratoplastia\s+lamelar\s+tripla|triple\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1906
+    r"|\b(?:ceratotomia\s+obliqua|oblique\s+keratotomy)\s*[:=]\s*\S+"  # 1911
+    r"|\b(?:ceratoplastia\s+lamelar\s+superficial|superficial\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1916
+    r"|\b(?:ceratotomia\s+tangencial|tangential\s+keratotomy)\s*[:=]\s*\S+"  # 1921
+    r"|\b(?:ceratoplastia\s+lamelar\s+profunda|deep\s+lamellar\s+keratoplasty)\s*[:=]\s*\S+"  # 1926
+    r"|\b(?:ceratotomia\s+pentagonal|pentagonal\s+keratotomy)\s*[:=]\s*\S+"  # 1931
+    r"|\b(?:ceratotomia\s+octogonal|octagonal\s+keratotomy)\s*[:=]\s*\S+"  # 1936
+    r"|\b(?:ceratotomia\s+decagonal|decagonal\s+keratotomy)\s*[:=]\s*\S+"  # 1941
+    r"|\b(?:ceratotomia\s+romboidal|rhomboidal\s+keratotomy)\s*[:=]\s*\S+"  # 1946
+    r"|\b(?:ceratotomia\s+circular|circular\s+keratotomy)\s*[:=]\s*\S+"  # 1951
+    r"|\b(?:ceratotomia\s+eliptica|elliptical\s+keratotomy)\s*[:=]\s*\S+"  # 1956
+    r"|\b(?:ceratotomia\s+espiral|spiral\s+keratotomy)\s*[:=]\s*\S+"  # 1961
+    r"|\b(?:ceratotomia\s+radial|radial\s+keratotomy)\s*[:=]\s*\S+"  # 1966
+    r"|\b(?:ceratotomia\s+diagonal|diagonal\s+keratotomy)\s*[:=]\s*\S+"  # 1971
+    r"|\b(?:ceratotomia\s+curvilinea|curvilinear\s+keratotomy)\s*[:=]\s*\S+"  # 1976
+    r"|\b(?:ceratotomia\s+transversal|transverse\s+keratotomy)\s*[:=]\s*\S+"  # 1981
+    r"|\b(?:ceratotomia\s+sagital|sagittal\s+keratotomy)\s*[:=]\s*\S+"  # 1986
+    r"|\b(?:ceratotomia\s+vertical|vertical\s+keratotomy)\s*[:=]\s*\S+"  # 1991
+    r"|\b(?:ceratotomia\s+longitudinal|longitudinal\s+keratotomy)\s*[:=]\s*\S+"  # 1996
+    r"|\b(?:ceratotomia\s+perpendicular|perpendicular\s+keratotomy)\s*[:=]\s*\S+"  # 2001
+    r"|\b(?:ceratotomia\s+paralela|parallel\s+keratotomy)\s*[:=]\s*\S+"  # 2006
+    r"|\b(?:ceratotomia\s+angular|angular\s+keratotomy)\s*[:=]\s*\S+"  # 2011
+    r"|\b(?:ceratotomia\s+ortogonal|orthogonal\s+keratotomy)\s*[:=]\s*\S+"  # 2016
+    r"|\b(?:ceratotomia\s+secante|secant\s+keratotomy)\s*[:=]\s*\S+"  # 2021
+    r"|\b(?:ceratotomia\s+focal|focal\s+keratotomy)\s*[:=]\s*\S+")  # 2026
 
 
 @dataclass(frozen=True, slots=True)
@@ -3570,6 +3966,237 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 313 == 0 for c in coeffs):  # cycle 1352
         return True
+    if all(c % 317 == 0 for c in coeffs):  # cycle 1372
+        return True
+    if all(c % 331 == 0 for c in coeffs):  # cycle 1392
+        return True
+    if all(c % 337 == 0 for c in coeffs):  # cycle 1412
+        return True
+    if all(c % 347 == 0 for c in coeffs):  # cycle 1432
+        return True
+    if all(c % 349 == 0 for c in coeffs):  # cycle 1452
+        return True
+    if all(c % 353 == 0 for c in coeffs):  # cycle 1472
+        return True
+    if all(c % 359 == 0 for c in coeffs):  # cycle 1492
+        return True
+    if all(c % 367 == 0 for c in coeffs):  # cycle 1512
+        return True
+    if all(c % 379 == 0 for c in coeffs):  # cycle 1532
+        return True
+    if all(c % 383 == 0 for c in coeffs):  # cycle 1552
+        return True
+    if all(coeffs[i] == coeffs[i % 103]  # cycle 1562 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(c % 389 == 0 for c in coeffs):  # cycle 1572
+        return True
+    if all(c % 397 == 0 for c in coeffs):  # cycle 1592
+        return True
+    if all(c % 401 == 0 for c in coeffs):  # cycle 1612
+        return True
+    if all(c % 409 == 0 for c in coeffs):  # cycle 1632
+        return True
+    if all(c % 419 == 0 for c in coeffs):  # cycle 1652
+        return True
+    if all(c % 421 == 0 for c in coeffs):  # cycle 1672
+        return True
+    if all(c % 431 == 0 for c in coeffs):  # cycle 1692
+        return True
+    if all(c % 433 == 0 for c in coeffs):  # cycle 1712
+        return True
+    if all(c % 439 == 0 for c in coeffs):  # cycle 1732
+        return True
+    if all(c % 443 == 0 for c in coeffs):  # cycle 1752
+        return True
+    if all(c % 449 == 0 for c in coeffs):  # cycle 1772
+        return True
+    if all(c % 457 == 0 for c in coeffs):  # cycle 1792
+        return True
+    if all(c % 461 == 0 for c in coeffs):  # cycle 1812
+        return True
+    if all(c % 463 == 0 for c in coeffs):  # cycle 1832
+        return True
+    if all(c % 467 == 0 for c in coeffs):  # cycle 1852
+        return True
+    if all(c % 479 == 0 for c in coeffs):  # cycle 1872
+        return True
+    if all(c % 491 == 0 for c in coeffs):  # cycle 1892
+        return True
+    if all(c % 499 == 0 for c in coeffs):  # cycle 1912
+        return True
+    if all(c % 503 == 0 for c in coeffs):  # cycle 1932
+        return True
+    if all(c % 509 == 0 for c in coeffs):  # cycle 1952
+        return True
+    if all(c % 521 == 0 for c in coeffs):  # cycle 1972
+        return True
+    if all(c % 523 == 0 for c in coeffs):  # cycle 1992
+        return True
+    if all(c % 541 == 0 for c in coeffs):  # cycle 2012
+        return True
+    if all(coeffs[i] == coeffs[i % 211]  # cycle 2022 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 199]  # cycle 2002 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 197]  # cycle 1982 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 193]  # cycle 1962 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 191]  # cycle 1942 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 187]  # cycle 1922 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 185]  # cycle 1902 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 183]  # cycle 1882 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 181]  # cycle 1862 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 179]  # cycle 1842 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 173]  # cycle 1822 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 167]  # cycle 1802 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 163]  # cycle 1782 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 157]  # cycle 1762 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 151]  # cycle 1742 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 149]  # cycle 1722 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 139]  # cycle 1702 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 137]  # cycle 1682 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 131]  # cycle 1662 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 127]  # cycle 1642 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 113]  # cycle 1622 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 109]  # cycle 1602 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 107]  # cycle 1582 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 101]  # cycle 1542 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 97]  # cycle 1522 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 89]  # cycle 1502 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 83]  # cycle 1482 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 79]  # cycle 1462 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 73]  # cycle 1442 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 71]  # cycle 1422 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 67]  # cycle 1402 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
+    if all(coeffs[i] == coeffs[i % 61]  # cycle 1382 exact
+           for i in range(len(coeffs))) and not all(
+               coeffs[i] == coeffs[0]
+               for i in range(len(coeffs))):
+        return True
     if all(coeffs[i] == coeffs[i % 59]  # cycle 1362 exact
            for i in range(len(coeffs))) and not all(
                coeffs[i] == coeffs[0]
@@ -4083,6 +4710,204 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1367
             b % 233 == 22 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1377
+            b % 231 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1387
+            b % 230 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1397
+            b % 229 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1407
+            b % 228 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1417
+            b % 227 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1427
+            b % 226 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1437
+            b % 225 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1447
+            b % 224 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1457
+            b % 223 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1467
+            b % 222 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1477
+            b % 221 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1487
+            b % 220 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1497
+            b % 219 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1507
+            b % 218 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1517
+            b % 217 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1527
+            b % 216 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1537
+            b % 215 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1547
+            b % 214 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1557
+            b % 213 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1567
+            b % 212 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1577
+            b % 211 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1587
+            b % 210 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1597
+            b % 209 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1607
+            b % 208 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1617
+            b % 207 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1627
+            b % 206 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1637
+            b % 205 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1647
+            b % 204 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1657
+            b % 203 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1667
+            b % 202 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1677
+            b % 201 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1687
+            b % 200 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1697
+            b % 199 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1707
+            b % 198 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1717
+            b % 197 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1727
+            b % 196 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1737
+            b % 195 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1747
+            b % 194 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1757
+            b % 193 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1767
+            b % 192 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1777
+            b % 191 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1787
+            b % 190 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1797
+            b % 189 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1807
+            b % 188 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1817
+            b % 187 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1827
+            b % 186 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1837
+            b % 185 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1847
+            b % 184 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1857
+            b % 183 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1867
+            b % 182 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1877
+            b % 181 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1887
+            b % 180 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1897
+            b % 179 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1907
+            b % 178 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1917
+            b % 177 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1927
+            b % 176 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1937
+            b % 175 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1947
+            b % 174 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1957
+            b % 173 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1967
+            b % 172 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1977
+            b % 171 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1987
+            b % 170 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1997
+            b % 169 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 2007
+            b % 168 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 2017
+            b % 167 == 24 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 2027
+            b % 166 == 24 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho

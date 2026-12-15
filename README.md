@@ -271,28 +271,33 @@ This is a goal, not a claim. No anonymity, privacy, or speed
 claim is made without a measurement on identical fixtures;
 a failed benchmark is recorded with the same prominence as
 a passing one, with the measured bottleneck attacked next.
-Current measured status (2026-12-14, cycles 1348-1367):
+Current measured status (2026-12-14, cycles 1388-1407):
 **the 95% bar FAILED on both components, re-measured on
-the same fixtures (two runs, shared CPU, extreme
-variance).** Network (who): direct echo 1308.2 / 776.5
-Mbps median vs 3 raw asyncio relays 88.0 / 108.9 Mbps
-= 0.067x / 0.140x and vs 3 splice-pipeline relays
-627.4 / 487.2 Mbps = 0.480x / 0.627x throughput; RTT
-p50 direct 0.053 / 0.038 ms vs asyncio 0.390 / 0.325 ms
-vs splice 0.151 / 0.156 ms. PIR (what): direct
-in-process fetch 0.0002-0.0003 ms median (timer floor)
-vs two-server PIR (N=1024, R=4096) 0.4999 / 0.8712 ms.
-Attack measured this cycle: a zero-copy splice(2)
-relay pipeline (socket->pipe->socket in threads, opt-in
-`--pipeline splice`, asyncio stays the default) beat
-the asyncio pipe 7.1x / 4.5x on median throughput with
-exact SHA-256 integrity, and still reached only
-0.48-0.63x of direct on this fixture. A full-PIR
-precompute plan was mixed (worse one run, better the
-other) and was not integrated; parallel A/B answers in
-threads measured much worse (GIL). Memory fixture:
-85.8 MiB RSS / 17.7 MiB heap, inside the pre-fixed
-128/64 MiB bar. Bounds: loopback, raw relay without
+the same fixtures (two runs, shared CPU).** Network
+(who): direct echo 4667.6 / 3663.1 Mbps median vs 3 raw
+asyncio relays 772.9 / 1034.0 Mbps = 0.166x / 0.282x, vs
+3 splice-pipeline relays 1084.8 / 1340.8 Mbps =
+0.232x / 0.366x and vs 3 splice relays without the
+per-chunk poll() (diagnostic only) 1716.1 / 1891.3 Mbps
+= 0.368x / 0.516x throughput; RTT p50 direct
+0.018 / 0.017 ms vs asyncio 0.288 / 0.169 ms vs splice
+0.088 / 0.093 ms vs no-poll 0.085 / 0.095 ms -- latency
+fails in every variant/run. PIR (what): direct
+in-process fetch 0.0004 ms median (timer floor) vs
+two-server PIR (N=1024, R=4096) 0.5239 ms, exact record
+in all repetitions. Attack measured this cycle: splice
+with 16 KiB chunks was worse than the current 64 KiB
+splice in both runs and was not integrated; removing
+the per-chunk poll() was 1.4-1.6x faster than the
+current splice, identifying poll() as a measured
+bottleneck, but that variant drops the idle timeout, so
+it was not integrated as measured -- the next attack is
+blocking splice with SO_RCVTIMEO for the idle timeout
+(verified locally: splice returns EAGAIN after the
+timeout). Splice stays opt-in (`--pipeline splice`),
+asyncio stays the default. Memory fixture: 57.2 MiB
+RSS / 17.8 MiB heap, inside the pre-fixed 128/64 MiB
+bar. Bounds: loopback, raw relay without
 crypto/anonymity, PIR in-process without network/TLS
 -- component numbers, not WAN or production claims.
 Full fixtures and verdicts are in

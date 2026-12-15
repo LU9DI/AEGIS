@@ -11872,6 +11872,4755 @@ class Cycles120To124Tests(unittest.TestCase):
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
 
+    def test_1368_surface_close_only_space(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        s.pin_tab(a); s.close_space(a)
+        self.assertEqual(s.spaces(), ())
+        self.assertEqual(s.tabs(), ())
+        self.assertIsNone(s.active_space)
+
+    def test_1369_offline_prediction_limit_negative(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=-1)
+        self.assertEqual(e.predict_next("aurix:alfa"),
+                         ("aurix:guia",))
+
+    def test_1370_namespace_short_fitoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafitoestratigrafia",
+             "phytostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaphytostratigraphy"),
+            "lojaphytostratigraphy")
+
+    def test_1371_overlay_ceratopatia_labelled(self):
+        self._overlay_bad(
+            ("ceratopatia: exemplo",
+             "keratopathy: exemplo"),
+            "a ceratopatia do personagem esta no livro")
+
+    def test_1372_pq_ml_kem_coeffs_multiple317(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [317 * ((37 * i) % 10 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1373_surface_pin_repeated_same_tab(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        t = s.pin_tab(a)
+        self.assertEqual(s.pin_tab(a), t)
+        self.assertEqual(s.tabs(), (t,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1374_offline_prefetch_predicted_depth0(self):
+        e, fonte = self._pipeline_engine()
+        calls = []
+        class Counting:
+            def fetch(self, ref):
+                calls.append(ref)
+                return fonte.fetch(ref)
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        with self.assertRaises(ValueError):
+            e.speculative_prefetch_predicted(
+                Counting(), "aurix:alfa", budget=1, depth=0)
+        self.assertEqual(calls, [])
+        self.assertEqual(e.refs(), ("aurix:guia",))
+
+    def test_1375_namespace_short_palinoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapalinoestratigrafia",
+             "palynostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojapalynostratigraphy"),
+            "lojapalynostratigraphy")
+
+    def test_1376_overlay_ceratomalacia_labelled(self):
+        self._overlay_bad(
+            ("ceratomalacia: exemplo",
+             "keratomalacia: exemplo"),
+            "a ceratomalacia do personagem esta no livro")
+
+    def test_1377_pq_ml_kem_rho_congruent24_mod231(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([255 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1378_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1379_offline_prediction_limit1_truncates(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(e.predict_next(
+            "aurix:guia", limit=1), ("aurix:gama",))
+        self.assertEqual(e.predict_next("aurix:guia"),
+                         ("aurix:gama", "aurix:beta"))
+
+    def test_1380_namespace_short_dendroestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadendroestratigrafia",
+             "dendrostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojadendrostratigraphy"),
+            "lojadendrostratigraphy")
+
+    def test_1381_overlay_ceratoplastia_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia: exemplo",
+             "keratoplasty: exemplo"),
+            "a ceratoplastia do personagem esta no livro")
+
+    def test_1382_pq_ml_kem_coeffs_period61(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(61)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 61]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1383_surface_open_same_ref_twice(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface()
+        a = s.open_space("loja.aegis")
+        b = s.open_space("loja.aegis")
+        self.assertNotEqual(a, b)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1384_offline_prediction_context_limit1(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia", limit=1),
+            ("aurix:gama",))
+
+    def test_1385_namespace_short_icnoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaicnoestratigrafia",
+             "ichnostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaichnostratigraphy"),
+            "lojaichnostratigraphy")
+
+    def test_1386_overlay_ceratoscopia_labelled(self):
+        self._overlay_bad(
+            ("ceratoscopia: exemplo",
+             "keratoscopy: exemplo"),
+            "a ceratoscopia do personagem esta no livro")
+
+    def test_1387_pq_ml_kem_rho_congruent24_mod230(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([254 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1388_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1389_offline_prediction_unknown_empty(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        self.assertEqual(
+            e.predict_next("aurix:desconhecido"), ())
+
+    def test_1390_namespace_short_tefroestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatefroestratigrafia",
+             "tephrostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojatephrostratigraphy"),
+            "lojatephrostratigraphy")
+
+    def test_1391_overlay_ceratometria_labelled(self):
+        self._overlay_bad(
+            ("ceratometria: exemplo",
+             "keratometry: exemplo"),
+            "a ceratometria do personagem esta no livro")
+
+    def test_1392_pq_ml_kem_coeffs_multiple331(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [331 * ((37 * i) % 10 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1393_surface_focus_active_idempotent(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.focus(a); s.focus(a)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1394_offline_prediction_limit0(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=0)
+        self.assertEqual(e.predict_next("aurix:alfa"),
+                         ("aurix:guia",))
+
+    def test_1395_namespace_short_osteoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaosteoestratigrafia",
+             "osteostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaosteostratigraphy"),
+            "lojaosteostratigraphy")
+
+    def test_1396_overlay_ceratocele_labelled(self):
+        self._overlay_bad(
+            ("ceratocele: exemplo", "keratocele: exemplo"),
+            "a ceratocele do personagem esta no livro")
+
+    def test_1397_pq_ml_kem_rho_congruent24_mod229(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([253 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1398_surface_pin_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.pin_tab(9999)
+        self.assertEqual(s.tabs(), ())
+        self.assertEqual(s.active_space, a)
+
+    def test_1399_offline_prediction_context_fallback(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(e.predict_next_context(
+            "aurix:desconhecido", "aurix:guia"),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1400_namespace_short_micoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamicoestratigrafia",
+             "mycostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojamycostratigraphy"),
+            "lojamycostratigraphy")
+
+    def test_1401_overlay_ceratotomia_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia: exemplo", "keratotomy: exemplo"),
+            "a ceratotomia do personagem esta no livro")
+
+    def test_1402_pq_ml_kem_coeffs_period67(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(67)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 67]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1403_surface_partition_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1404_offline_prefetch_budget0_no_fetch(self):
+        e, fonte = self._pipeline_engine()
+        calls = []
+        class Counting:
+            def fetch(self, ref):
+                calls.append(ref)
+                return fonte.fetch(ref)
+        with self.assertRaises(ValueError):
+            e.speculative_prefetch(
+                Counting(), ("aurix:gama",), budget=0)
+        self.assertEqual(calls, [])
+
+    def test_1405_namespace_short_limnoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metalimnoestratigrafia",
+             "limnostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojalimnostratigraphy"),
+            "lojalimnostratigraphy")
+
+    def test_1406_overlay_ceratectomia_labelled(self):
+        self._overlay_bad(
+            ("ceratectomia: exemplo",
+             "keratectomy: exemplo"),
+            "a ceratectomia do personagem esta no livro")
+
+    def test_1407_pq_ml_kem_rho_congruent24_mod228(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([252 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1408_surface_unpin_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.unpin_tab(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.tabs(), ())
+
+    def test_1409_offline_prediction_limit1(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=1),
+            ("aurix:gama",))
+
+    def test_1410_namespace_short_magnetoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamagnetoestratigrafia",
+             "magnetostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojamagnetostratigraphy"),
+            "lojamagnetostratigraphy")
+
+    def test_1411_overlay_ceratolise_labelled(self):
+        self._overlay_bad(
+            ("ceratolise: exemplo", "keratolysis: exemplo"),
+            "a ceratolise do personagem esta no livro")
+
+    def test_1412_pq_ml_kem_coeffs_multiple337(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [337 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1413_surface_pin_idempotent(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        self.assertEqual(s.pin_tab(a), s.pin_tab(a))
+        self.assertEqual(len(s.tabs()), 1)
+
+    def test_1414_offline_prediction_repeat_no_dup(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        self.assertEqual(e.predict_next("aurix:alfa"),
+                         ("aurix:guia",))
+
+    def test_1415_namespace_short_atmoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaatmoestratigrafia",
+             "atmostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaatmostratigraphy"),
+            "lojaatmostratigraphy")
+
+    def test_1416_overlay_ceratorrafia_labelled(self):
+        self._overlay_bad(
+            ("ceratorrafia: exemplo",
+             "keratorrhaphy: exemplo"),
+            "a ceratorrafia do personagem esta no livro")
+
+    def test_1417_pq_ml_kem_rho_congruent24_mod227(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([251 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1418_surface_unpin_removes_only_tab(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        s.pin_tab(a); s.unpin_tab(a)
+        self.assertEqual(s.tabs(), ())
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1419_offline_prediction_both_unknown_empty(self):
+        e, _ = self._pipeline_engine()
+        self.assertEqual(e.predict_next_context(
+            "aurix:desconhecido", "aurix:ninguem"), ())
+
+    def test_1420_namespace_short_astroestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaastroestratigrafia",
+             "astrostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaastrostratigraphy"),
+            "lojaastrostratigraphy")
+
+    def test_1421_overlay_ceratectasia_labelled(self):
+        self._overlay_bad(
+            ("ceratectasia: exemplo",
+             "keratectasia: exemplo"),
+            "a ceratectasia do personagem esta no livro")
+
+    def test_1422_pq_ml_kem_coeffs_period71(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(71)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 71]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1423_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(9999)
+        self.assertEqual(s.active_space, a)
+
+    def test_1424_offline_prediction_limit_above(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        self.assertEqual(
+            e.predict_next("aurix:alfa", limit=64),
+            ("aurix:guia",))
+
+    def test_1425_namespace_short_helioestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahelioestratigrafia",
+             "heliostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaheliostratigraphy"),
+            "lojaheliostratigraphy")
+
+    def test_1426_overlay_ceratoglobo_labelled(self):
+        self._overlay_bad(
+            ("ceratoglobo: exemplo", "keratoglobus: exemplo"),
+            "o ceratoglobo do personagem esta no livro")
+
+    def test_1427_pq_ml_kem_rho_congruent24_mod226(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([250 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1428_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1429_offline_prediction_limit2(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=2),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1430_namespace_short_selenoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaselenoestratigrafia",
+             "selenostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaselenostratigraphy"),
+            "lojaselenostratigraphy")
+
+    def test_1431_overlay_ceratopigmentacao_labelled(self):
+        self._overlay_bad(
+            ("ceratopigmentacao: exemplo",
+             "keratopigmentation: exemplo"),
+            "a ceratopigmentacao do personagem esta no livro")
+
+    def test_1432_pq_ml_kem_coeffs_multiple347(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [347 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1433_surface_focus_switches_active(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        s.focus(a)
+        self.assertEqual(s.active_space, a)
+        self.assertEqual(s.spaces(), (a, b))
+
+    def test_1434_offline_prediction_frequency_wins(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:beta")
+        e.record_navigation("aurix:alfa", "aurix:beta")
+        e.record_navigation("aurix:alfa", "aurix:gama")
+        self.assertEqual(e.predict_next("aurix:alfa"),
+                         ("aurix:beta", "aurix:gama"))
+
+    def test_1435_namespace_short_cosmoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacosmoestratigrafia",
+             "cosmostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojacosmostratigraphy"),
+            "lojacosmostratigraphy")
+
+    def test_1436_overlay_ceratoprotese_labelled(self):
+        self._overlay_bad(
+            ("ceratoprotese: exemplo",
+             "keratoprosthesis: exemplo"),
+            "a ceratoprotese do personagem esta no livro")
+
+    def test_1437_pq_ml_kem_rho_congruent24_mod225(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([249 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1438_surface_close_inactive_keeps_active(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        s.focus(a); s.close_space(b)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1439_offline_prediction_context2_exact(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:alfa", "aurix:guia")
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:delta", "aurix:guia")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia"), ("aurix:beta",))
+        self.assertEqual(e.predict_next("aurix:guia"),
+                         ("aurix:gama", "aurix:beta"))
+
+    def test_1440_namespace_short_exoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaexoestratigrafia",
+             "exostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaexostratigraphy"),
+            "lojaexostratigraphy")
+
+    def test_1441_overlay_ceratocentese_labelled(self):
+        self._overlay_bad(
+            ("ceratocentese: exemplo",
+             "keratocentesis: exemplo"),
+            "a ceratocentese do personagem esta no livro")
+
+    def test_1442_pq_ml_kem_coeffs_period73(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(73)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 73]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1443_surface_partition_distinct(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        self.assertNotEqual(s.partition(a), s.partition(b))
+        self.assertEqual(s.partition(a), s.partition(a))
+
+    def test_1444_offline_prediction_limit_bool(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=True)
+
+    def test_1445_namespace_short_endoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaendoestratigrafia",
+             "endostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaendostratigraphy"),
+            "lojaendostratigraphy")
+
+    def test_1446_overlay_ceratoplastia_penetrante(self):
+        self._overlay_bad(
+            ("ceratoplastia penetrante: exemplo",
+             "penetrating keratoplasty: exemplo"),
+            "a ceratoplastia penetrante esta no livro")
+
+    def test_1447_pq_ml_kem_rho_congruent24_mod224(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([248 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1448_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1449_offline_prediction_limit1(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=1),
+            ("aurix:gama",))
+
+    def test_1450_namespace_short_neuroestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaneuroestratigrafia",
+             "neurostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaneurostratigraphy"),
+            "lojaneurostratigraphy")
+
+    def test_1451_overlay_ceratoesclerite_labelled(self):
+        self._overlay_bad(
+            ("ceratoesclerite: exemplo",
+             "keratoscleritis: exemplo"),
+            "a ceratoesclerite do personagem esta no livro")
+
+    def test_1452_pq_ml_kem_coeffs_multiple349(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [349 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1453_surface_partition_unknown(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(9999)
+
+    def test_1454_offline_prediction_unknown_empty(self):
+        e, _ = self._pipeline_engine()
+        self.assertEqual(e.predict_next("aurix:nada"), ())
+
+    def test_1455_namespace_short_microestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamicroestratigrafia",
+             "microstratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojamicrostratigraphy"),
+            "lojamicrostratigraphy")
+
+    def test_1456_overlay_ceratouveite_labelled(self):
+        self._overlay_bad(
+            ("ceratouveite: exemplo",
+             "keratouveitis: exemplo"),
+            "a ceratouveite do personagem esta no livro")
+
+    def test_1457_pq_ml_kem_rho_congruent24_mod223(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([247 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1458_surface_close_active_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        c = s.open_space("guia.aegis")
+        s.focus(b); s.close_space(b)
+        self.assertEqual(s.spaces(), (a, c))
+        self.assertEqual(s.active_space, a)
+
+    def test_1459_offline_prediction_context_fallback(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(e.predict_next_context(
+            "aurix:delta", "aurix:guia"),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1460_namespace_short_megaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamegaestratigrafia",
+             "megastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojamegastratigraphy"),
+            "lojamegastratigraphy")
+
+    def test_1461_overlay_ceratoirite_labelled(self):
+        self._overlay_bad(
+            ("ceratoirite: exemplo",
+             "keratoiritis: exemplo"),
+            "a ceratoirite do personagem esta no livro")
+
+    def test_1462_pq_ml_kem_coeffs_period79(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(79)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 79]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1463_surface_three_spaces_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        c = s.open_space("guia.aegis")
+        self.assertEqual(s.spaces(), (a, b, c))
+        self.assertEqual(s.active_space, c)
+
+    def test_1464_offline_prediction_limit65(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=65)
+
+    def test_1465_namespace_short_nanoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metananoestratigrafia",
+             "nanostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojananoestratigrafia"),
+            "lojananoestratigrafia")
+
+    def test_1466_overlay_ceratoneurite_labelled(self):
+        self._overlay_bad(
+            ("ceratoneurite: exemplo",
+             "keratoneuritis: exemplo"),
+            "a ceratoneurite do personagem esta no livro")
+
+    def test_1467_pq_ml_kem_rho_congruent24_mod222(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([246 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1468_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1469_offline_prediction_limit2(self):
+        e, _ = self._pipeline_engine()
+        for t in ("aurix:beta", "aurix:gama", "aurix:delta"):
+            e.record_navigation("aurix:guia", t)
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=2),
+            ("aurix:delta", "aurix:gama"))
+
+    def test_1470_namespace_short_picoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapicoestratigrafia",
+             "picostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojapicostratigraphy"),
+            "lojapicostratigraphy")
+
+    def test_1471_overlay_ceratoestafiloma_labelled(self):
+        self._overlay_bad(
+            ("ceratoestafiloma: exemplo",
+             "keratostaphyloma: exemplo"),
+            "o ceratoestafiloma do personagem esta no livro")
+
+    def test_1472_pq_ml_kem_coeffs_multiple353(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [353 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1473_surface_focus_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        s.focus(a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, a)
+
+    def test_1474_offline_prediction_limit0(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=0)
+
+    def test_1475_namespace_short_femtoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafemtoestratigrafia",
+             "femtostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojafemtostratigraphy"),
+            "lojafemtostratigraphy")
+
+    def test_1476_overlay_ceratofaquia_labelled(self):
+        self._overlay_bad(
+            ("ceratofaquia: exemplo",
+             "keratophakia: exemplo"),
+            "a ceratofaquia do personagem esta no livro")
+
+    def test_1477_pq_ml_kem_rho_congruent24_mod221(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([245 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1478_surface_partitions_distinct(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        self.assertEqual(s.partition(a), "partition-1")
+        self.assertEqual(s.partition(b), "partition-2")
+
+    def test_1479_offline_prediction_frequency_wins(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        e.record_navigation("aurix:guia", "aurix:beta")
+        self.assertEqual(
+            e.predict_next("aurix:guia"),
+            ("aurix:beta", "aurix:gama"))
+
+    def test_1480_namespace_short_attoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaattoestratigrafia",
+             "attostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaattostratigraphy"),
+            "lojaattostratigraphy")
+
+    def test_1481_overlay_ceratomileuse_labelled(self):
+        self._overlay_bad(
+            ("ceratomileuse: exemplo",
+             "keratomileusis: exemplo"),
+            "a ceratomileuse do personagem esta no livro")
+
+    def test_1482_pq_ml_kem_coeffs_period83(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(83)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 83]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1483_surface_close_nonactive_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        c = s.open_space("guia.aegis")
+        s.close_space(a)
+        self.assertEqual(s.spaces(), (b, c))
+        self.assertEqual(s.active_space, c)
+
+    def test_1484_offline_prediction_limit_bool(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=True)
+
+    def test_1485_namespace_short_zeptoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metazeptoestratigrafia",
+             "zeptostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojazeptoestratigrafia"),
+            "lojazeptoestratigrafia")
+
+    def test_1486_overlay_ceratoepitelio_labelled(self):
+        self._overlay_bad(
+            ("ceratoepitelio: exemplo",
+             "keratoepithelium: exemplo"),
+            "o ceratoepitelio do personagem esta no livro")
+
+    def test_1487_pq_ml_kem_rho_congruent24_mod220(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([244 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1488_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1489_offline_prediction_limit1(self):
+        e, _ = self._pipeline_engine()
+        for t in ("aurix:beta", "aurix:gama"):
+            e.record_navigation("aurix:guia", t)
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=1),
+            ("aurix:gama",))
+
+    def test_1490_namespace_short_yoctoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metayoctoestratigrafia",
+             "yoctostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojayoctostratigraphy"),
+            "lojayoctostratigraphy")
+
+    def test_1491_overlay_ceratoacantoma_labelled(self):
+        self._overlay_bad(
+            ("ceratoacantoma: exemplo",
+             "keratoacanthoma: exemplo"),
+            "o ceratoacantoma do personagem esta no livro")
+
+    def test_1492_pq_ml_kem_coeffs_multiple359(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [359 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1493_surface_partition_unknown(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(9999)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1494_offline_prediction_limit65(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=65)
+
+    def test_1495_namespace_short_rontoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metarontoestratigrafia",
+             "rontostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojarontostratigraphy"),
+            "lojarontostratigraphy")
+
+    def test_1496_overlay_ceratodermia_labelled(self):
+        self._overlay_bad(
+            ("ceratodermia: exemplo",
+             "keratoderma: exemplo"),
+            "a ceratodermia do personagem esta no livro")
+
+    def test_1497_pq_ml_kem_rho_congruent24_mod219(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([243 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1498_surface_close_active_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        s.focus(a); s.close_space(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1499_offline_prediction_recency_tiebreak(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        e.record_navigation("aurix:guia", "aurix:gama")
+        self.assertEqual(
+            e.predict_next("aurix:guia"),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1500_namespace_short_quectoestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquectoestratigrafia",
+             "quectostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaquectostratigraphy"),
+            "lojaquectostratigraphy")
+
+    def test_1501_overlay_ceratoectasia_labelled(self):
+        self._overlay_bad(
+            ("ceratoectasia: exemplo",
+             "keratectasia: exemplo"),
+            "a ceratoectasia do personagem esta no livro")
+
+    def test_1502_pq_ml_kem_coeffs_period89(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(89)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 89]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1503_surface_focus_bool(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(True)
+        self.assertEqual(s.active_space, a)
+
+    def test_1504_offline_prediction_limit_negative(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=-1)
+
+    def test_1505_namespace_short_gigaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metagigaestratigrafia",
+             "gigastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojagigastratigraphy"),
+            "lojagigastratigraphy")
+
+    def test_1506_overlay_ceratodermite_labelled(self):
+        self._overlay_bad(
+            ("ceratodermite: exemplo",
+             "keratodermatitis: exemplo"),
+            "a ceratodermite do personagem esta no livro")
+
+    def test_1507_pq_ml_kem_rho_congruent24_mod218(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([242 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1508_surface_partition_bool_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(True)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1509_offline_prediction_limit_bool(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=True)
+
+    def test_1510_namespace_short_teraestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metateraestratigrafia",
+             "terastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaterastratigraphy"),
+            "lojaterastratigraphy")
+
+    def test_1511_overlay_ceratofibrose_labelled(self):
+        self._overlay_bad(
+            ("ceratofibrose: exemplo",
+             "keratofibrosis: exemplo"),
+            "a ceratofibrose do personagem esta no livro")
+
+    def test_1512_pq_ml_kem_coeffs_multiple367(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [367 * ((37 * i) % 9 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1513_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(9999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1514_offline_prediction_limit_float(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=2.0)
+
+    def test_1515_namespace_short_petaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapetaestratigrafia",
+             "petastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojapetastratigraphy"),
+            "lojapetastratigraphy")
+
+    def test_1516_overlay_ceratoleucoderma_labelled(self):
+        self._overlay_bad(
+            ("ceratoleucoderma: exemplo",
+             "keratoleukoderma: exemplo"),
+            "o ceratoleucoderma do personagem esta no livro")
+
+    def test_1517_pq_ml_kem_rho_congruent24_mod217(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([241 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1518_surface_focus_exact_order(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis"); s.focus(a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, a)
+
+    def test_1519_offline_prediction_frequency_wins(self):
+        e, _ = self._pipeline_engine()
+        for t in ("aurix:beta", "aurix:beta", "aurix:gama"):
+            e.record_navigation("aurix:guia", t)
+        self.assertEqual(
+            e.predict_next("aurix:guia"),
+            ("aurix:beta", "aurix:gama"))
+
+    def test_1520_namespace_short_exaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaexaestratigrafia",
+             "exastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaexastratigraphy"),
+            "lojaexastratigraphy")
+
+    def test_1521_overlay_ceratoneoplasia_labelled(self):
+        self._overlay_bad(
+            ("ceratoneoplasia: exemplo",
+             "keratoneoplasia: exemplo"),
+            "a ceratoneoplasia do personagem esta no livro")
+
+    def test_1522_pq_ml_kem_coeffs_period97(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(97)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 97]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1523_surface_partitions_distinct_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        self.assertEqual(
+            (s.partition(a), s.partition(b)),
+            ("partition-1", "partition-2"))
+
+    def test_1524_offline_prediction_limit64(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=64),
+            ("aurix:beta",))
+
+    def test_1525_namespace_short_zettaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metazettaestratigrafia",
+             "zettastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojazettastratigraphy"),
+            "lojazettastratigraphy")
+
+    def test_1526_overlay_ceratodisplasia_labelled(self):
+        self._overlay_bad(
+            ("ceratodisplasia: exemplo",
+             "keratodysplasia: exemplo"),
+            "a ceratodisplasia do personagem esta no livro")
+
+    def test_1527_pq_ml_kem_rho_congruent24_mod216(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([240 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1528_surface_partition_float_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(1.0)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1529_offline_prediction_limit_zero(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=0)
+
+    def test_1530_namespace_short_yottaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metayottaestratigrafia",
+             "yottastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojayottastratigraphy"),
+            "lojayottastratigraphy")
+
+    def test_1531_overlay_ceratose_labelled(self):
+        self._overlay_bad(
+            ("ceratose: exemplo",
+             "keratosis: exemplo"),
+            "a ceratose do personagem esta no livro")
+
+    def test_1532_pq_ml_kem_coeffs_multiple379(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [379 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1533_surface_focus_float_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(1.0)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1534_offline_prediction_limit65(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=65)
+
+    def test_1535_namespace_short_ronnaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaronnaestratigrafia",
+             "ronnastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaronnastratigraphy"),
+            "lojaronnastratigraphy")
+
+    def test_1536_overlay_ceratossarcoma_labelled(self):
+        self._overlay_bad(
+            ("ceratossarcoma: exemplo",
+             "keratosarcoma: exemplo"),
+            "o ceratossarcoma do personagem esta no livro")
+
+    def test_1537_pq_ml_kem_rho_congruent24_mod215(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([239 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1538_surface_close_nonactive_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis"); s.focus(b)
+        s.close_space(a)
+        self.assertEqual(s.spaces(), (b,))
+        self.assertEqual(s.active_space, b)
+
+    def test_1539_offline_prediction_recency_tiebreak(self):
+        e, _ = self._pipeline_engine()
+        for t in ("aurix:beta", "aurix:gama"):
+            e.record_navigation("aurix:guia", t)
+        self.assertEqual(
+            e.predict_next("aurix:guia"),
+            ("aurix:gama", "aurix:beta"))
+
+    def test_1540_namespace_short_quettaestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquettaestratigrafia",
+             "quettastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaquettastratigraphy"),
+            "lojaquettastratigraphy")
+
+    def test_1541_overlay_ceratopapiloma_labelled(self):
+        self._overlay_bad(
+            ("ceratopapiloma: exemplo",
+             "keratopapilloma: exemplo"),
+            "o ceratopapiloma do personagem esta no livro")
+
+    def test_1542_pq_ml_kem_coeffs_period101(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(101)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 101]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1543_surface_three_spaces_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        c = s.open_space("guia.aegis")
+        self.assertEqual(s.spaces(), (a, b, c))
+        self.assertEqual(s.active_space, c)
+
+    def test_1544_offline_prediction_limit1(self):
+        e, _ = self._pipeline_engine()
+        for t in ("aurix:beta", "aurix:gama"):
+            e.record_navigation("aurix:guia", t)
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=1),
+            ("aurix:gama",))
+
+    def test_1545_namespace_short_kiloestratigrafia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metakiloestratigrafia",
+             "kilostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojakilostratigraphy"),
+            "lojakilostratigraphy")
+
+    def test_1546_overlay_ceratoxantoma_labelled(self):
+        self._overlay_bad(
+            ("ceratoxantoma: exemplo",
+             "keratoxanthoma: exemplo"),
+            "o ceratoxantoma do personagem esta no livro")
+
+    def test_1547_pq_ml_kem_rho_congruent24_mod214(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([238 if pat[i] else 24 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1548_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1549_offline_prediction_limit_negative(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=-1)
+
+    def test_1550_namespace_short_hecto(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahectoestratigrafia",
+             "hectostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojahectostratigraphy"),
+            "lojahectostratigraphy")
+
+    def test_1551_overlay_ceratograma_labelled(self):
+        self._overlay_bad(
+            ("ceratograma: exemplo", "keratogram: exemplo"),
+            "o ceratograma do personagem esta no livro")
+
+    def test_1552_pq_ml_kem_coeffs_multiple383(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [383 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1553_surface_focus_exact_order(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis"); s.focus(a)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, a)
+
+    def test_1554_offline_prediction_limit_float(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=2.0)
+
+    def test_1555_namespace_short_deca(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadecaestratigrafia",
+             "decastratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojadecastratigraphy"),
+            "lojadecastratigraphy")
+
+    def test_1556_overlay_ceratografia_labelled(self):
+        self._overlay_bad(
+            ("ceratografia: exemplo", "keratography: exemplo"),
+            "a ceratografia do personagem esta no livro")
+
+    def test_1557_pq_ml_kem_rho_congruent24_mod213(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([237 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1558_surface_partitions_distinct_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis")
+        self.assertEqual(
+            (s.partition(a), s.partition(b)),
+            ("partition-1", "partition-2"))
+
+    def test_1559_offline_prediction_limit64(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:beta")
+        self.assertEqual(
+            e.predict_next("aurix:guia", limit=64),
+            ("aurix:beta",))
+
+    def test_1560_namespace_short_deci(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadeciestratigrafia",
+             "decistratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojadecistratigraphy"),
+            "lojadecistratigraphy")
+
+    def test_1561_overlay_ceratossomia_labelled(self):
+        self._overlay_bad(
+            ("ceratossomia: exemplo", "keratosomy: exemplo"),
+            "a ceratossomia do personagem esta no livro")
+
+    def test_1562_pq_ml_kem_coeffs_period103(self):
+        pat = [(103 + 977 * i + 37 * i * i) % 3329
+               for i in range(103)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 103]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1563_surface_partition_none_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(None)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1564_offline_prediction_unknown_empty(self):
+        e, _ = self._pipeline_engine()
+        self.assertEqual(e.predict_next("aurix:nada"), ())
+
+    def test_1565_namespace_short_centi(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacentiestratigrafia",
+             "centistratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojacentistratigraphy"),
+            "lojacentistratigraphy")
+
+    def test_1566_overlay_ceratofonia_labelled(self):
+        self._overlay_bad(
+            ("ceratofonia: exemplo", "keratophony: exemplo"),
+            "a ceratofonia do personagem esta no livro")
+
+    def test_1567_pq_ml_kem_rho_congruent24_mod212(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([236 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1568_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1569_offline_prediction_limit0(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=0)
+
+    def test_1570_namespace_short_mili(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamiliestratigrafia",
+             "millistratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojamillistratigraphy"),
+            "lojamillistratigraphy")
+
+    def test_1571_overlay_ceratopuntura_labelled(self):
+        self._overlay_bad(
+            ("ceratopuntura: exemplo",
+             "keratopuncture: exemplo"),
+            "a ceratopuntura do personagem esta no livro")
+
+    def test_1572_pq_ml_kem_coeffs_multiple389(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [389 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1573_surface_close_nonactive_exact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("banco.aegis"); s.focus(a)
+        s.close_space(b)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1574_offline_prediction_limit_bool(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=True)
+
+    def test_1575_namespace_short_kiloestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metakiloestratologia",
+             "kilostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojakilostratology"),
+            "lojakilostratology")
+
+    def test_1576_overlay_ceratoabrasao_labelled(self):
+        self._overlay_bad(
+            ("ceratoabrasao: exemplo",
+             "keratoabrasion: exemplo"),
+            "a ceratoabrasao do personagem esta no livro")
+
+    def test_1577_pq_ml_kem_rho_congruent24_mod211(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([235 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1578_surface_partition_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(999)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1579_offline_prediction_limit65(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=65)
+
+    def test_1580_namespace_short_hectoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahectoestratologia",
+             "hectostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahectostratology"),
+            "lojahectostratology")
+
+    def test_1581_overlay_ceratocoagulacao_labelled(self):
+        self._overlay_bad(
+            ("ceratocoagulacao: exemplo",
+             "keratocoagulation: exemplo"),
+            "a ceratocoagulacao esta no livro")
+
+    def test_1582_pq_ml_kem_coeffs_period107(self):
+        pat = [(107 + 977 * i + 37 * i * i) % 3329
+               for i in range(107)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 107]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1583_surface_focus_none_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(None)
+        self.assertEqual(s.active_space, a)
+
+    def test_1584_offline_prediction_limit_str(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit="2")
+
+    def test_1585_namespace_short_decaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadecaestratologia",
+             "decastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojadecastratology"),
+            "lojadecastratology")
+
+    def test_1586_overlay_ceratodistrofia_labelled(self):
+        self._overlay_bad(
+            ("ceratodistrofia: exemplo",
+             "keratodystrophy: exemplo"),
+            "a ceratodistrofia do personagem esta no livro")
+
+    def test_1587_pq_ml_kem_rho_congruent24_mod210(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([234 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1588_surface_focus_str_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus("loja")
+        self.assertEqual(s.active_space, a)
+
+    def test_1589_offline_prediction_limit_neg1(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=-1)
+
+    def test_1590_namespace_short_megaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamegaestratologia", "megastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamegastratology"), "lojamegastratology")
+
+    def test_1591_overlay_ceratoectomia_labelled(self):
+        self._overlay_bad(
+            ("ceratoectomia: exemplo", "keratoectomy: exemplo"),
+            "a ceratoectomia do personagem esta no livro")
+
+    def test_1592_pq_ml_kem_coeffs_multiple397(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [397 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1593_surface_close_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(999)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1594_offline_prediction_limit_float(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=2.0)
+
+    def test_1595_namespace_short_gigaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metagigaestratologia", "gigastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojagigastratology"), "lojagigastratology")
+
+    def test_1596_overlay_ceratocirurgia_labelled(self):
+        self._overlay_bad(
+            ("ceratocirurgia: exemplo", "keratosurgery: exemplo"),
+            "a ceratocirurgia do personagem esta no livro")
+
+    def test_1597_pq_ml_kem_rho_congruent24_mod209(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([233 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1598_surface_partition_none_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(None)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1599_offline_prediction_limit_none(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=None)
+
+    def test_1600_namespace_short_teraestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metateraestratologia", "terastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaterastratology"), "lojaterastratology")
+
+    def test_1601_overlay_ceratopatologia_labelled(self):
+        self._overlay_bad(
+            ("ceratopatologia: exemplo", "keratopathology: exemplo"),
+            "a ceratopatologia do personagem esta no livro")
+
+    def test_1602_pq_ml_kem_coeffs_period109(self):
+        pat = [(109 + 977 * i + 37 * i * i) % 3329
+               for i in range(109)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 109]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1603_surface_focus_bool_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(True)
+        self.assertEqual(s.active_space, a)
+
+    def test_1604_offline_prediction_limit_list(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=[2])
+
+    def test_1605_namespace_short_petaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapetaestratologia", "petastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapetastratology"), "lojapetastratology")
+
+    def test_1606_overlay_ceratobiopsia_labelled(self):
+        self._overlay_bad(
+            ("ceratobiopsia: exemplo", "keratobiopsy: exemplo"),
+            "a ceratobiopsia do personagem esta no livro")
+
+    def test_1607_pq_ml_kem_rho_congruent24_mod208(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([232 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1608_surface_focus_unknown_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(999)
+        self.assertEqual(s.active_space, a)
+
+    def test_1609_offline_prediction_limit_tuple(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=(2,))
+
+    def test_1610_namespace_short_exaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaexaestratologia", "exastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaexastratology"), "lojaexastratology")
+
+    def test_1611_overlay_ceratoplastia_lamelar_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar: exemplo",
+             "lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar do personagem esta no livro")
+
+    def test_1612_pq_ml_kem_coeffs_multiple401(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [401 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1613_surface_close_bool_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(True)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1614_offline_prediction_limit_dict(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit={2: 2})
+
+    def test_1615_namespace_short_zettaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metazettaestratologia", "zettastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojazettastratology"),
+            "lojazettastratology")
+
+    def test_1616_overlay_ceratotomia_radial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia radial: exemplo",
+             "radial keratotomy: exemplo"),
+            "a ceratotomia radial do personagem esta no livro")
+
+    def test_1617_pq_ml_kem_rho_congruent24_mod207(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([231 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1618_surface_partition_str_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition("loja")
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1619_offline_prediction_limit_set(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit={2})
+
+    def test_1620_namespace_short_yottaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metayottaestratologia", "yottastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojayottastratology"),
+            "lojayottastratology")
+
+    def test_1621_overlay_ceratoleucoma_labelled(self):
+        self._overlay_bad(
+            ("ceratoleucoma: exemplo", "keratoleukoma: exemplo"),
+            "o ceratoleucoma do personagem esta no livro")
+
+    def test_1622_pq_ml_kem_coeffs_period113(self):
+        pat = [(113 + 977 * i + 37 * i * i) % 3329
+               for i in range(113)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 113]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1623_surface_focus_float_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(1.0)
+        self.assertEqual(s.active_space, a)
+
+    def test_1624_offline_prediction_limit_bytes(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=b"2")
+
+    def test_1625_namespace_short_ronnaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaronnaestratologia", "ronnastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaronnastratology"),
+            "lojaronnastratology")
+
+    def test_1626_overlay_ceratoendotelite_labelled(self):
+        self._overlay_bad(
+            ("ceratoendotelite: exemplo",
+             "keratoendothelitis: exemplo"),
+            "a ceratoendotelite do personagem esta no livro")
+
+    def test_1627_pq_ml_kem_rho_congruent24_mod206(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([230 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1628_surface_close_float_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(1.0)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1629_offline_prediction_limit_frozenset(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=frozenset({2}))
+
+    def test_1630_namespace_short_quettaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquettaestratologia", "quettastratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaquettastratology"), "lojaquettastratology")
+
+    def test_1631_overlay_ceratoplastia_endotelial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia endotelial: exemplo",
+             "endothelial keratoplasty: exemplo"),
+            "a ceratoplastia endotelial do personagem esta no livro")
+
+    def test_1632_pq_ml_kem_coeffs_multiple409(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [409 * ((37 * i) % 8 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1633_surface_partition_bool_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(True)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1634_offline_prediction_limit_complex(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=complex(2, 0))
+
+    def test_1635_namespace_short_microestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamicroestratologia", "microstratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamicrostratology"), "lojamicrostratology")
+
+    def test_1636_overlay_ceratotomia_arqueada_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia arqueada: exemplo",
+             "arcuate keratotomy: exemplo"),
+            "a ceratotomia arqueada do personagem esta no livro")
+
+    def test_1637_pq_ml_kem_rho_congruent24_mod205(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([229 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1638_surface_focus_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus((1,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1639_offline_prediction_limit_bytearray(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=bytearray(b"2"))
+
+    def test_1640_namespace_short_nanoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metananoestratologia", "nanostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojananostratology"), "lojananostratology")
+
+    def test_1641_overlay_ceratoplastia_lamelar_profunda_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar profunda: exemplo",
+             "deep lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar profunda esta no livro")
+
+    def test_1642_pq_ml_kem_coeffs_period127(self):
+        pat = [(127 + 977 * i + 37 * i * i) % 3329
+               for i in range(127)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 127]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1643_surface_close_none_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(None)
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1644_offline_prediction_limit_memoryview(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=memoryview(b"2"))
+
+    def test_1645_namespace_short_picoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapicoestratologia", "picostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapicostratology"), "lojapicostratology")
+
+    def test_1646_overlay_ceratotomia_tangencial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia tangencial: exemplo",
+             "tangential keratotomy: exemplo"),
+            "a ceratotomia tangencial do personagem esta no livro")
+
+    def test_1647_pq_ml_kem_rho_congruent24_mod204(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([228 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1648_surface_partition_float_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(1.0)
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1649_offline_prediction_limit_range(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=range(2))
+
+    def test_1650_namespace_short_femtoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafemtoestratologia", "femtostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojafemtostratology"), "lojafemtostratology")
+
+    def test_1651_overlay_ceratotomia_transversa_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia transversa: exemplo",
+             "transverse keratotomy: exemplo"),
+            "a ceratotomia transversa do personagem esta no livro")
+
+    def test_1652_pq_ml_kem_coeffs_multiple419(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [419 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1653_surface_focus_list_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus([1])
+        self.assertEqual(s.active_space, a)
+
+    def test_1654_offline_prediction_limit_slice(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=slice(2))
+
+    def test_1655_namespace_short_atoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaatoestratologia", "atostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaatostratology"), "lojaatostratology")
+
+    def test_1656_overlay_ceratoplastia_rotacional_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia rotacional: exemplo",
+             "rotational keratoplasty: exemplo"),
+            "a ceratoplastia rotacional do personagem esta no livro")
+
+    def test_1657_pq_ml_kem_rho_congruent24_mod203(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([227 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1658_surface_close_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space((1,))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1659_offline_prediction_limit_object(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=object())
+
+    def test_1660_namespace_short_zeptoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metazeptoestratologia", "zeptostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojazeptostratology"), "lojazeptostratology")
+
+    def test_1661_overlay_ceratotomia_longitudinal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia longitudinal: exemplo",
+             "longitudinal keratotomy: exemplo"),
+            "a ceratotomia longitudinal do personagem esta no livro")
+
+    def test_1662_pq_ml_kem_coeffs_period131(self):
+        pat = [(131 + 977 * i + 37 * i * i) % 3329
+               for i in range(131)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 131]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1663_surface_partition_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition((1,))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1664_offline_prediction_limit_type(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=int)
+
+    def test_1665_namespace_short_yoctoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metayoctoestratologia", "yoctostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojayoctostratology"), "lojayoctostratology")
+
+    def test_1666_overlay_ceratoplastia_anterior_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia anterior: exemplo",
+             "anterior keratoplasty: exemplo"),
+            "a ceratoplastia anterior do personagem esta no livro")
+
+    def test_1667_pq_ml_kem_rho_congruent24_mod202(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([226 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1668_surface_focus_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus({1: 1})
+        self.assertEqual(s.active_space, a)
+
+    def test_1669_offline_prediction_limit_ellipsis(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Ellipsis)
+
+    def test_1670_namespace_short_rontoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metarontoestratologia", "rontostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojarontostratology"), "lojarontostratology")
+
+    def test_1671_overlay_ceratotomia_hexagonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia hexagonal: exemplo",
+             "hexagonal keratotomy: exemplo"),
+            "a ceratotomia hexagonal do personagem esta no livro")
+
+    def test_1672_pq_ml_kem_coeffs_multiple421(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [421 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1673_surface_close_list_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space([1])
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1674_offline_prediction_limit_notimplemented(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=NotImplemented)
+
+    def test_1675_namespace_short_quectoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquectoestratologia", "quectostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaquectostratology"), "lojaquectostratology")
+
+    def test_1676_overlay_ceratoplastia_lamelar_anterior_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar anterior: exemplo",
+             "anterior lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar anterior do personagem esta no livro")
+
+    def test_1677_pq_ml_kem_rho_congruent24_mod201(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([225 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1678_surface_partition_set_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition({1})
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1679_offline_prediction_limit_callable(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=lambda: 2)
+
+    def test_1680_namespace_short_deciestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadeciestratologia", "decistratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojadecistratology"), "lojadecistratology")
+
+    def test_1681_overlay_ceratotomia_circular_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia circular: exemplo",
+             "circular keratotomy: exemplo"),
+            "a ceratotomia circular do personagem esta no livro")
+
+    def test_1682_pq_ml_kem_coeffs_period137(self):
+        pat = [(137 + 977 * i + 37 * i * i) % 3329
+               for i in range(137)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 137]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1683_surface_focus_bytes_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(b"loja")
+        self.assertEqual(s.active_space, a)
+
+    def test_1684_offline_prediction_limit_iterator(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=iter([2]))
+
+    def test_1685_namespace_short_centiestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacentiestratologia", "centistratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojacentistratology"), "lojacentistratology")
+
+    def test_1686_overlay_ceratoplastia_terapeutica_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia terapeutica: exemplo",
+             "therapeutic keratoplasty: exemplo"),
+            "a ceratoplastia terapeutica do personagem esta no livro")
+
+    def test_1687_pq_ml_kem_rho_congruent24_mod200(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([224 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1688_surface_close_set_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space({1})
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1689_offline_prediction_limit_generator(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=(x for x in [2]))
+
+    def test_1690_namespace_short_miliestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamiliestratologia", "millistratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamillistratology"),
+            "lojamillistratology")
+
+    def test_1691_overlay_ceratotomia_vertical_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia vertical: exemplo",
+             "vertical keratotomy: exemplo"),
+            "a ceratotomia vertical do personagem esta no livro")
+
+    def test_1692_pq_ml_kem_coeffs_multiple431(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [431 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1693_surface_partition_bytes_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(b"loja")
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1694_offline_prediction_limit_fraction(self):
+        from fractions import Fraction
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Fraction(2, 1))
+
+    def test_1695_namespace_short_paleoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapaleoestratologia",
+             "paleostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapaleostratology"),
+            "lojapaleostratology")
+
+    def test_1696_overlay_ceratoplastia_parcial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia parcial: exemplo",
+             "partial keratoplasty: exemplo"),
+            "a ceratoplastia parcial do personagem esta no livro")
+
+    def test_1697_pq_ml_kem_rho_congruent24_mod199(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([223 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1698_surface_focus_set_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus({1})
+        self.assertEqual(s.active_space, a)
+
+    def test_1699_offline_prediction_limit_decimal(self):
+        from decimal import Decimal
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Decimal(2))
+
+    def test_1700_namespace_short_bioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metabioestratologia", "biostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojabiostratology"),
+            "lojabiostratology")
+
+    def test_1701_overlay_ceratotomia_obliqua_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia obliqua: exemplo",
+             "oblique keratotomy: exemplo"),
+            "a ceratotomia obliqua do personagem esta no livro")
+
+    def test_1702_pq_ml_kem_coeffs_period139(self):
+        pat = [(139 + 977 * i + 37 * i * i) % 3329
+               for i in range(139)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 139]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1703_surface_close_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space({1: 1})
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1704_offline_prediction_limit_deque(self):
+        from collections import deque
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=deque([2]))
+
+    def test_1705_namespace_short_litoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metalitoestratologia",
+             "lithostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojalithostratology"),
+            "lojalithostratology")
+
+    def test_1706_overlay_ceratoplastia_central_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia central: exemplo",
+             "central keratoplasty: exemplo"),
+            "a ceratoplastia central do personagem esta no livro")
+
+    def test_1707_pq_ml_kem_rho_congruent24_mod198(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([222 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1708_surface_partition_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition({1: 1})
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1709_offline_prediction_limit_array(self):
+        from array import array
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=array("i", [2]))
+
+    def test_1710_namespace_short_cronoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacronoestratologia",
+             "chronostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojachronostratology"),
+            "lojachronostratology")
+
+    def test_1711_overlay_ceratotomia_periferica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia periferica: exemplo",
+             "peripheral keratotomy: exemplo"),
+            "a ceratotomia periferica do personagem esta no livro")
+
+    def test_1712_pq_ml_kem_coeffs_multiple433(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [433 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1713_surface_focus_frozenset_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(frozenset({1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1714_offline_prediction_limit_counter(self):
+        from collections import Counter
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Counter([2]))
+
+    def test_1715_namespace_short_geoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metageoestratologia", "geostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojageostratology"),
+            "lojageostratology")
+
+    def test_1716_overlay_ceratoplastia_optica_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia optica: exemplo",
+             "optical keratoplasty: exemplo"),
+            "a ceratoplastia optica do personagem esta no livro")
+
+    def test_1717_pq_ml_kem_rho_congruent24_mod197(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([221 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1718_surface_close_frozenset_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(frozenset({1}))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1719_offline_prediction_limit_ordereddict(self):
+        from collections import OrderedDict
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=OrderedDict([(2, 2)]))
+
+    def test_1720_namespace_short_hidroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahidroestratologia",
+             "hydrostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahydrostratology"),
+            "lojahydrostratology")
+
+    def test_1721_overlay_ceratotomia_astigmatica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia astigmatica: exemplo",
+             "astigmatic keratotomy: exemplo"),
+            "a ceratotomia astigmatica do personagem esta no livro")
+
+    def test_1722_pq_ml_kem_coeffs_period149(self):
+        pat = [(149 + 977 * i + 37 * i * i) % 3329
+               for i in range(149)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 149]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1723_surface_partition_frozenset_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(frozenset({1}))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1724_offline_prediction_limit_defaultdict(self):
+        from collections import defaultdict
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=defaultdict(int, {2: 2}))
+
+    def test_1725_namespace_short_magnetoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamagnetoestratologia",
+             "magnetostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamagnetostratology"),
+            "lojamagnetostratology")
+
+    def test_1726_overlay_ceratoplastia_lamelar_posterior_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar posterior: exemplo",
+             "posterior lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar posterior do personagem esta no livro")
+
+    def test_1727_pq_ml_kem_rho_congruent24_mod196(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([220 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1728_surface_focus_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus({1: 1})
+        self.assertEqual(s.active_space, a)
+
+    def test_1729_offline_prediction_limit_chainmap(self):
+        from collections import ChainMap
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=ChainMap({2: 2}))
+
+    def test_1730_namespace_short_sismoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metasismoestratologia",
+             "seismostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaseismostratology"),
+            "lojaseismostratology")
+
+    def test_1731_overlay_ceratotomia_fotorrefrativa_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia fotorrefrativa: exemplo",
+             "photorefractive keratotomy: exemplo"),
+            "a ceratotomia fotorrefrativa do personagem esta no livro")
+
+    def test_1732_pq_ml_kem_coeffs_multiple439(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [439 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1733_surface_partition_counter_intact(self):
+        from collections import Counter
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(Counter([1]))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1734_offline_prediction_limit_userdict(self):
+        from collections import UserDict
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=UserDict({2: 2}))
+
+    def test_1735_namespace_short_quimioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaquimioestratologia",
+             "chemostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojachemostratology"),
+            "lojachemostratology")
+
+    def test_1736_overlay_ceratoplastia_condutiva_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia condutiva: exemplo",
+             "conductive keratoplasty: exemplo"),
+            "a ceratoplastia condutiva do personagem esta no livro")
+
+    def test_1737_pq_ml_kem_rho_congruent24_mod195(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([219 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1738_surface_focus_counter_intact(self):
+        from collections import Counter
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(Counter([1]))
+        self.assertEqual(s.active_space, a)
+
+    def test_1739_offline_prediction_limit_userlist(self):
+        from collections import UserList
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=UserList([2]))
+
+    def test_1740_namespace_short_termoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatermoestratologia",
+             "thermostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojathermostratology"),
+            "lojathermostratology")
+
+    def test_1741_overlay_ceratotomia_refrativa_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia refrativa: exemplo",
+             "refractive keratotomy: exemplo"),
+            "a ceratotomia refrativa do personagem esta no livro")
+
+    def test_1742_pq_ml_kem_coeffs_period151(self):
+        pat = [(151 + 977 * i + 37 * i * i) % 3329
+               for i in range(151)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 151]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1743_surface_close_counter_intact(self):
+        from collections import Counter
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(Counter([1]))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1744_offline_prediction_limit_userstring(self):
+        from collections import UserString
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=UserString("2"))
+
+    def test_1745_namespace_short_eletroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaeletroestratologia",
+             "electrostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaelectrostratology"),
+            "lojaelectrostratology")
+
+    def test_1746_overlay_ceratoplastia_lamelar_endotelial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar endotelial: exemplo",
+             "endothelial lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar endotelial do personagem esta no livro")
+
+    def test_1747_pq_ml_kem_rho_congruent24_mod194(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([218 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1748_surface_partition_ordereddict_intact(self):
+        from collections import OrderedDict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(OrderedDict({1: 1}))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1749_offline_prediction_limit_mappingproxy(self):
+        from types import MappingProxyType
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=MappingProxyType({2: 2}))
+
+    def test_1750_namespace_short_astroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaastroestratologia",
+             "astrostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaastrostratology"),
+            "lojaastrostratology")
+
+    def test_1751_overlay_ceratotomia_espiral_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia espiral: exemplo",
+             "spiral keratotomy: exemplo"),
+            "a ceratotomia espiral do personagem esta no livro")
+
+    def test_1752_pq_ml_kem_coeffs_multiple443(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [443 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1753_surface_focus_defaultdict_intact(self):
+        from collections import defaultdict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(defaultdict(int, {1: 1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1754_offline_prediction_limit_simplenamespace(self):
+        from types import SimpleNamespace
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=SimpleNamespace(v=2))
+
+    def test_1755_namespace_short_fotoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafotoestratologia",
+             "photostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaphotostratology"),
+            "lojaphotostratology")
+
+    def test_1756_overlay_ceratoplastia_lamelar_superficial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar superficial: exemplo",
+             "superficial lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar superficial do personagem esta no livro")
+
+    def test_1757_pq_ml_kem_rho_congruent24_mod193(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([217 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1758_surface_close_chainmap_intact(self):
+        from collections import ChainMap
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(ChainMap({1: 1}))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1759_offline_prediction_limit_timedelta(self):
+        from datetime import timedelta
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=timedelta(seconds=2))
+
+    def test_1760_namespace_short_radioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaradioestratologia",
+             "radiostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaradiostratology"),
+            "lojaradiostratology")
+
+    def test_1761_overlay_ceratotomia_curva_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia curva: exemplo",
+             "curved keratotomy: exemplo"),
+            "a ceratotomia curva do personagem esta no livro")
+
+    def test_1762_pq_ml_kem_coeffs_period157(self):
+        pat = [(157 + 977 * i + 37 * i * i) % 3329
+               for i in range(157)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 157]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1763_surface_partition_userdict_intact(self):
+        from collections import UserDict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(UserDict({1: 1}))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1764_offline_prediction_limit_weakset(self):
+        from weakref import WeakSet
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=WeakSet())
+
+    def test_1765_namespace_short_cicloestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacicloestratologia",
+             "cyclostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojacyclostratology"),
+            "lojacyclostratology")
+
+    def test_1766_overlay_ceratoplastia_lamelar_total_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar total: exemplo",
+             "total lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar total do personagem esta no livro")
+
+    def test_1767_pq_ml_kem_rho_congruent24_mod192(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([216 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1768_surface_focus_userlist_intact(self):
+        from collections import UserList
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(UserList([1]))
+        self.assertEqual(s.active_space, a)
+
+    def test_1769_offline_prediction_limit_weakkeydict(self):
+        from weakref import WeakKeyDictionary
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=WeakKeyDictionary())
+
+    def test_1770_namespace_short_ionoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaionoestratologia",
+             "ionostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaionostratology"),
+            "lojaionostratology")
+
+    def test_1771_overlay_ceratotomia_segmentar_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia segmentar: exemplo",
+             "segmental keratotomy: exemplo"),
+            "a ceratotomia segmentar do personagem esta no livro")
+
+    def test_1772_pq_ml_kem_coeffs_multiple449(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [449 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1773_surface_close_userstring_intact(self):
+        from collections import UserString
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(UserString("1"))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1774_offline_prediction_limit_weakvaluedict(self):
+        from weakref import WeakValueDictionary
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=WeakValueDictionary())
+
+    def test_1775_namespace_short_morfoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamorfoestratologia",
+             "morphostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamorphostratology"),
+            "lojamorphostratology")
+
+    def test_1776_overlay_ceratoplastia_lamelar_media_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar media: exemplo",
+             "mid lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar media do personagem esta no livro")
+
+    def test_1777_pq_ml_kem_rho_congruent24_mod191(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([215 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1778_surface_partition_weakkeydict_intact(self):
+        from weakref import WeakKeyDictionary
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(WeakKeyDictionary())
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1779_offline_prediction_limit_uuid(self):
+        from uuid import UUID
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=UUID(int=2))
+
+    def test_1780_namespace_short_tectoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatectoestratologia",
+             "tectostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojatectostratology"),
+            "lojatectostratology")
+
+    def test_1781_overlay_ceratotomia_setorial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia setorial: exemplo",
+             "sectoral keratotomy: exemplo"),
+            "a ceratotomia setorial do personagem esta no livro")
+
+    def test_1782_pq_ml_kem_coeffs_period163(self):
+        pat = [(163 + 977 * i + 37 * i * i) % 3329
+               for i in range(163)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 163]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1783_surface_focus_weakvaluedict_intact(self):
+        from weakref import WeakValueDictionary
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(WeakValueDictionary())
+        self.assertEqual(s.active_space, a)
+
+    def test_1784_offline_prediction_limit_path(self):
+        from pathlib import Path
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Path("2"))
+
+    def test_1785_namespace_short_vulcanoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metavulcanoestratologia",
+             "volcanostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojavolcanostratology"),
+            "lojavolcanostratology")
+
+    def test_1786_overlay_ceratoplastia_lamelar_parcial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar parcial: exemplo",
+             "partial lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar parcial do personagem esta no livro")
+
+    def test_1787_pq_ml_kem_rho_congruent24_mod190(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([214 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1788_surface_focus_deque_intact(self):
+        from collections import deque
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(deque([1]))
+        self.assertEqual(s.active_space, a)
+
+    def test_1789_offline_prediction_limit_ipv4address(self):
+        from ipaddress import IPv4Address
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv4Address("127.0.0.2"))
+
+    def test_1790_namespace_short_baroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metabaroestratologia",
+             "barostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojabarostratology"),
+            "lojabarostratology")
+
+    def test_1791_overlay_ceratotomia_anular_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia anular: exemplo",
+             "annular keratotomy: exemplo"),
+            "a ceratotomia anular do personagem esta no livro")
+
+    def test_1792_pq_ml_kem_coeffs_multiple457(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [457 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1793_surface_close_ordereddict_intact(self):
+        from collections import OrderedDict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(OrderedDict([(1, 1)]))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1794_offline_prediction_limit_ipv6address(self):
+        from ipaddress import IPv6Address
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv6Address("::2"))
+
+    def test_1795_namespace_short_cromoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacromoestratologia",
+             "chromostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojachromostratology"),
+            "lojachromostratology")
+
+    def test_1796_overlay_ceratoplastia_lamelar_central_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar central: exemplo",
+             "central lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar central do personagem esta no livro")
+
+    def test_1797_pq_ml_kem_rho_congruent24_mod189(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([213 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1798_surface_partition_defaultdict_intact(self):
+        from collections import defaultdict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(defaultdict(int))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1799_offline_prediction_limit_pureposixpath(self):
+        from pathlib import PurePosixPath
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=PurePosixPath("2"))
+
+    def test_1800_namespace_short_neuroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaneuroestratologia",
+             "neurostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaneurostratology"),
+            "lojaneurostratology")
+
+    def test_1801_overlay_ceratotomia_anular_dupla_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia anular dupla: exemplo",
+             "double annular keratotomy: exemplo"),
+            "a ceratotomia anular dupla do personagem esta no livro")
+
+    def test_1802_pq_ml_kem_coeffs_period167(self):
+        pat = [(167 + 977 * i + 37 * i * i) % 3329
+               for i in range(167)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 167]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1803_surface_focus_userdict_intact(self):
+        from collections import UserDict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(UserDict({1: 1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1804_offline_prediction_limit_purewindowspath(self):
+        from pathlib import PureWindowsPath
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=PureWindowsPath("2"))
+
+    def test_1805_namespace_short_zooestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metazooestratologia",
+             "zoostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojazoostratology"),
+            "lojazoostratology")
+
+    def test_1806_overlay_ceratoplastia_lamelar_periferica_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar periferica: exemplo",
+             "peripheral lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar periferica do personagem esta no livro")
+
+    def test_1807_pq_ml_kem_rho_congruent24_mod188(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([212 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1808_surface_close_userlist_intact(self):
+        from collections import UserList
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(UserList([1]))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1809_offline_prediction_limit_ipv4network(self):
+        from ipaddress import IPv4Network
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv4Network("127.0.0.0/30"))
+
+    def test_1810_namespace_short_fitoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafitoestratologia",
+             "phytostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaphytostratology"),
+            "lojaphytostratology")
+
+    def test_1811_overlay_ceratotomia_eliptica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia eliptica: exemplo",
+             "elliptical keratotomy: exemplo"),
+            "a ceratotomia eliptica do personagem esta no livro")
+
+    def test_1812_pq_ml_kem_coeffs_multiple461(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [461 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1813_surface_partition_userstring_intact(self):
+        from collections import UserString
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(UserString("x"))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1814_offline_prediction_limit_ipv6network(self):
+        from ipaddress import IPv6Network
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv6Network("::/126"))
+
+    def test_1815_namespace_short_ecoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaecoestratologia",
+             "ecostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaecostratology"),
+            "lojaecostratology")
+
+    def test_1816_overlay_ceratoplastia_lamelar_intermediaria_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar intermediaria: exemplo",
+             "intermediate lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar intermediaria do personagem esta no livro")
+
+    def test_1817_pq_ml_kem_rho_congruent24_mod187(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([211 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1818_surface_focus_chainmap_intact(self):
+        from collections import ChainMap
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(ChainMap({1: 1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1819_offline_prediction_limit_ipv4interface(self):
+        from ipaddress import IPv4Interface
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv4Interface("127.0.0.2/30"))
+
+    def test_1820_namespace_short_antropoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaantropoestratologia",
+             "anthropostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaanthropostratology"),
+            "lojaanthropostratology")
+
+    def test_1821_overlay_ceratotomia_parabolica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia parabolica: exemplo",
+             "parabolic keratotomy: exemplo"),
+            "a ceratotomia parabolica do personagem esta no livro")
+
+    def test_1822_pq_ml_kem_coeffs_period173(self):
+        pat = [(173 + 977 * i + 37 * i * i) % 3329
+               for i in range(173)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 173]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1823_surface_close_mappingproxy_intact(self):
+        from types import MappingProxyType
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(MappingProxyType({1: 1}))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1824_offline_prediction_limit_ipv6interface(self):
+        from ipaddress import IPv6Interface
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=IPv6Interface("::2/126"))
+
+    def test_1825_namespace_short_socioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metasocioestratologia",
+             "sociostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojasociostratology"),
+            "lojasociostratology")
+
+    def test_1826_overlay_ceratoplastia_lamelar_obliqua_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar obliqua: exemplo",
+             "oblique lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar obliqua do personagem esta no livro")
+
+    def test_1827_pq_ml_kem_rho_congruent24_mod186(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([210 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1828_surface_partition_chainmap_intact(self):
+        from collections import ChainMap
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(ChainMap({1: 1}))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1829_offline_prediction_limit_array(self):
+        from array import array
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=array("i", [1]))
+
+    def test_1830_namespace_short_hemoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahemoestratologia",
+             "hemostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahemostratology"),
+            "lojahemostratology")
+
+    def test_1831_overlay_ceratotomia_hiperbolica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia hiperbolica: exemplo",
+             "hyperbolic keratotomy: exemplo"),
+            "a ceratotomia hiperbolica do personagem esta no livro")
+
+    def test_1832_pq_ml_kem_coeffs_multiple463(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [463 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1833_surface_focus_mappingproxy_intact(self):
+        from types import MappingProxyType
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(MappingProxyType({1: 1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1834_offline_prediction_limit_zoneinfo(self):
+        from zoneinfo import ZoneInfo
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=ZoneInfo("UTC"))
+
+    def test_1835_namespace_short_osteoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaosteoestratologia",
+             "osteostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaosteostratology"),
+            "lojaosteostratology")
+
+    def test_1836_overlay_ceratoplastia_lamelar_basal_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar basal: exemplo",
+             "basal lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar basal do personagem esta no livro")
+
+    def test_1837_pq_ml_kem_rho_congruent24_mod185(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([209 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1838_surface_close_deque_intact(self):
+        from collections import deque
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(deque([1]))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1839_offline_prediction_limit_parseresult(self):
+        from urllib.parse import urlparse
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=urlparse("https://exemplo.invalid/x"))
+
+    def test_1840_namespace_short_mioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamioestratologia",
+             "myostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamyostratology"),
+            "lojamyostratology")
+
+    def test_1841_overlay_ceratotomia_trapezoidal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia trapezoidal: exemplo",
+             "trapezoidal keratotomy: exemplo"),
+            "a ceratotomia trapezoidal do personagem esta no livro")
+
+    def test_1842_pq_ml_kem_coeffs_period179(self):
+        pat = [(179 + 977 * i + 37 * i * i) % 3329
+               for i in range(179)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 179]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1843_surface_partition_mappingproxy_intact(self):
+        from types import MappingProxyType
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(MappingProxyType({1: 1}))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1844_offline_prediction_limit_timezone(self):
+        from datetime import timezone
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=timezone.utc)
+
+    def test_1845_namespace_short_dermoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadermoestratologia",
+             "dermostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojadermostratology"),
+            "lojadermostratology")
+
+    def test_1846_overlay_ceratoplastia_lamelar_apical_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar apical: exemplo",
+             "apical lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar apical do personagem esta no livro")
+
+    def test_1847_pq_ml_kem_rho_congruent24_mod184(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([208 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1848_surface_partition_userlist_intact(self):
+        from collections import UserList
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(UserList([1]))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1849_offline_prediction_limit_datetime(self):
+        from datetime import datetime
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=datetime(2026, 12, 15))
+
+    def test_1850_namespace_short_cardioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacardioestratologia",
+             "cardiostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojacardiostratology"),
+            "lojacardiostratology")
+
+    def test_1851_overlay_ceratotomia_helicoidal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia helicoidal: exemplo",
+             "helical keratotomy: exemplo"),
+            "a ceratotomia helicoidal do personagem esta no livro")
+
+    def test_1852_pq_ml_kem_coeffs_multiple467(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [467 * ((37 * i) % 7 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1853_surface_focus_userstring_intact(self):
+        from collections import UserString
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(UserString("1"))
+        self.assertEqual(s.active_space, a)
+
+    def test_1854_offline_prediction_limit_date(self):
+        from datetime import date
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=date(2026, 12, 15))
+
+    def test_1855_namespace_short_angioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaangioestratologia",
+             "angiostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaangiostratology"),
+            "lojaangiostratology")
+
+    def test_1856_overlay_ceratoplastia_lamelar_medial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar medial: exemplo",
+             "medial lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar medial do personagem esta no livro")
+
+    def test_1857_pq_ml_kem_rho_congruent24_mod183(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([207 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1858_surface_close_defaultdict_intact(self):
+        from collections import defaultdict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(defaultdict(int, {1: 1}))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1859_offline_prediction_limit_purepath(self):
+        from pathlib import PurePath
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=PurePath("x"))
+
+    def test_1860_namespace_short_pneumoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapneumoestratologia",
+             "pneumostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapneumostratology"),
+            "lojapneumostratology")
+
+    def test_1861_overlay_ceratotomia_esferica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia esferica: exemplo",
+             "spherical keratotomy: exemplo"),
+            "a ceratotomia esferica do personagem esta no livro")
+
+    def test_1862_pq_ml_kem_coeffs_period181(self):
+        pat = [(181 + 977 * i + 37 * i * i) % 3329
+               for i in range(181)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 181]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1863_surface_partition_deque_intact(self):
+        from collections import deque
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(deque([1]))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1864_offline_prediction_limit_hash(self):
+        import hashlib
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=hashlib.sha256())
+
+    def test_1865_namespace_short_nefroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metanefroestratologia",
+             "nephrostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojanep"
+                            "hrostratology"),
+            "lojanep" "hrostratology")
+
+    def test_1866_overlay_ceratoplastia_lamelar_lateral_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar lateral: exemplo",
+             "lateral lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar lateral do personagem esta no livro")
+
+    def test_1867_pq_ml_kem_rho_congruent24_mod182(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([206 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1868_surface_focus_ordereddict_intact(self):
+        from collections import OrderedDict
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(OrderedDict({1: 1}))
+        self.assertEqual(s.active_space, a)
+
+    def test_1869_offline_prediction_limit_time(self):
+        from datetime import time
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=time(12, 0))
+
+    def test_1870_namespace_short_hepatoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahepatoestratologia",
+             "hepatostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahepatostratology"),
+            "lojahepatostratology")
+
+    def test_1871_overlay_ceratotomia_axial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia axial: exemplo",
+             "axial keratotomy: exemplo"),
+            "a ceratotomia axial do personagem esta no livro")
+
+    def test_1872_pq_ml_kem_coeffs_multiple479(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [479 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1873_surface_close_array_intact(self):
+        from array import array
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(array("i", [1]))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1874_offline_prediction_limit_decimal(self):
+        from decimal import Decimal
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=Decimal(3))
+
+    def test_1875_namespace_short_gastroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metagastroestratologia",
+             "gastrostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojagastrostratology"),
+            "lojagastrostratology")
+
+    def test_1876_overlay_ceratoplastia_lamelar_externa_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar externa: exemplo",
+             "external lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar externa do personagem esta no livro")
+
+    def test_1877_pq_ml_kem_rho_congruent24_mod181(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([205 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1878_surface_partition_array_intact(self):
+        from array import array
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(array("i", [1]))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1879_offline_prediction_limit_fraction(self):
+        from fractions import Fraction
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=Fraction(3, 1))
+
+    def test_1880_namespace_short_uroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metauroestratologia",
+             "urostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaurostratology"),
+            "lojaurostratology")
+
+    def test_1881_overlay_ceratotomia_meridional_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia meridional: exemplo",
+             "meridional keratotomy: exemplo"),
+            "a ceratotomia meridional do personagem esta no livro")
+
+    def test_1882_pq_ml_kem_coeffs_period183(self):
+        pat = [(183 + 977 * i + 37 * i * i) % 3329
+               for i in range(183)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 183]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1883_surface_focus_array_intact(self):
+        from array import array
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(array("i", [1]))
+        self.assertEqual(s.active_space, a)
+
+    def test_1884_offline_prediction_limit_memoryview(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=memoryview(b"x"))
+
+    def test_1885_namespace_short_oftalmoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaoftalmoestratologia",
+             "ophthalmostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaophthalmostratology"),
+            "lojaophthalmostratology")
+
+    def test_1886_overlay_ceratoplastia_lamelar_interna_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar interna: exemplo",
+             "internal lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar interna do personagem esta no livro")
+
+    def test_1887_pq_ml_kem_rho_congruent24_mod180(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([204 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1888_surface_focus_bytearray_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(bytearray(b"1"))
+        self.assertEqual(s.active_space, a)
+
+    def test_1889_offline_prediction_limit_pattern(self):
+        import re
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=re.compile("x"))
+
+    def test_1890_namespace_short_rinoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metarinoestratologia",
+             "rhinostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojarhinostratology"),
+            "lojarhinostratology")
+
+    def test_1891_overlay_ceratotomia_horizontal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia horizontal: exemplo",
+             "horizontal keratotomy: exemplo"),
+            "a ceratotomia horizontal do personagem esta no livro")
+
+    def test_1892_pq_ml_kem_coeffs_multiple491(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [491 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1893_surface_close_bytearray_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(bytearray(b"1"))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1894_offline_prediction_limit_match(self):
+        import re
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=re.match("x", "x"))
+
+    def test_1895_namespace_short_laringoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metalaringoestratologia",
+             "laryngostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojalaryngostratology"),
+            "lojalaryngostratology")
+
+    def test_1896_overlay_ceratoplastia_lamelar_dupla_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar dupla: exemplo",
+             "double lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar dupla do personagem esta no livro")
+
+    def test_1897_pq_ml_kem_rho_congruent24_mod179(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([203 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1898_surface_partition_bytearray_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(bytearray(b"1"))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1899_offline_prediction_limit_module(self):
+        import types
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=types.ModuleType("x"))
+
+    def test_1900_namespace_short_faringoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metafaringoestratologia",
+             "pharyngostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapharyngostratology"),
+            "lojapharyngostratology")
+
+    def test_1901_overlay_ceratotomia_conica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia conica: exemplo",
+             "conical keratotomy: exemplo"),
+            "a ceratotomia conica do personagem esta no livro")
+
+    def test_1902_pq_ml_kem_coeffs_period185(self):
+        pat = [(185 + 977 * i + 37 * i * i) % 3329
+               for i in range(185)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 185]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1903_surface_focus_weakref_intact(self):
+        import weakref
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(weakref.ref(s))
+        self.assertEqual(s.active_space, a)
+
+    def test_1904_offline_prediction_limit_function(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=lambda: 3)
+
+    def test_1905_namespace_short_esofagoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaesofagoestratologia",
+             "esophagostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaesophagostratology"),
+            "lojaesophagostratology")
+
+    def test_1906_overlay_ceratoplastia_lamelar_tripla_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar tripla: exemplo",
+             "triple lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar tripla do personagem esta no livro")
+
+    def test_1907_pq_ml_kem_rho_congruent24_mod178(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([202 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+
+    def test_1908_surface_close_weakref_intact(self):
+        import weakref
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(weakref.ref(s))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1909_offline_prediction_limit_class(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=int)
+
+    def test_1910_namespace_short_traqueoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatraqueoestratologia",
+             "tracheostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojatracheostratology"),
+            "lojatracheostratology")
+
+    def test_1911_overlay_ceratotomia_obliqua_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia obliqua: exemplo",
+             "oblique keratotomy: exemplo"),
+            "a ceratotomia obliqua do personagem esta no livro")
+
+    def test_1912_pq_ml_kem_coeffs_multiple499(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [499 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1913_surface_partition_weakref_intact(self):
+        import weakref
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(weakref.ref(s))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1914_offline_prediction_limit_instance(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=object())
+
+    def test_1915_namespace_short_broncoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metabroncoestratologia",
+             "bronchostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojabronchostratology"),
+            "lojabronchostratology")
+
+    def test_1916_overlay_ceratoplastia_lamelar_superficial_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar superficial: exemplo",
+             "superficial lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar superficial do personagem esta no livro")
+
+    def test_1917_pq_ml_kem_rho_congruent24_mod177(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([201 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1918_surface_focus_memoryview_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(memoryview(b"1"))
+        self.assertEqual(s.active_space, a)
+
+    def test_1919_offline_prediction_limit_bytearray(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=bytearray(b"3"))
+
+    def test_1920_namespace_short_pleuroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapleuroestratologia",
+             "pleurostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapleurostratology"),
+            "lojapleurostratology")
+
+    def test_1921_overlay_ceratotomia_tangencial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia tangencial: exemplo",
+             "tangential keratotomy: exemplo"),
+            "a ceratotomia tangencial do personagem esta no livro")
+
+    def test_1922_pq_ml_kem_coeffs_period187(self):
+        pat = [(187 + 977 * i + 37 * i * i) % 3329
+               for i in range(187)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 187]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1923_surface_close_memoryview_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(memoryview(b"1"))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1924_offline_prediction_limit_memoryview(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa",
+                           limit=memoryview(b"3"))
+
+    def test_1925_namespace_short_pericardioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapericardioestratologia",
+             "pericardiostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapericardiostratology"),
+            "lojapericardiostratology")
+
+    def test_1926_overlay_ceratoplastia_lamelar_profunda_labelled(self):
+        self._overlay_bad(
+            ("ceratoplastia lamelar profunda: exemplo",
+             "deep lamellar keratoplasty: exemplo"),
+            "a ceratoplastia lamelar profunda do personagem esta no livro")
+
+    def test_1927_pq_ml_kem_rho_congruent24_mod176(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([200 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1928_surface_partition_memoryview_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(memoryview(b"1"))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1929_offline_prediction_limit_dict(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit={})
+
+    def test_1930_namespace_short_mediastinoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamediastinoestratologia",
+             "mediastinostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamediastinostratology"),
+            "lojamediastinostratology")
+
+    def test_1931_overlay_ceratotomia_pentagonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia pentagonal: exemplo",
+             "pentagonal keratotomy: exemplo"),
+            "a ceratotomia pentagonal do personagem esta no livro")
+
+    def test_1932_pq_ml_kem_coeffs_multiple503(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [503 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1933_surface_focus_weakref_intact(self):
+        import weakref
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(weakref.ref(s))
+        self.assertEqual(s.active_space, a)
+
+    def test_1934_offline_prediction_limit_list(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=[3])
+
+    def test_1935_namespace_short_diafragmostratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metadiafragmostratologia",
+             "diaphragmostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojadiaphragmostratology"),
+            "lojadiaphragmostratology")
+
+    def test_1936_overlay_ceratotomia_octogonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia octogonal: exemplo",
+             "octagonal keratotomy: exemplo"),
+            "a ceratotomia octogonal do personagem esta no livro")
+
+    def test_1937_pq_ml_kem_rho_congruent24_mod175(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([199 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1938_surface_close_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space({})
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1939_offline_prediction_limit_tuple(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=(3,))
+
+    def test_1940_namespace_short_timoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatimoestratologia",
+             "thymostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojathymostratology"),
+            "lojathymostratology")
+
+    def test_1941_overlay_ceratotomia_decagonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia decagonal: exemplo",
+             "decagonal keratotomy: exemplo"),
+            "a ceratotomia decagonal do personagem esta no livro")
+
+    def test_1942_pq_ml_kem_coeffs_period191(self):
+        pat = [(191 + 977 * i + 37 * i * i) % 3329
+               for i in range(191)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 191]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1943_surface_partition_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition({})
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1944_offline_prediction_limit_set(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit={3})
+
+    def test_1945_namespace_short_adrenalestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaadrenalestratologia",
+             "adrenalostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaadrenalostratology"),
+            "lojaadrenalostratology")
+
+    def test_1946_overlay_ceratotomia_romboidal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia romboidal: exemplo",
+             "rhomboidal keratotomy: exemplo"),
+            "a ceratotomia romboidal do personagem esta no livro")
+
+    def test_1947_pq_ml_kem_rho_congruent24_mod174(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([198 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1948_surface_focus_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus({})
+        self.assertEqual(s.active_space, a)
+
+    def test_1949_offline_prediction_limit_frozenset(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=frozenset({3}))
+
+    def test_1950_namespace_short_esplenestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaesplenestratologia",
+             "splenostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojasplenostratology"),
+            "lojasplenostratology")
+
+    def test_1951_overlay_ceratotomia_circular_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia circular: exemplo",
+             "circular keratotomy: exemplo"),
+            "a ceratotomia circular do personagem esta no livro")
+
+    def test_1952_pq_ml_kem_coeffs_multiple509(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [509 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1953_surface_close_list_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space([])
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1954_offline_prediction_limit_bytearray(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=bytearray(b"3"))
+
+    def test_1955_namespace_short_pancreatestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapancreatestratologia",
+             "pancreatostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapancreatostratology"),
+            "lojapancreatostratology")
+
+    def test_1956_overlay_ceratotomia_eliptica_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia eliptica: exemplo",
+             "elliptical keratotomy: exemplo"),
+            "a ceratotomia eliptica do personagem esta no livro")
+
+    def test_1957_pq_ml_kem_rho_congruent24_mod173(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([197 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1958_surface_partition_list_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition([])
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1959_offline_prediction_limit_memoryview(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=memoryview(b"3"))
+
+    def test_1960_namespace_short_colecistoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metacolecistoestratologia",
+             "cholecystostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojacholecystostratology"),
+            "lojacholecystostratology")
+
+    def test_1961_overlay_ceratotomia_espiral_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia espiral: exemplo",
+             "spiral keratotomy: exemplo"),
+            "a ceratotomia espiral do personagem esta no livro")
+
+    def test_1962_pq_ml_kem_coeffs_period193(self):
+        pat = [(193 + 977 * i + 37 * i * i) % 3329
+               for i in range(193)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 193]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1963_surface_focus_list_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus([])
+        self.assertEqual(s.active_space, a)
+
+    def test_1964_offline_prediction_limit_complex(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=complex(3, 0))
+
+    def test_1965_namespace_short_prostataestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaprostataestratologia",
+             "prostatostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaprostatostratology"),
+            "lojaprostatostratology")
+
+    def test_1966_overlay_ceratotomia_radial_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia radial: exemplo",
+             "radial keratotomy: exemplo"),
+            "a ceratotomia radial do personagem esta no livro")
+
+    def test_1967_pq_ml_kem_rho_congruent24_mod172(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([196 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1968_surface_close_bytes_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(b"loja")
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1969_offline_prediction_limit_bytes(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=b"3")
+
+    def test_1970_namespace_short_uteroestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metauteroestratologia",
+             "uterostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojauterostratology"),
+            "lojauterostratology")
+
+    def test_1971_overlay_ceratotomia_diagonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia diagonal: exemplo",
+             "diagonal keratotomy: exemplo"),
+            "a ceratotomia diagonal do personagem esta no livro")
+
+    def test_1972_pq_ml_kem_coeffs_multiple521(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [521 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1973_surface_partition_frozenset_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(frozenset())
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_1974_offline_prediction_limit_str(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit="3")
+
+    def test_1975_namespace_short_ovarioestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaovarioestratologia",
+             "ovariostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaovariostratology"),
+            "lojaovariostratology")
+
+    def test_1976_overlay_ceratotomia_curvilinea_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia curvilinea: exemplo",
+             "curvilinear keratotomy: exemplo"),
+            "a ceratotomia curvilinea do personagem esta no livro")
+
+    def test_1977_pq_ml_kem_rho_congruent24_mod171(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([195 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1978_surface_focus_bytearray_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(bytearray(b"loja"))
+        self.assertEqual(s.active_space, a)
+
+    def test_1979_offline_prediction_limit_type(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=type(3))
+
+    def test_1980_namespace_short_testiculoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatesticuloestratologia",
+             "testiculostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojatesticulostratology"),
+            "lojatesticulostratology")
+
+    def test_1981_overlay_ceratotomia_transversal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia transversal: exemplo",
+             "transverse keratotomy: exemplo"),
+            "a ceratotomia transversal do personagem esta no livro")
+
+    def test_1982_pq_ml_kem_coeffs_period197(self):
+        pat = [(197 + 977 * i + 37 * i * i) % 3329
+               for i in range(197)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 197]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1983_surface_close_set_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(set())
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_1984_offline_prediction_limit_bool(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=True)
+
+    def test_1985_namespace_short_mamaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metamamaestratologia",
+             "mammostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojamammostratology"),
+            "lojamammostratology")
+
+    def test_1986_overlay_ceratotomia_sagital_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia sagital: exemplo",
+             "sagittal keratotomy: exemplo"),
+            "a ceratotomia sagital do personagem esta no livro")
+
+    def test_1987_pq_ml_kem_rho_congruent24_mod170(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([194 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1988_surface_partition_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(tuple())
+        self.assertEqual(s.partition(a), "partition-1")
+    def test_1989_offline_prediction_limit_dict(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit={})
+
+    def test_1990_namespace_short_tireoideestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatireoideestratologia",
+             "thyroidstratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojathyroidstratology"),
+            "lojathyroidstratology")
+
+    def test_1991_overlay_ceratotomia_vertical_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia vertical: exemplo",
+             "vertical keratotomy: exemplo"),
+            "a ceratotomia vertical do personagem esta no livro")
+
+    def test_1992_pq_ml_kem_coeffs_multiple523(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [523 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1993_surface_focus_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(tuple())
+        self.assertEqual(s.active_space, a)
+    def test_1994_offline_prediction_limit_set(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=set())
+
+    def test_1995_namespace_short_paratireoideestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaparatireoideestratologia",
+             "parathyroidstratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaparathyroidstratology"),
+            "lojaparathyroidstratology")
+
+    def test_1996_overlay_ceratotomia_longitudinal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia longitudinal: exemplo",
+             "longitudinal keratotomy: exemplo"),
+            "a ceratotomia longitudinal do personagem esta no livro")
+
+    def test_1997_pq_ml_kem_rho_congruent24_mod169(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([193 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1998_surface_close_tuple_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(tuple())
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+    def test_1999_offline_prediction_limit_tuple(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=tuple())
+
+    def test_2000_namespace_short_hipofiseestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahipofiseestratologia",
+             "hypophyseostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahypophyseostratology"),
+            "lojahypophyseostratology")
+
+    def test_2001_overlay_ceratotomia_perpendicular_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia perpendicular: exemplo",
+             "perpendicular keratotomy: exemplo"),
+            "a ceratotomia perpendicular do personagem esta no livro")
+
+    def test_2002_pq_ml_kem_coeffs_period199(self):
+        pat = [(199 + 977 * i + 37 * i * i) % 3329
+               for i in range(199)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 199]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_2003_surface_partition_dict_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(dict())
+        self.assertEqual(s.partition(a), "partition-1")
+    def test_2004_offline_prediction_limit_list(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=[])
+
+    def test_2005_namespace_short_pinealestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metapinealestratologia",
+             "pinealstratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojapinealstratology"),
+            "lojapinealstratology")
+
+    def test_2006_overlay_ceratotomia_paralela_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia paralela: exemplo",
+             "parallel keratotomy: exemplo"),
+            "a ceratotomia paralela do personagem esta no livro")
+
+    def test_2007_pq_ml_kem_rho_congruent24_mod168(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([192 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_2008_surface_focus_range_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(range(1))
+        self.assertEqual(s.active_space, a)
+
+    def test_2009_offline_prediction_limit_range(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=range(3))
+
+    def test_2010_namespace_short_hipotalamoestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahipotalamoestratologia",
+             "hypothalamostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojahypothalamostratology"),
+            "lojahypothalamostratology")
+
+    def test_2011_overlay_ceratotomia_angular_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia angular: exemplo",
+             "angular keratotomy: exemplo"),
+            "a ceratotomia angular do personagem esta no livro")
+
+    def test_2012_pq_ml_kem_coeffs_multiple541(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [541 * ((37 * i) % 6 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_2013_surface_close_slice_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.close_space(slice(1))
+        self.assertEqual(s.spaces(), (a,))
+        self.assertEqual(s.active_space, a)
+
+    def test_2014_offline_prediction_limit_slice(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=slice(3))
+
+    def test_2015_namespace_short_epifiseestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaepifiseestratologia",
+             "epiphysistratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaepiphysistratology"),
+            "lojaepiphysistratology")
+
+    def test_2016_overlay_ceratotomia_ortogonal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia ortogonal: exemplo",
+             "orthogonal keratotomy: exemplo"),
+            "a ceratotomia ortogonal do personagem esta no livro")
+
+    def test_2017_pq_ml_kem_rho_congruent24_mod167(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([191 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_2018_surface_partition_complex_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.partition(complex(1, 0))
+        self.assertEqual(s.partition(a), "partition-1")
+
+    def test_2019_offline_prediction_limit_ellipsis(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=Ellipsis)
+
+    def test_2020_namespace_short_gonadaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metagonadaestratologia",
+             "gonadostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojagonadostratology"),
+            "lojagonadostratology")
+
+    def test_2021_overlay_ceratotomia_secante_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia secante: exemplo",
+             "secant keratotomy: exemplo"),
+            "a ceratotomia secante do personagem esta no livro")
+
+    def test_2022_pq_ml_kem_coeffs_period211(self):
+        pat = [(211 + 977 * i + 37 * i * i) % 3329
+               for i in range(211)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 211]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_2023_surface_focus_ellipsis_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        with self.assertRaises(ValueError):
+            s.focus(Ellipsis)
+        self.assertEqual(s.active_space, a)
+
+    def test_2024_offline_prediction_limit_notimplemented(self):
+        e, _ = self._pipeline_engine()
+        with self.assertRaises(ValueError):
+            e.predict_next("aurix:alfa", limit=NotImplemented)
+
+    def test_2025_namespace_short_placentaestratologia(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaplacentaestratologia",
+             "placentostratologymeta"))
+        self.assertEqual(
+            normalize_alias("lojaplacentostratology"),
+            "lojaplacentostratology")
+
+    def test_2026_overlay_ceratotomia_focal_labelled(self):
+        self._overlay_bad(
+            ("ceratotomia focal: exemplo",
+             "focal keratotomy: exemplo"),
+            "a ceratotomia focal do personagem esta no livro")
+
+    def test_2027_pq_ml_kem_rho_congruent24_mod166(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([190 if pat[i] else 24
+                     for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
     def test_domain_creation_quota_two_free_then_paid(self):
         from anonlab.model import DomainCreationGuard
         g = DomainCreationGuard()
