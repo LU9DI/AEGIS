@@ -21,10 +21,10 @@ into a second engine. This module is the thin host adapter boundary:
   Only the small synthetic fixture in ``tests/fixtures/`` ships.
 - Sponsored-placement policy (ADR-0002 + proposed ADR-0003/#174/#175):
   monetization is DISABLED until a public advertiser policy exists;
-  payment never creates a blocker exception; Free opt-out is zero-ads;
-  Pro (optional B2C) suppresses AEGIS-sponsored placements absolutely
-  and adds capacity/controls -- it never sells privacy or removes ads
-  that Free cannot already remove. Independent of the PIR track.
+  payment never creates a blocker exception; Free sees company-paid
+  ads with NO opt-out (Lucas final model, ADR-0002); Pro (optional,
+  never forced) blocks everything incl. company-paid ads and adds
+  capacity/controls. Independent of the PIR track.
 """
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def blocker_exception_for_payment(*, advertiser_paid: bool,
     return False
 
 
-def sponsored_placement_allowed(*, tier: str, free_opted_in: bool,
+def sponsored_placement_allowed(*, tier: str,
                                 advertiser_paid: bool,
                                 monetization_enabled: bool =
                                 MONETIZATION_ENABLED,
@@ -160,12 +160,12 @@ def sponsored_placement_allowed(*, tier: str, free_opted_in: bool,
                                 ) -> bool:
     """AEGIS-owned sponsored inventory only; blocker is separate.
 
-    Free: zero ads unless explicit opt-in. Pro: absolute suppression,
-    even if previously opted in / advertiser paid. Anyone: nothing
-    while monetization is disabled or policy is not public. The
-    advertiser paying (% of ad value or company subscription) buys
-    eligibility in this inventory only -- never tracking, never a
-    blocker exception, never visibility to Pro/opted-out users.
+    Lucas final model (ADR-0002, supersedes opt-in/opt-out): Free
+    sees company-paid ads with no opt-out; Pro blocks everything.
+    Anyone: nothing while monetization is disabled or policy is not
+    public. The advertiser paying (% of ad value or company
+    subscription) buys eligibility in this inventory only -- never
+    tracking, never a blocker exception, never visibility to Pro.
     """
     if not (monetization_enabled and public_policy_published):
         return False
@@ -173,4 +173,4 @@ def sponsored_placement_allowed(*, tier: str, free_opted_in: bool,
         return False
     if tier != "free":
         raise ValueError(f"unknown tier: {tier!r}")
-    return bool(free_opted_in and advertiser_paid)
+    return bool(advertiser_paid)

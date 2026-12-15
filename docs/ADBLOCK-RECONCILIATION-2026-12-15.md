@@ -41,10 +41,9 @@ ADR-0001 (merged via PR #159) mandates Brave **adblock-rust**
 
 ## Money / tiers (ADR-0002; proposals #174 ADR-0003, #175)
 
-NOTE: `adblock_bridge.sponsored_placement_allowed` + tests still
-encode the superseded opt-in/opt-out logic — code/test update is
-a follow-up; monetization is disabled, so nothing serves ads.
-Policy now is:
+`adblock_bridge.sponsored_placement_allowed` + tests now encode
+the final model below (updated 2026-12-15 v0.3 slice);
+monetization remains disabled, so nothing serves ads. Policy:
 
 - **Monetization disabled** until public advertiser policy and all
   ADR-0002 prerequisites exist (`MONETIZATION_ENABLED = False`).

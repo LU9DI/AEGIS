@@ -104,17 +104,17 @@ class InventoryTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def test_monetization_disabled_by_default(self):
         self.assertFalse(sponsored_placement_allowed(
-            tier="free", free_opted_in=True, advertiser_paid=True))
+            tier="free", advertiser_paid=True))
 
-    def test_free_opt_out_zero_ads_pro_absolute(self):
-        kw = dict(monetization_enabled=True, public_policy_published=True,
-                  advertiser_paid=True)
-        self.assertFalse(sponsored_placement_allowed(
-            tier="free", free_opted_in=False, **kw))
+    def test_free_sees_paid_no_opt_out_pro_blocks_all(self):
+        # ADR-0002 Lucas final model (supersedes opt-in/opt-out).
+        kw = dict(monetization_enabled=True, public_policy_published=True)
         self.assertTrue(sponsored_placement_allowed(
-            tier="free", free_opted_in=True, **kw))
+            tier="free", advertiser_paid=True, **kw))
         self.assertFalse(sponsored_placement_allowed(
-            tier="pro", free_opted_in=True, **kw))
+            tier="free", advertiser_paid=False, **kw))
+        self.assertFalse(sponsored_placement_allowed(
+            tier="pro", advertiser_paid=True, **kw))
 
     def test_payment_never_unblocks(self):
         self.assertFalse(blocker_exception_for_payment(
