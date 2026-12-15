@@ -451,3 +451,55 @@ class ShardOptInAndPrecomputeTests(unittest.TestCase):
             (1 << 65).to_bytes(17, "little"))
         with self.assertRaises(ValueError):
             pool2.query_pair(130, 130)
+
+    def test_shard_plan_precompute_aggregate_cap_exact(self):
+        """Cycles 1308-1327: PIR answer-block attack."""
+        from anonlab.pir_two_server import (
+            PirMaskPool, PirShardPlan, make_shard_server_pairs)
+        rng = random.Random(20261214)
+        records = tuple(rng.randbytes(4096) for _ in range(1024))
+        pairs = make_shard_server_pairs(
+            records, 32, declared_shard_opt_in=True)
+        # Width 8 aggregate: 64 servers x 4 blocks x 256 x
+        # 4096 = 256 MiB > 64 MiB cap: refuse, mutate none.
+        with self.assertRaises(ValueError):
+            PirShardPlan(pairs, shard_size=32,
+                         declared_shard_opt_in=True,
+                         precompute_block_records=8)
+        self.assertTrue(all(
+            server._block_xors is None
+            for pair in pairs for server in pair))
+        with self.assertRaises(ValueError):
+            PirShardPlan(pairs, shard_size=32,
+                         declared_shard_opt_in=True,
+                         precompute_block_records=True)
+        plan = PirShardPlan(pairs, shard_size=32,
+                            declared_shard_opt_in=True,
+                            precompute_block_records=4)
+        self.assertEqual(plan.estimated_precompute_bytes,
+                         64 * 8 * 16 * 4096)
+        pool = PirMaskPool(65536)
+        for index in (0, 31, 32, 777, 1023):
+            self.assertEqual(
+                plan.retrieve(index, mask_pool=pool).record,
+                records[index])
+        # Already-precomputed servers refuse a second plan
+        # precomputation instead of double-spending memory.
+        with self.assertRaises(ValueError):
+            PirShardPlan(pairs, shard_size=32,
+                         declared_shard_opt_in=True,
+                         precompute_block_records=2)
+        # Full-database block answers (width 2/4/8) exact.
+        from anonlab.pir_two_server import (
+            PirReferenceServer, retrieve_two_server_pir)
+        small = tuple(rng.randbytes(64) for _ in range(130))
+        for width in (2, 4, 8):
+            a = PirReferenceServer(small)
+            b = PirReferenceServer(small)
+            a.precompute_answer_blocks(width)
+            b.precompute_answer_blocks(width)
+            for index in (0, 65, 129):
+                self.assertEqual(
+                    retrieve_two_server_pir(
+                        a, b, index, mask_pool=pool).record,
+                    small[index])

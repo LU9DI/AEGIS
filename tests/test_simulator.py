@@ -11311,3 +11311,199 @@ class Cycles120To124Tests(unittest.TestCase):
         rho = bytes([255 if pat[i] else 16 for i in range(32)])
         self._pq_bad_key(
             lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1308_surface_close_active_pinned_last(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        ta, tb, tc = s.pin_tab(a), s.pin_tab(b), s.pin_tab(c)
+        s.close_space(c)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (ta, tb))
+        self.assertEqual(s.active_space, a)
+
+    def test_1309_offline_prediction_context2_disambiguates(self):
+        e, _ = self._pipeline_engine()
+        for _ in range(3):
+            for x, y in (("aurix:alfa", "aurix:guia"),
+                         ("aurix:guia", "aurix:beta"),
+                         ("aurix:delta", "aurix:guia"),
+                         ("aurix:guia", "aurix:gama")):
+                e.record_navigation(x, y)
+        # Order-1 ties beta/gama; context separates them.
+        self.assertEqual(
+            set(e.predict_next("aurix:guia")),
+            {"aurix:beta", "aurix:gama"})
+        self.assertEqual(e.predict_next_context(
+            "aurix:alfa", "aurix:guia"), ("aurix:beta",))
+        self.assertEqual(e.predict_next_context(
+            "aurix:delta", "aurix:guia"), ("aurix:gama",))
+
+    def test_1310_namespace_short_hidroestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metahidroestratigrafia", "hydrostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojahydrostratigraphy"),
+                         "lojahydrostratigraphy")
+
+    def test_1311_overlay_enophthalmos_labelled(self):
+        self._overlay_bad(
+            ("enoftalmia: exemplo", "enophthalmos: exemplo"),
+            "a enoftalmia do personagem esta no livro")
+
+    def test_1312_pq_ml_kem_coeffs_multiple307(self):
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [307 * ((37 * i) % 11 + 1)
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1313_surface_unpin_unpinned_bool_raises_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); tb = s.pin_tab(b)
+        for bad in (a, True, 999):
+            with self.assertRaises(ValueError):
+                s.unpin_tab(bad)
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.tabs(), (tb,))
+        self.assertEqual(s.active_space, b)
+        s.unpin_tab(b)
+        self.assertEqual(s.tabs(), ())
+
+    def test_1314_offline_prediction_context_fallback_invalid(self):
+        e, _ = self._pipeline_engine()
+        e.record_navigation("aurix:guia", "aurix:alfa")
+        e.record_navigation("aurix:guia", "aurix:alfa")
+        e.record_navigation("aurix:guia", "aurix:beta")
+        self.assertEqual(e.predict_next_context(
+            "aurix:zeta", "aurix:guia"),
+            ("aurix:alfa", "aurix:beta"))
+        for call in (
+                lambda: e.predict_next_context(
+                    "bad ref", "aurix:guia"),
+                lambda: e.predict_next_context(
+                    "aurix:alfa", "aurix:guia", limit=True),
+                lambda: e.predict_next_context(
+                    "aurix:alfa", "aurix:guia", limit=65)):
+            with self.assertRaises(ValueError):
+                call()
+        self.assertEqual(e.predict_next("aurix:guia"),
+                         ("aurix:alfa", "aurix:beta"))
+
+    def test_1315_namespace_short_isotopoestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaisotopoestratigrafia",
+             "isotopestratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojaisotopestratigraphy"),
+            "lojaisotopestratigraphy")
+
+    def test_1316_overlay_aphakia_labelled(self):
+        self._overlay_bad(
+            ("afacia: exemplo", "aphakia: exemplo"),
+            "a afacia do personagem esta no livro")
+
+    def test_1317_pq_ml_kem_rho_congruent17_mod233(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([250 if pat[i] else 17 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)
+
+    def test_1318_surface_pin_repeat_same_id_intact(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis")
+        ta, tb = s.pin_tab(a), s.pin_tab(b)
+        self.assertEqual(s.pin_tab(a), ta)
+        self.assertEqual(s.tabs(), (ta, tb))
+        self.assertEqual(s.spaces(), (a, b))
+        self.assertEqual(s.active_space, b)
+
+    def test_1319_offline_predicted_prefetch_context2(self):
+        e, fonte = self._pipeline_engine()
+        calls = []
+        class Counting:
+            def fetch(self, ref):
+                calls.append(ref)
+                return fonte.fetch(ref)
+        self.assertEqual(
+            e.speculative_prefetch_predicted(
+                Counting(), "aurix:guia", budget=4, depth=1,
+                previous_ref="aurix:delta"), 0)
+        self.assertEqual(calls, [])
+        for x, y in (("aurix:delta", "aurix:guia"),
+                     ("aurix:guia", "aurix:beta")):
+            e.record_navigation(x, y)
+        self.assertEqual(
+            e.speculative_prefetch_predicted(
+                fonte, "aurix:guia", budget=2, depth=1,
+                previous_ref="aurix:delta"), 2)
+        self.assertEqual(e.refs(), ("aurix:guia", "aurix:beta",
+                                    "aurix:delta"))
+
+    def test_1320_namespace_short_radioestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metaradioestratigrafia", "radiostratigraphymeta"))
+        self.assertEqual(normalize_alias("lojaradiostratigraphy"),
+                         "lojaradiostratigraphy")
+
+    def test_1321_overlay_mydriasis_labelled(self):
+        self._overlay_bad(
+            ("midriase: exemplo", "mydriasis: exemplo"),
+            "a midriase do personagem esta no livro")
+
+    def test_1322_pq_ml_kem_coeffs_period57(self):
+        pat = [(101 + 977 * i + 37 * i * i) % 3329
+               for i in range(57)]
+        self._pq_bad_key(lambda size: self._kem_key(
+            size, [pat[i % 57]
+                   for i in range((size - 32) // 3 * 2)]))
+
+    def test_1323_surface_close_nonactive_unpinned_preserves(self):
+        from anonlab.model import SingleSurface
+        s = SingleSurface(); a = s.open_space("loja.aegis")
+        b = s.open_space("blog.aegis"); c = s.open_space("docs.aegis")
+        ta, tc = s.pin_tab(a), s.pin_tab(c)
+        s.close_space(b)
+        self.assertEqual(s.spaces(), (a, c))
+        self.assertEqual(s.tabs(), (ta, tc))
+        self.assertEqual(s.active_space, c)
+
+    def test_1324_offline_prediction_context_bounded(self):
+        e, _ = self._pipeline_engine()
+        # Chain of distinct refs: >1024 context pairs must
+        # evict oldest, never grow without bound.
+        for i in range(1100):
+            e.record_navigation(f"aurix:r{i}", f"aurix:r{i + 1}")
+        self.assertLessEqual(len(e._nav2), 1024)
+        self.assertLessEqual(len(e._nav), 1024)
+        self.assertEqual(e.predict_next_context(
+            "aurix:r1098", "aurix:r1099"), ("aurix:r1100",))
+        with self.assertRaises(ValueError):
+            e.record_navigation("aurix:r1100", "bad ref")
+        self.assertEqual(e.predict_next_context(
+            "aurix:r1098", "aurix:r1099"), ("aurix:r1100",))
+
+    def test_1325_namespace_short_termoestratigrafia_dressed(self):
+        from anonlab.model import normalize_alias
+        self._bad_aliases(
+            ("metatermoestratigrafia", "thermostratigraphymeta"))
+        self.assertEqual(
+            normalize_alias("lojathermostratigraphy"),
+            "lojathermostratigraphy")
+
+    def test_1326_overlay_miosis_labelled(self):
+        self._overlay_bad(
+            ("miose: exemplo", "miosis: exemplo"),
+            "a miose do personagem esta no livro")
+
+    def test_1327_pq_ml_kem_rho_congruent18_mod233(self):
+        pat = (0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0,
+               1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1,
+               1, 1, 1, 1)
+        rho = bytes([251 if pat[i] else 18 for i in range(32)])
+        self._pq_bad_key(
+            lambda size: bytes([7]) * (size - 32) + rho)

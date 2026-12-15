@@ -2,7 +2,7 @@
 
 **AEGIS** stands for **Anonymous Encrypted Garlic-routed Internet Shield**. AEGIS is an actively developed privacy and anonymity network intended for **production use**. The project is currently under construction and testing. This repository includes recovered source code, prototypes, simulations, and validation artifacts that support development toward that production goal. The production objective is real; production readiness has not yet been established.
 
-AEGIS is Lucas's open-source project (see "Authorship, ownership and licensing status" below). AGPL is Lucas's probable license choice (recorded 2026-12-14), but it is **not applied for now** — the final decision comes at the end. The repository currently has no license file, and `pyproject.toml` intentionally omits a license declaration. Until that license is chosen and added, public visibility alone does not grant reuse rights.
+AEGIS is an open-source project in development (see "Authorship, ownership and licensing status" below). AGPL is the probable license choice (recorded 2026-12-14), but it is **not applied for now** — the final decision comes at the end. The repository currently has no license file, and `pyproject.toml` intentionally omits a license declaration. Until that license is chosen and added, public visibility alone does not grant reuse rights.
 
 The v0.27.4 recovered Python source, tests, design documents, examples, experiment results, and reports are now published as normal Git files. The repository also retains the consolidated recovery ZIP. Eight pre-existing files intentionally differ from the snapshot and were preserved rather than overwritten; their reconciliation is tracked in [Issue #1](https://github.com/LU9DI/AEGIS/issues/1). The original historical Git commit graph has not been reconstructed.
 
@@ -31,7 +31,7 @@ The direction for AEGIS is a fast, super-private browser where:
   permission grants between origins. Being on the same surface
   grants nothing by itself.
 - **Aurix embedded: all available internet content inside it.**
-  Lucas's vision is for Aurix to be the internet itself: Aurix
+  The vision is for Aurix to be the internet itself: Aurix
   contains, indexes, and navigates all available content of the
   internet — not only AEGIS's own content — and AEGIS is the
   integrated surface through which the user navigates that
@@ -104,21 +104,88 @@ context tabs are recorded direction, not delivered
 capability -- no claim without a measurement.
 
 **Monetization direction (recorded 2026-12-14; nothing
-charged or implemented now).** Lucas's constraint: make
-money without charging the end user for the core. In
-order: 1. **Optional always-on hosting** -- paid
-convenience (a node/replica that stays online for you),
-never required to use AEGIS. 2. **Corporate/B2B** --
-organizations pay for deployment, support and compliance
-around the same core. 3. **Contextual search without
-tracking** -- ads/search placement matched to the query
-context only, no user profiling or tracking. Guardrails:
+charged or implemented now).** The constraint: make
+money without charging the end user for the core; privacy
+itself is not paywalled. In order: 1. **Optional
+always-on hosting** -- paid convenience (a node/replica
+that stays online for you), never required to use AEGIS.
+2. **Corporate/B2B services** -- organizations pay for
+deployment, support/SLA, integration, training and
+compliance around the same core, and may sponsor or
+operate paid relay capacity end users use for free.
+3. **Contextual search without tracking** -- ads/search
+placement matched to the query context only, no user
+profiling or tracking. Also recorded for later
+evaluation: a compatibility/certification mark separate
+from the code license; dual licensing only if AGPL is
+adopted at the end; grants and donations. Guardrails:
 premium domains only for short, contested names, without
 taking away the free common name; a Pro tier (AI/PIR
 capacity) must not degrade the free tier. No billing,
 paywall or pricing exists in this repository today, and
 the probable AGPL choice remains not applied (final
 license decision at the end).
+
+**Survival/scale architecture (recorded 2026-12-14;
+direction, not delivered capability -- no claim without
+a measurement).** AEGIS must keep working and scale
+without depending on one company, one server, or one
+central budget: 1. **Protocol/company separation** --
+the protocol and its reference implementation stand on
+their own; a services company (hosting, B2B, support
+above) is a participant around the protocol, never a
+gatekeeper the protocol needs to function, so the
+network survives the company. 2. **Direct/P2P
+distribution with signed updates** -- software and
+updates spread peer-to-peer and by direct download, not
+only through a central store/server, and every update
+is signature-verified before it runs, so distribution
+has no single point that can be taken down or silently
+substituted. 3. **Indistinguishable traffic** -- AEGIS
+traffic should not be trivially distinguishable from
+ordinary traffic to an observer; this is a design goal
+to be measured against a stated distinguisher, not a
+property claimed today. 4. **Load at the edge, no
+central cost** -- work and storage sit on the endpoints
+and participating peers (offline cache, PIR replicas,
+relays people choose to run), so growth adds capacity
+with users instead of a central bill that grows with
+them. **Public exposure decision (recorded
+2026-12-14):** the public surface does not expose the
+rights holder's ownership, name, or tax identifier; the
+ownership record is kept internally, outside this
+public repository, and the project remains the rights
+holder's. This is a public-presentation decision, not a
+transfer: no foundation/pseudonymous structure is
+adopted by this README, and existing Git history is not
+rewritten or erased without a specific decision to do
+so.
+
+**Lean roadmap (recorded 2026-12-14; direction, each
+item gated by a measured threshold before any claim).**
+After the MVP order above: 1. **Community reputation
+lists against scams/phishing** -- signed, subscribable
+lists that warn about known scam/phishing names and
+sites, with no central censorship: the user chooses
+which lists to follow (opt-in, removable, several lists
+can disagree and the surface shows the disagreement
+instead of silently blocking). Gate: measured
+false-positive/false-negative rates on a stated fixture
+before any protection claim. 2. **Desktop + Android
+first, iOS limited** -- full surface where the platform
+allows it (desktop, Android); iOS gets the limited form
+its restrictions allow (shortcuts/share-sheet style
+integration), stated honestly instead of promised
+parity. Gate: the same core fixtures pass on each
+platform claimed. 3. **Seed nodes for bootstrap speed**
+-- a small set of seed/bootstrap nodes so a fresh
+client joins fast at first; once connected, the peer
+network itself carries discovery and traffic, and the
+seeds are a starting hint, not a permanent central
+dependency (removing them must degrade join time, not
+break the network). Gate: measured cold-join time with
+and without seeds on a stated fixture. None of this is
+delivered capability today.
 
 Honest limits: global uniqueness of human names without consensus is
 impossible (partitioned views can both see a name as available;
@@ -133,7 +200,7 @@ models at this stage, not a shipped product.
 
 ## Dual goal: network anonymity + PIR, at >=95% of direct speed
 
-Lucas's goal for AEGIS (recorded 2026-12-14) is both halves
+The goal for AEGIS (recorded 2026-12-14) is both halves
 together, not either alone:
 
 - **Network anonymity — who is accessing.** The relay/circuit
@@ -248,47 +315,29 @@ The CI workflow runs on every push to `main`, pull requests, and manual dispatch
 
 ## Authorship, ownership and licensing status
 
-- **Author and rights holder (titular):** Lucas. AEGIS is his
-  open-source project, and all rights in it are reserved to him
-  except as a future open-source license chosen by him expressly
-  grants.
-- **Full legal name:** Lucas — full legal name to be recorded
-  here exactly as provided by Lucas (pending; not guessed).
-- **CNPJ:** pending — to be recorded here exactly as provided by
-  Lucas. No CNPJ is stated in this repository yet, and none
-  should be inferred.
-- **License:** PENDING Lucas's final decision (recorded
-  2026-12-14): **AGPL is the probable choice, but it is not to
-  be applied for now** — decide at the end. No license file or
-  package-metadata declaration exists yet, and none should be
-  assumed. Before distribution, Lucas chooses the license, its
-  complete text is added, and metadata and notices are
-  reconciled with it. Until then, public visibility alone does
-  not grant reuse rights. Removing current metadata does not
-  retroactively change earlier commits, releases, or rights
-  that may already have been granted.
-
-## Sustainability ideas (recorded 2026-12-14; nothing implemented)
-
-Direction from Lucas: find ways to earn **without necessarily
-charging the end user**; privacy itself is not paywalled. Ideas
-recorded for later evaluation — no billing, pricing, or payment
-code exists or is being added now:
-
-- **Services for organizations:** managed relay/gateway
-  deployments, integration, support/SLA, training, and security
-  review for companies, universities, and NGOs that need a
-  private-network deployment.
-- **Network/infrastructure:** organizations sponsor or operate
-  paid relay capacity and hosting that end users use for free.
-- **Brand/certification:** a compatibility/certification mark
-  and trademark licensing separate from the code license, so
-  third-party products can be verified without forking trust.
-- **Dual licensing (only if AGPL is adopted at the end):** a
-  separate commercial license offered by the rights holder to
-  organizations that cannot use AGPL terms.
-- **Grants and donations:** privacy/open-source funding programs
-  and voluntary contributions.
+- **Ownership:** the project belongs to its rights
+  holder. By the recorded 2026-12-14 decision, the
+  public repository does not expose the rights holder's
+  name, ownership details, or tax identifier; that
+  record is kept internally, outside this public
+  repository. Public visibility alone does not grant
+  reuse rights, and nothing here transfers ownership to
+  any company or foundation: the protocol/company
+  separation above means a services company is a
+  participant around the protocol, not its owner by
+  virtue of providing services.
+- **License:** PENDING the rights holder's final
+  decision (recorded 2026-12-14): **AGPL is the probable
+  choice, but it is not to be applied for now** --
+  decide at the end. No license file or
+  package-metadata declaration exists yet, and none
+  should be assumed. Before distribution, the license
+  is chosen, its complete text is added, and metadata
+  and notices are reconciled with it. Removing current
+  metadata does not retroactively change earlier
+  commits, releases, or rights that may already have
+  been granted, and Git history is not rewritten
+  without a specific decision to do so.
 
 ## Security caveats
 

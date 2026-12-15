@@ -9073,3 +9073,148 @@ resposta PIR (XOR registros) e predicao fora da amostra,
 sempre mesma fixture e limiar.
 43/29. AGPL provavel nao aplicada. Sem claim
 anonimato/privacidade/velocidade/ZK/PQ.
+
+## Pre-registro ciclos 1308-1327 + ataque MVP1 (2026-12-14)
+1308 superficie: pin 3, close active pinado ultimo,
+spaces/tabs/active exatos. 1309 predicao contexto-2:
+par (anterior,atual) desempata o que ordem-1 empata.
+1310 namespace: curto + hidroestratigrafia/
+hydrostratigraphy vestido recusado; loja... ok.
+1311 overlay: enoftalmia/enophthalmos rotulado
+recusado paste+confirmacao; texto legitimo passa.
+1312 PQ (sem claim PQ): coeficientes t multiplos de
+307 recusados puro/hibrido; legitimo valida.
+1313 superficie: unpin de nao-pinado/bool ValueError,
+spaces/tabs/active intactos. 1314 predicao contexto-2:
+sem par conhecido cai para ordem-1 exata; invalido
+ValueError sem fetch/historico intacto. 1315
+namespace: curto + isotopoestratigrafia/
+isotopestratigraphy vestido recusado. 1316 overlay:
+afacia/aphakia rotulado recusado. 1317 PQ: rho todos
+congruentes a 17 mod 233 ({17,250}, nao-constante;
+17 mod 239 nao tem segundo valor em byte) recusado
+puro/hibrido. 1318 superficie: pin repetido mesmo id,
+ordem/active intactos. 1319 predicao: prefetch
+contexto-2 busca predito do par no budget exato; sem
+historico 0 sem fetch. 1320 namespace: curto +
+radioestratigrafia/radiostratigraphy vestido recusado.
+1321 overlay: midriase/mydriasis rotulado recusado.
+1322 PQ: coeficientes t periodo 57 exato (divisores
+proprios excluidos) recusados puro/hibrido. 1323
+superficie: close nao-active nao-pinado preserva
+tabs/active exatos. 1324 predicao: historico contexto-2
+limitado (fontes/pares/alvos), invalido intacto.
+1325 namespace: curto + termoestratigrafia/
+thermostratigraphy vestido recusado. 1326 overlay:
+miose/miosis rotulado recusado. 1327 PQ: rho todos
+congruentes a 18 mod 233 ({18,251}) recusado
+puro/hibrido; legitimo valida.
+Benchmark 95% remedido, limiar pre-fixado inalterado,
+mesmas fixtures: rede echo direto vs 3 relays crus,
+1.000.000 bytes/direcao, 5 trials, RTT 30x16 bytes, seed
+20261009; PIR fetch direto vs 2 servidores N=1024/R=4096,
+9 repeticoes mesmo alvo/registros. Passa so throughput
+>=0,95x direto E latencia mediana <=direto/0,95 nos dois.
+Memoria mesma fixture/limiar: RSS pico <=128 MiB E heap
+Python pico <=64 MiB (superficie 3 espacos, offline 1000
+itens, PIR N=1024/R=4096 2 replicas + plano shard 32).
+Ataque gargalo MVP1 privacidade rapida: (1) resposta PIR
+XOR de registros: loop de blocos precomputados por
+byte/nibble sem shift de mascara grande + plano de shard
+com precomputacao opt-in e teto de memoria agregado
+fail-closed antes de mutar servidor; correcao exata vs
+caminho atual N=1024 e shard32, ganho medido ou negativo
+registrado, memoria do trade-off declarada, shard vaza e
+nao e default. (2) predicao fora da amostra: contexto-2
+limitado avaliado em sequencia sintetica held-out (treino
+e teste disjuntos) vs ordem-1, top1 exato dos dois;
+acerto so ajuda quando acerta, erro/frio relay+PIR.
+(3) respostas PIR em threads paralelas medidas como
+controle: so integra se mediana <=0,8x sequencial na
+mesma fixture; senao negativo registrado sem integrar.
+Bounds: loopback, relay cru sem cripto/anonimato, PIR em
+processo sem rede/TLS. Reprovacao com mesmo destaque; sem
+claim anonimato/privacidade/velocidade/ZK/PQ. 43/29
+mantidos, sem modulos/test files novos, sem workflow,
+AGPL provavel nao aplicada, cobranca nao implementada.
+Arquitetura sobrevivencia/escala (direcao registrada no
+README, sem claim sem medicao): separacao protocolo/
+empresa de servicos, distribuicao direta/P2P com
+atualizacoes assinadas, trafego indistinguivel, carga na
+ponta sem custo central. Conflito pseudonimo/fundacao vs
+titularidade nome/CNPJ de Lucas: decisao PENDENTE dele,
+nao anonimizar sem decisao dele. Abaixo=reprovado.
+
+## Ciclos 1308-1327 + benchmark 95%: veredito (2026-12-14)
+1308 close active pinado ultimo, tabs/active exatos.
+1309 contexto-2 desempata beta/gama. 1310
+hidroestratigrafia/hydrostratigraphy vestido recusado.
+1311 enoftalmia/enophthalmos recusados. 1312 t multiplo
+de 307 recusado puro/hibrido. 1313 unpin
+nao-pinado/bool/999 ValueError intacto. 1314 contexto
+desconhecido cai ordem-1, invalido intacto. 1315
+isotopoestratigrafia/isotopestratigraphy vestido
+recusado. 1316 afacia/aphakia recusados. 1317 rho
+congruente a 17 mod 233 recusado puro/hibrido. 1318 pin
+repetido mesmo id intacto. 1319 prefetch contexto-2
+retorna 2 exato, sem historico 0 sem fetch. 1320
+radioestratigrafia/radiostratigraphy vestido recusado.
+1321 midriase/mydriasis recusados. 1322 t periodo 57
+exato recusado puro/hibrido. 1323 close nao-active
+nao-pinado preserva tabs/active. 1324 contexto-2
+limitado 1024 pares, invalido intacto. 1325
+termoestratigrafia/thermostratigraphy vestido recusado.
+1326 miose/miosis recusados. 1327 rho congruente a 18
+mod 233 recusado puro/hibrido.
+Testes: 1308-1327 20/20; test_simulator+
+test_pir_two_server 1254/1255 local, 1 erro de ambiente
+pre-existente (ModuleNotFoundError: cryptography,
+dependencia opcional ausente neste ambiente, arquivo
+nao tocado neste bloco).
+BENCHMARK 95% REPROVADO (mesmo destaque), remedido mesma
+fixture, 2 rodadas: rede direto 2858,2/14927,5 Mbps
+mediana vs 3 relays crus 455,9/839,3 Mbps =
+0,160x/0,056x throughput (limiar >=0,95x); RTT p50
+direto 0,021/0,014 ms vs relay 0,281/0,430 ms. PIR
+fetch direto 0,0001-0,0002 ms (piso do timer) vs PIR 2
+servidores N=1024/R=4096 0,6154/0,6092 ms. Variancia
+extrema CPU compartilhada: componente loopback/em
+processo, nao claim WAN/producao/velocidade.
+Ataque resposta PIR, medido: loop de blocos por
+byte/nibble sem shift da mascara + plano shard com
+precomputacao opt-in e teto agregado fail-closed
+(width8 shard32 = 256 MiB agregado recusado sem mutar
+servidor; width4 = 32 MiB agregado aceito): completo
+0,5861->0,5425 ms com bloco4 (16 MiB/servidor),
+shard32 plano 0,0376->0,0315 ms com pre4; shard vaza,
+nao e default, memoria declarada. Threads paralelas
+nas 2 respostas: 6,9927 ms vs 0,5861 sequencial nesta
+rodada (antes 1,32 vs 0,54) -- REPROVADO vs limiar
+<=0,8x, nao integrado, negativo registrado.
+Predicao fora da amostra (treino/teste disjuntos,
+sintetico, ruido 10%): ordem-1 top1 490/598=0,819,
+contexto-2 top1 575/598=0,962; acerto ajuda, erro/frio
+continua relay+PIR, sem claim de acuracia real.
+Memoria fixture pre-fixada: RSS pico 44,6 MiB
+(limiar <=128) e heap Python pico 24,8 MiB (limiar
+<=64): dentro do limiar nesta fixture local, nao claim
+de produto.
+README consolidado sem duplicar: plataforma/dominios/
+abas/IA, monetizacao+sustentabilidade fundidas,
+sobrevivencia/escala (separacao protocolo/empresa,
+distribuicao direta/P2P assinada, trafego
+indistinguivel como meta medida, carga na ponta sem
+custo central) e roadmap enxuto (listas de reputacao
+comunitarias assinaveis anti-golpe/phishing opt-in sem
+censura central, desktop+Android primeiro/iOS
+limitado, nos semente bootstrap depois rede assume),
+cada item com limiar medido antes de claim. Decisao
+registrada: esconder publicamente titularidade/nome/
+CNPJ no README publico, registro interno fora do repo
+publico, projeto continua do titular, historico Git
+nao apagado/reescrito sem ordem especifica.
+43/29. AGPL provavel nao aplicada, cobranca nao
+implementada. Sem claim anonimato/privacidade/
+velocidade/ZK/PQ. Proximo ataque: circuito real com
+cripto medido na mesma fixture e resposta PIR sem
+vazar shard, sempre mesmo limiar.

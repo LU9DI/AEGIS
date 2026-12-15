@@ -442,15 +442,25 @@ class PirReferenceServer:
     def answer(self, query_mask: bytes) -> bytes:
         self.validate_query_mask(query_mask)
         if self._block_xors is not None:
-            # Query bit i (LSB-first per byte) is record i, so
-            # the little-endian mask int slices per block.
-            mask_int = int.from_bytes(query_mask, "little")
+            # Cycles 1308-1327 answer attack: slice the mask
+            # by byte/nibble instead of shifting a growing
+            # mask int per block (each shift copies it).
+            # Query bit i (LSB-first per byte) is record i;
+            # block width divides 8, so blocks never cross
+            # a mask byte. Identical subsets, identical XOR.
             width = self._block_records
+            per_byte = 8 // width
             selector = (1 << width) - 1
+            blocks = self._block_xors
             acc = 0
-            for index, subsets in enumerate(self._block_xors):
-                acc ^= subsets[(mask_int >> (index * width))
-                               & selector]
+            index = 0
+            for byte in query_mask:
+                for _ in range(per_byte):
+                    if index >= len(blocks):
+                        break
+                    acc ^= blocks[index][byte & selector]
+                    byte >>= width
+                    index += 1
             return acc.to_bytes(self.record_bytes, "little")
         # Expand mask to 0/1 selector bytes (C join over a 256-entry
         # table) and let compress/reduce select and XOR in C loops
@@ -604,17 +614,57 @@ class PirShardPlan:
     No privacy/speed claim beyond the measured fixture."""
 
     def __init__(self, shard_pairs, *, shard_size: int,
-                 declared_shard_opt_in: bool = False):
+                 declared_shard_opt_in: bool = False,
+                 precompute_block_records: int | None = None):
         _require_shard_opt_in(declared_shard_opt_in)
         self._total = _validate_shard_pairs(
             shard_pairs, shard_size)
         self._pairs = tuple(
             (pair[0], pair[1]) for pair in shard_pairs)
         self._shard_size = shard_size
+        self._precompute_bytes = 0
+        if precompute_block_records is not None:
+            # Cycles 1308-1327: opt-in answer-block
+            # precomputation across the plan, with the
+            # memory cap on the AGGREGATE over every shard
+            # server (per-server caps alone would let 64
+            # servers each spend the full cap). Estimate
+            # and refuse BEFORE mutating any server, so a
+            # refused plan leaves every pair untouched.
+            if not isinstance(precompute_block_records, int) \
+                    or isinstance(precompute_block_records, bool) \
+                    or precompute_block_records not in (2, 4, 8):
+                raise ValueError(
+                    "precompute_block_records must be 2, 4 or 8")
+            servers = [server for pair in self._pairs
+                       for server in pair]
+            if any(server._block_xors is not None
+                   for server in servers):
+                raise ValueError(
+                    "shard servers already precomputed; "
+                    "build the plan without precomputation")
+            width = precompute_block_records
+            estimated = sum(
+                ((server.item_count + width - 1) // width)
+                * (1 << width) * server.record_bytes
+                for server in servers)
+            if estimated > MAX_PRECOMPUTE_BYTES:
+                raise ValueError(
+                    "aggregate precomputation exceeds memory "
+                    f"cap ({estimated} > "
+                    f"{MAX_PRECOMPUTE_BYTES} bytes)")
+            for server in servers:
+                server.precompute_answer_blocks(width)
+            self._precompute_bytes = estimated
 
     @property
     def total_records(self) -> int:
         return self._total
+
+    @property
+    def estimated_precompute_bytes(self) -> int:
+        """Aggregate answer-block memory spent by this plan."""
+        return self._precompute_bytes
 
     def retrieve(self, target_index: int, *,
                  rng: random.Random | random.SystemRandom

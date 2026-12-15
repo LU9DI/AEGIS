@@ -639,7 +639,13 @@ def normalize_alias(alias: object) -> str:
                  "geoestratigrafia", "geostratigraphy",  # 1295
                  "eventoestratigrafia", "eventstratigraphy",  # 1300
                  "sequenciaestratigrafia",
-                 "sequencestratigraphy")  # 1305
+                 "sequencestratigraphy",  # 1305
+                 "hidroestratigrafia", "hydrostratigraphy",  # 1310
+                 "isotopoestratigrafia",
+                 "isotopestratigraphy",  # 1315
+                 "radioestratigrafia", "radiostratigraphy",  # 1320
+                 "termoestratigrafia",
+                 "thermostratigraphy")  # 1325
         return any(t == n + w or t == w + n
                    for n in short for w in words)
     # Cycle 230: bounded hyphen segments. Cycle 240: short
@@ -1143,7 +1149,11 @@ _CREDENTIAL_PATTERNS = _re.compile(
     r"|\b(?:cegueira|blindness)\s*[:=]\s*\S+"  # 1291
     r"|\b(?:fotopsia|photopsia)\s*[:=]\s*\S+"  # 1296
     r"|\b(?:oftalmoplegia|ophthalmoplegia)\s*[:=]\s*\S+"  # 1301
-    r"|\b(?:exoftalmia|exophthalmos)\s*[:=]\s*\S+")  # 1306
+    r"|\b(?:exoftalmia|exophthalmos)\s*[:=]\s*\S+"  # 1306
+    r"|\b(?:enoftalmia|enophthalmos)\s*[:=]\s*\S+"  # 1311
+    r"|\b(?:afacia|aphakia)\s*[:=]\s*\S+"  # 1316
+    r"|\b(?:midriase|mydriasis)\s*[:=]\s*\S+"  # 1321
+    r"|\b(?:miose|miosis)\s*[:=]\s*\S+")  # 1326
 
 
 @dataclass(frozen=True, slots=True)
@@ -2176,6 +2186,11 @@ class OfflineFirstEngine:
         # history for prediction (counts + recency only).
         self._nav: dict[str, dict[str, list[int]]] = {}
         self._nav_seq = 0
+        # Cycles 1309-1324: bounded context-2 transitions
+        # (previous, current) -> next, same bounds.
+        self._nav2: dict[tuple[str, str],
+                         dict[str, list[int]]] = {}
+        self._last_nav: tuple[str, str] | None = None
         # Cycle 424: refuse a non-codec at construction.
         if codec is not None and not (
                 callable(getattr(codec, "encode", None))
@@ -2488,15 +2503,27 @@ class OfflineFirstEngine:
         _check_local_ref(from_ref)
         _check_local_ref(to_ref)
         self._nav_seq += 1
-        targets = self._nav.get(from_ref)
+        self._record_transition(self._nav, from_ref, to_ref)
+        # Context-2: only a chained transition (the previous
+        # target is this source) forms a (previous, current)
+        # pair; disjoint records never invent a context.
+        if self._last_nav is not None \
+                and self._last_nav[1] == from_ref:
+            self._record_transition(
+                self._nav2,
+                (self._last_nav[0], from_ref), to_ref)
+        self._last_nav = (from_ref, to_ref)
+
+    def _record_transition(self, table, key, to_ref) -> None:
+        targets = table.get(key)
         if targets is None:
-            if len(self._nav) >= 1024:
+            if len(table) >= 1024:
                 oldest = min(
-                    self._nav,
+                    table,
                     key=lambda r: max(
-                        v[1] for v in self._nav[r].values()))
-                del self._nav[oldest]
-            targets = self._nav[from_ref] = {}
+                        v[1] for v in table[r].values()))
+                del table[oldest]
+            targets = table[key] = {}
         entry = targets.get(to_ref)
         if entry is None:
             if len(targets) >= 64:
@@ -2516,16 +2543,43 @@ class OfflineFirstEngine:
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not 1 <= limit <= 64:
             raise ValueError("limit must be an integer in 1..64")
-        targets = self._nav.get(from_ref, {})
+        return self._ranked(
+            self._nav.get(from_ref, {}), limit)
+
+    @staticmethod
+    def _ranked(targets, limit: int) -> tuple[str, ...]:
         ranked = sorted(
             targets,
             key=lambda r: (-targets[r][0], -targets[r][1], r))
         return tuple(ranked[:limit])
 
+    def predict_next_context(
+            self, previous_ref: str, from_ref: str,
+            limit: int = 4) -> tuple[str, ...]:
+        """Likely-next given (previous, current) context.
+
+        Cycles 1309-1324 (benchmark attack): order-1 ties
+        when the same page leads to different next pages
+        depending on where the user came from; the bounded
+        context-2 table disambiguates. An unknown pair
+        falls back to the exact order-1 ranking. Local
+        only; no accuracy claim -- held-out measurement
+        decides, a miss still pays relay+PIR."""
+        _check_local_ref(previous_ref)
+        _check_local_ref(from_ref)
+        if not isinstance(limit, int) or isinstance(limit, bool) \
+                or not 1 <= limit <= 64:
+            raise ValueError("limit must be an integer in 1..64")
+        targets = self._nav2.get((previous_ref, from_ref))
+        if not targets:
+            return self.predict_next(from_ref, limit=limit)
+        return self._ranked(targets, limit)
+
     def speculative_prefetch_predicted(
             self, source: ContentEngine, from_ref: str,
             budget: int = 8, depth: int = 1,
-            limit: int = 4) -> int:
+            limit: int = 4,
+            previous_ref: str | None = None) -> int:
         """Prefetch predicted-next content before the click.
 
         Cycles 1299/1304 (benchmark attack): prediction
@@ -2542,7 +2596,11 @@ class OfflineFirstEngine:
             raise ValueError("depth must be an integer in 1..4")
         if not callable(getattr(source, "fetch", None)):
             raise ValueError("source must provide fetch")
-        candidates = self.predict_next(from_ref, limit=limit)
+        candidates = (
+            self.predict_next(from_ref, limit=limit)
+            if previous_ref is None else
+            self.predict_next_context(
+                previous_ref, from_ref, limit=limit))
         if not candidates:
             return 0
         return self.speculative_prefetch(
@@ -3036,6 +3094,14 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if all(c % 293 == 0 for c in coeffs):  # cycle 1292
         return True
+    if all(c % 307 == 0 for c in coeffs):  # cycle 1312
+        return True
+    if all(coeffs[i] == coeffs[i % 57]  # cycle 1322 exact
+           for i in range(len(coeffs))) and not any(
+               all(coeffs[i] == coeffs[i % d]
+                   for i in range(len(coeffs)))
+               for d in (1, 3, 19)):
+        return True
     if all(coeffs[i] == coeffs[i % 56]  # cycle 1302 exact
            for i in range(len(coeffs))) and not any(
                all(coeffs[i] == coeffs[i % d]
@@ -3514,6 +3580,12 @@ def _bad_ml_kem(record: "KeyRecord") -> bool:
         return True
     if len(set(rho0)) > 1 and all(  # cycle 1307
             b % 239 == 16 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1317
+            b % 233 == 17 for b in rho0):
+        return True
+    if len(set(rho0)) > 1 and all(  # cycle 1327
+            b % 233 == 18 for b in rho0):
         return True
     # Cycle 252: rho of exact period 2, non-constant.
     # Cycle 262: rho strictly monotonic. Cycle 267: rho
