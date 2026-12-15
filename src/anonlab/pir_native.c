@@ -54,3 +54,48 @@ void aegis_pir_answer_subset(const uint64_t *table, const uint8_t *mask,
         for (int w = 0; w < words; w++) out[w] ^= r[w];
     }
 }
+
+/* Kernel v2 (2026-12-15, pre-registered in
+ * experiments/AEGIS-PIR-NATIVE-V2-2026-12-15.md): identical table,
+ * queries, answers and model; only the walk changes. Four subset
+ * rows are interleaved word-by-word so four independent load
+ * streams feed the XOR, and the next group's rows are prefetched
+ * (start + middle) while the current group is consumed. The old
+ * kernel above stays for interleaved A/B measurement. Same mask
+ * padding requirement. */
+void aegis_pir_answer_subset_v2(const uint64_t *table,
+                                const uint8_t *mask, uint64_t *out,
+                                int blocks, int b, int words) {
+    memset(out, 0, (size_t)words * 8);
+    int subs = 1 << b;
+    uint8_t sel[8192];
+    uint64_t acc = 0;
+    int bits = 0;
+    size_t pos = 0;
+    for (int blk = 0; blk < blocks; blk++) {
+        while (bits < b) { acc |= (uint64_t)mask[pos++] << bits; bits += 8; }
+        sel[blk] = (uint8_t)(acc & (uint64_t)(subs - 1));
+        acc >>= b; bits -= b;
+    }
+    int blk = 0;
+    for (; blk + 4 <= blocks; blk += 4) {
+        const uint64_t *r0 = table + ((size_t)(blk) * subs + sel[blk]) * words;
+        const uint64_t *r1 = table + ((size_t)(blk + 1) * subs + sel[blk + 1]) * words;
+        const uint64_t *r2 = table + ((size_t)(blk + 2) * subs + sel[blk + 2]) * words;
+        const uint64_t *r3 = table + ((size_t)(blk + 3) * subs + sel[blk + 3]) * words;
+        if (blk + 8 <= blocks) {
+            for (int k = 4; k < 8; k++) {
+                const uint64_t *nxt =
+                    table + ((size_t)(blk + k) * subs + sel[blk + k]) * words;
+                __builtin_prefetch(nxt, 0, 0);
+                __builtin_prefetch(nxt + words / 2, 0, 0);
+            }
+        }
+        for (int w = 0; w < words; w++)
+            out[w] ^= r0[w] ^ r1[w] ^ r2[w] ^ r3[w];
+    }
+    for (; blk < blocks; blk++) {
+        const uint64_t *r = table + ((size_t)blk * subs + sel[blk]) * words;
+        for (int w = 0; w < words; w++) out[w] ^= r[w];
+    }
+}

@@ -318,7 +318,10 @@ def _load_native_pir_lib():
     lib.aegis_pir_answer_subset.argtypes = (
         [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
         + [ctypes.c_int] * 3)
-    for name in ("aegis_pir_build_subsets", "aegis_pir_answer_subset"):
+    lib.aegis_pir_answer_subset_v2.argtypes = (
+        lib.aegis_pir_answer_subset.argtypes)
+    for name in ("aegis_pir_build_subsets", "aegis_pir_answer_subset",
+                 "aegis_pir_answer_subset_v2"):
         getattr(lib, name).restype = None
     _NATIVE_LIB = lib
     return lib
@@ -651,7 +654,7 @@ class PirReferenceServer:
                 self._native_out.addr = ctypes.addressof(out)
             # +8 padding bytes: the C bit reader may load past the
             # logical mask end for selectors beyond item_count.
-            lib.aegis_pir_answer_subset(
+            lib.aegis_pir_answer_subset_v2(
                 table_addr, query_mask + bytes(8),
                 self._native_out.addr, blocks, width, words)
             return ctypes.string_at(
