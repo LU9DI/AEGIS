@@ -65,9 +65,9 @@ with host load; the paired interleaved delta is the result.
 Reproduce:
 
 ```bash
-PYTHONPATH=src python -m anonlab.wan_benchmark --compare-profiles \
+PYTHONPATH=src aegis-wan-bench --compare-profiles \
   --trials 5 --payload-bytes 1048576
-PYTHONPATH=src python -m anonlab.wan_benchmark --bind-host 0.0.0.0 \
+PYTHONPATH=src aegis-wan-bench --bind-host 0.0.0.0 \
   --advertised-host 127.0.0.1 --compare-profiles \
   --trials 5 --payload-bytes 1048576
 ```
@@ -124,7 +124,7 @@ On an operator-controlled host or network namespace:
 ```bash
 # metro: 20 ms RTT, 100 Mb/s, 0.1% loss (apply on the relay-facing iface)
 sudo tc qdisc add dev eth0 root netem delay 10ms loss 0.1% rate 100mbit
-PYTHONPATH=src python -m anonlab.wan_benchmark \
+PYTHONPATH=src aegis-wan-bench \
   --descriptors relays.json --destination <echo-host>:<port> \
   --allow-non-loopback --profile batched --trials 10 \
   --label netem=metro-20ms-100mbps --label region=<region>
