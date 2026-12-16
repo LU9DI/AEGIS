@@ -6,8 +6,11 @@ this remains a lab harness rather than a secure public-network protocol.
 """
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import os
 import struct
+from pathlib import Path
 
 try:
     from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
@@ -35,24 +38,141 @@ REQUEST_PREFIX = b"MALEBOLGE/2/request/"
 RESPONSE_PREFIX = b"MALEBOLGE/2/response/"
 
 
-class CircuitReplayGuard:
-    """Process-local, fail-closed circuit-id registry for the lab harness.
+class _DurableReplayLog:
+    """Append-only durable replay log (issue #30 / NC-4), opt-in.
 
-    IDs are never evicted while the relay process is alive. This makes captured
-    first frames fail on reconnect but intentionally limits process lifetime;
-    production should use fresh ephemeral circuit keys and a reviewed replay
-    window rather than treating this registry as a distributed solution.
+    Mirrors pir_rpc._DurableReplayState: one ``<domain> <sha256-hex>``
+    line per claim, admission serialized across processes with an
+    exclusive flock held across reload-check-append-fsync, file opened
+    O_NOFOLLOW mode 0600, corrupt/symlinked/oversized state fails
+    closed. No expiry and no eviction: entries live until capacity,
+    then claims fail closed -- same contract as the in-memory guards.
+    Only domain-separated hashes are stored, never raw ids/keys.
+    Host/backup rollback of the file can resurrect a replay window;
+    durable state survives process restarts, it does not fix an
+    untrusted host. A file written for another domain is corrupt here,
+    so onion/ntor guards cannot silently share one log.
     """
 
-    def __init__(self, max_circuits: int = 100_000) -> None:
+    _LINE_BYTES = 80  # domain(<=8) + space + 64 hex + newline, bounded
+
+    def __init__(self, path: str | Path, domain: bytes, capacity: int) -> None:
+        if not isinstance(path, (str, Path)) or not str(path):
+            raise ValueError("replay state_path must be a non-empty path")
+        self._domain = domain
+        self._capacity = capacity
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        except OSError as exc:
+            raise ValueError(f"replay state_path is not usable: {exc}") from exc
+        self._fd = fd
+        try:
+            os.fchmod(fd, 0o600)
+            self._count = len(self.load())
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def _digest(self, token: bytes) -> bytes:
+        return hashlib.sha256(self._domain + b"\x00" + token).digest()
+
+    def load(self) -> set[bytes]:
+        fcntl.flock(self._fd, fcntl.LOCK_EX)
+        try:
+            return self._load_locked()
+        finally:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+
+    def _load_locked(self) -> set[bytes]:
+        size = os.fstat(self._fd).st_size
+        if size > self._capacity * self._LINE_BYTES:
+            raise ValueError("replay state file exceeds bounded size")
+        os.lseek(self._fd, 0, os.SEEK_SET)
+        raw = b""
+        while len(raw) < size:
+            chunk = os.read(self._fd, size - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+        if raw and not raw.endswith(b"\n"):
+            raise ValueError("replay state file is corrupt")  # torn append
+        entries: set[bytes] = set()
+        for line in raw.splitlines():
+            parts = line.split(b" ")
+            if len(parts) != 2 or parts[0] != self._domain:
+                raise ValueError("replay state file is corrupt")
+            try:
+                digest = bytes.fromhex(parts[1].decode("ascii"))
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise ValueError("replay state file is corrupt") from exc
+            if len(digest) != 32 or digest in entries:
+                raise ValueError("replay state file is corrupt")
+            entries.add(digest)
+        if len(entries) > self._capacity:
+            raise ValueError("replay state exceeds configured capacity")
+        return entries
+
+    def claim(self, token: bytes, *, replay_error: str, full_error: str) -> None:
+        digest = self._digest(token)
+        fcntl.flock(self._fd, fcntl.LOCK_EX)
+        try:
+            entries = self._load_locked()
+            if digest in entries:
+                raise ValueError(replay_error)
+            if len(entries) >= self._capacity:
+                raise ValueError(full_error)
+            os.lseek(self._fd, 0, os.SEEK_END)
+            line = self._domain + b" " + digest.hex().encode("ascii") + b"\n"
+            off = 0
+            while off < len(line):
+                n = os.write(self._fd, line[off:])
+                if not isinstance(n, int) or n <= 0 or n > len(line) - off:
+                    raise OSError("replay state write made no progress")
+                off += n
+            os.fsync(self._fd)
+            self._count = len(entries) + 1
+        finally:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+
+    @property
+    def count(self) -> int:
+        return self._count
+
+    def close(self) -> None:
+        os.close(self._fd)
+
+
+class CircuitReplayGuard:
+    """Fail-closed circuit-id registry for the lab harness.
+
+    Default is process-local and resets on restart (NC-4): IDs are
+    never evicted while the relay process is alive. With the opt-in
+    ``state_path`` claims are persisted (hashes only) and survive
+    restart/crash and overlapping processes; capacity still fails
+    closed with no eviction, so durable mode bounds process lifetime
+    by capacity, not by time. Neither mode is a distributed solution.
+    """
+
+    def __init__(self, max_circuits: int = 100_000, *, state_path: str | Path | None = None) -> None:
         if not isinstance(max_circuits, int) or isinstance(max_circuits, bool) or max_circuits < 1:
             raise ValueError("max_circuits must be a positive integer")
         self._max_circuits = max_circuits
         self._seen: set[bytes] = set()
+        self._durable = (
+            _DurableReplayLog(state_path, b"onion", max_circuits)
+            if state_path is not None else None
+        )
 
     def claim(self, circuit_id: bytes) -> None:
         if not isinstance(circuit_id, bytes) or len(circuit_id) != CIRCUIT_ID_BYTES:
             raise ValueError("circuit_id must contain exactly 16 bytes")
+        if self._durable is not None:
+            self._durable.claim(
+                circuit_id,
+                replay_error="replayed circuit identifier",
+                full_error="circuit replay registry is full; relay must fail closed",
+            )
+            return
         if circuit_id in self._seen:
             raise ValueError("replayed circuit identifier")
         if len(self._seen) >= self._max_circuits:
@@ -61,7 +181,11 @@ class CircuitReplayGuard:
 
     @property
     def count(self) -> int:
-        return len(self._seen)
+        return self._durable.count if self._durable is not None else len(self._seen)
+
+    def close(self) -> None:
+        if self._durable is not None:
+            self._durable.close()
 
 
 def _require_bytes(name: str, value: object) -> bytes:

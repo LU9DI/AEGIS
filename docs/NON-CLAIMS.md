@@ -47,14 +47,17 @@ abort model, and a verifier that does not need the database or the mask.
 
 ## NC-4 — Replay protection is process-local outside the relay link guard
 
-The onion `CircuitReplayGuard` and ntor `NtorReplayGuard` are
-**process-local and reset on restart**: a captured first frame/handshake
-is only rejected while the same process lives. They fail closed when
-full and never evict, but they are not a distributed or durable replay
-solution. Cross-restart protection requires durable state or fresh
-ephemeral keys with a reviewed replay window. (Relay/telescoping link
-replay is specified and fixed separately; this file does not duplicate
-that work.)
+The onion `CircuitReplayGuard` and ntor `NtorReplayGuard` are by
+default **process-local and reset on restart**: a captured first
+frame/handshake is only rejected while the same process lives. They
+fail closed when full and never evict. Opt-in `state_path` (issue #30)
+persists domain-separated hashes under flock/O_NOFOLLOW/0600 and
+survives restart and overlapping processes, still fail-closed at
+capacity with no expiry/eviction; it is not wired into any relay by
+default, is not a distributed solution, and host/backup rollback of
+the state file can reopen a window. No durable-replay claim is made
+for default deployments. (Relay/telescoping link replay is specified
+and fixed separately; this file does not duplicate that work.)
 
 ## NC-5 — Not production-ready
 
@@ -80,7 +83,7 @@ cells), top-1/top-k and false-pairing rates with intervals against the
 | NC-1 | 95% privacy/anonymity | not met (reprovada), not claimed | evaluation below target | pre-registered eval meeting target, independent review |
 | NC-2 | joint/composed privacy | not proven | component results only; collusion/metadata open | composition argument + end-to-end eval |
 | NC-3 | real ZK/STARK | not implemented | `uses_zero_knowledge_proofs: False`; statement-only code | selected construction + DB-free verifier + abort model |
-| NC-4 | durable replay protection | process-local only, resets on restart, no boot-id binding | guard docstrings; characterization tests | durable state or boot-id-bound replay window |
+| NC-4 | durable replay protection | default process-local, resets on restart; opt-in state_path durable, not wired by default, rollback reopens window | guard docstrings; durable/restart/corrupt tests in test_branding | default wiring + reviewed window/rollback model |
 | NC-5 | production readiness | not ready, not audited | README security caveats | protocol/network/independent gates |
 | NC-6 | correlation ≈ 1/N baseline | not claimed | synthetic harness only | full pre-registered grid vs 1/N, independent review |
 
