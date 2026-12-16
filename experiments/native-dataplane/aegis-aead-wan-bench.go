@@ -146,7 +146,7 @@ func transfer(addr string, payload []byte, mode string, hops, frame int, rateMbp
 		n := frame; if off+n > len(payload) { n = len(payload) - off }
 		chunk := payload[off : off+n]
 		if window > 0 {
-			for int64(sentPlain+n)-acked.Load() > int64(window) { time.Sleep(200 * time.Microsecond) }
+			{ wt:=time.Now(); for int64(sentPlain+n)-acked.Load() > int64(window) { if time.Since(wt)>600*time.Millisecond { break }; time.Sleep(200 * time.Microsecond) } } // RTO reopen
 		}
 		if mode == "plain" {
 			sh.wait(n); c.Write(chunk)

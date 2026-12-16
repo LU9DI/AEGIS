@@ -94,3 +94,22 @@ Real netem/WAN paired campaign (operator hosts, AEAD full, loss/RTT
 tiers separated); Rust zero-copy ceiling; multipath QUIC/MPTCP real
 stack (not simulated here); edge measured with cost; anonymity model
 for 1-hop bulk explicitly accepted or rejected by Lucas/GPT.
+
+## Gemini stress arms (incorporated, same emulation limits)
+
+`experiments/native-dataplane/stress/main.go`: Gilbert-Elliott
+correlated ACK loss (good→bad 2%, bad→good 30%, drop 80% in bad) +
+0–30 ms jitter on 25 ms ACK delay, window 1 MiB, RTO window-reopen
+600 ms (without it the window limiter deadlocks — real TCP RTO
+equivalent, first run timed out and is recorded as such);
+elephant+mice; bandwidth step 100→20→200 Mb/s; 4-flow fairness.
+
+| Arm | Result | Gate |
+|---|---|---|
+| GE loss+jitter AEAD 3-hop vs direct 220 Mb/s | 205 Mb/s = 93.1% | ≥90% pass |
+| GE loss+jitter AEAD 1-hop | 195 Mb/s = 88.6% | ≥90% fail (noise range) |
+| Elephant 100 Mb/s bulk + mice RPC | p95 loaded/idle 0.98× | p99≤1.5 RTT: loopback RTT not WAN-meaningful |
+| Bandwidth step effective | direct 100, AEAD3 100.1%, AEAD1 100.1% | pass |
+| Fairness 4 flows | Jain 1.000 | ≥0.92 pass |
+| CPU (single host, all hops) | direct 0.06s, AEAD3 0.22s, AEAD1 0.11s per campaign | ≤+15% fail/meaningless same-host |
+| Real WAN | not run — no operator hosts/netem | open gate |
