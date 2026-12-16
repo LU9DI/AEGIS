@@ -277,6 +277,22 @@ class HopProfileBoundsTests(unittest.TestCase):
             lambda: NetworkProfile(name="p", hops=(hop,), cover_ratio_per_edge=101),
             lambda: NetworkProfile(name="p", hops=(hop,), fixed_rate_mbps=1e308),
             lambda: NetworkProfile(name="p", hops=(hop,), description=123),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   description="x" * 1001),
+            # Cover parameters outside their mode were silently ignored
+            # by simulate_profile while the profile advertised them.
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_ratio_per_edge=1.5),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   fixed_rate_mbps=10),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_mode="fixed_rate",
+                                   fixed_rate_mbps=10,
+                                   cover_ratio_per_edge=1.5),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_mode="independent_noise",
+                                   cover_ratio_per_edge=1.5,
+                                   fixed_rate_mbps=10),
         )
         for make in bad:
             with self.assertRaises(ValueError):

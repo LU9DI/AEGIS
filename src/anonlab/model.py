@@ -24,6 +24,7 @@ MAX_PROFILE_HOPS = 64
 MAX_COVER_RATIO_PER_EDGE = 100.0
 MAX_FIXED_RATE_MBPS = 1_000_000.0
 MAX_PROFILE_NAME_CHARS = 200
+MAX_PROFILE_DESCRIPTION_CHARS = 1000
 
 
 def _finite_number(value: object, name: str) -> None:
@@ -96,8 +97,9 @@ class NetworkProfile:
             or not all(isinstance(hop, Hop) for hop in self.hops)
         ):
             raise ValueError(f"profile hops must be a tuple of 1..{MAX_PROFILE_HOPS} Hop values")
-        if not isinstance(self.description, str):
-            raise ValueError("profile description must be text")
+        if (not isinstance(self.description, str)
+                or len(self.description) > MAX_PROFILE_DESCRIPTION_CHARS):
+            raise ValueError("profile description must be text within the configured length")
         if self.cover_mode not in ("none", "independent_noise", "fixed_rate"):
             raise ValueError(f"unsupported cover mode: {self.cover_mode}")
         _finite_number(self.cover_ratio_per_edge, "cover ratio")
@@ -113,6 +115,16 @@ class NetworkProfile:
                 f"fixed_rate_mbps must be 0 or >= {MIN_BANDWIDTH_MBPS:g}")
         if self.cover_mode == "fixed_rate" and self.fixed_rate_mbps <= 0:
             raise ValueError("fixed_rate mode requires fixed_rate_mbps > 0")
+        # Mode/parameter mismatch fails closed: simulate_profile reads
+        # cover_ratio only in independent_noise mode and fixed_rate
+        # only in fixed_rate mode, so a nonzero value elsewhere was
+        # silently ignored while the profile still advertised cover
+        # (or a padded rate) the simulation never modeled.
+        if self.cover_mode != "independent_noise" and self.cover_ratio_per_edge != 0:
+            raise ValueError(
+                "cover_ratio_per_edge requires independent_noise mode")
+        if self.cover_mode != "fixed_rate" and self.fixed_rate_mbps != 0:
+            raise ValueError("fixed_rate_mbps requires fixed_rate mode")
 
     @property
     def bottleneck_mbps(self) -> float:
