@@ -331,3 +331,128 @@ emit UDP to it anyway. wan_ablation_operator.sh is the paired
 real-netem campaign (gemodel + jitter, dry-run default, --apply on an
 operator host) and documents the two-host variant + the split
 sender/receiver harness mode it still needs. No WAN number is claimed.
+
+### Recovery fix delivery note (verified 2026-12-16)
+The Muse GitHub App installation cannot write workflow files:
+pushing this exact change via the connector returned 403 "Resource
+not accessible by integration" on git/trees, while the same snapshot
+without the workflow file pushed cleanly. So the fix is delivered as
+the exact patch below for Lucas/GPT to apply in the GitHub web UI
+(edit .github/workflows/recovery-validation.yml) or any checkout with
+workflows permission; after it lands, push-to-main runs are read-only
+and the 403 step no longer exists. Granting the App workflows
+permission is the alternative; no secret is involved either way.
+
+```diff
+--- a/.github/workflows/recovery-validation.yml
++++ b/.github/workflows/recovery-validation.yml
+@@ -6,9 +6,16 @@
+   pull_request:
+   workflow_dispatch:
+ 
++# Read-only by design (Etapa 3): the recovered source already lives in
++# this tree (42 modules / 26 test files, validated below), so the old
++# push-to-main automation that opened a PR with peter-evans/create-
++# pull-request is obsolete. It also failed with 403 "Resource not
++# accessible by integration": the repository Actions setting caps
++# GITHUB_TOKEN at read-only, and a workflow cannot raise its own token
++# above that cap (contents/pull-requests: write here was silently
++# downgraded). No secret/PAT is needed once nothing writes.
+ permissions:
+-  contents: write
+-  pull-requests: write
++  contents: read
+ 
+ jobs:
+   recovered-source:
+@@ -140,8 +147,9 @@
+           cd "$ROOT"
+           python -m pytest -q
+ 
+-      - name: Validate the checked-out Git source tree on source-sync PRs
+-        if: github.event_name == 'pull_request'
++      - name: Validate the checked-out Git source tree
++        # Runs on every event (push/PR/dispatch): identical read-only
++        # validation, no write token required anywhere in this workflow.
+         shell: bash
+         run: |
+           set -euo pipefail
+@@ -151,77 +159,3 @@
+           python -m pip check
+           python -m compileall -q src tests
+           python -m pytest -q
+-
+-      - name: Prepare missing recovered source, tests, docs, and research artifacts
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          ROOT="$(cat recovered-source-root.txt)"
+-          python - "$ROOT" <<'PY'
+-          from pathlib import Path
+-          import shutil
+-          import sys
+-          root = Path(sys.argv[1])
+-          workspace = Path.cwd()
+-          excluded = {Path("README.md"), Path("pyproject.toml"), Path(".gitignore")}
+-          copied = []
+-          conflicts = []
+-          for source in sorted(root.rglob("*")):
+-              if not source.is_file():
+-                  continue
+-              relative = source.relative_to(root)
+-              if relative in excluded or any(part.startswith(".") for part in relative.parts):
+-                  continue
+-              target = workspace / relative
+-              if target.exists():
+-                  if target.read_bytes() != source.read_bytes():
+-                      conflicts.append(relative.as_posix())
+-                  continue
+-              target.parent.mkdir(parents=True, exist_ok=True)
+-              shutil.copy2(source, target)
+-              copied.append(relative.as_posix())
+-          print(f"Prepared {len(copied)} missing snapshot files; preserved {len(conflicts)} existing files with different content.")
+-          print("Existing differences are not overwritten:")
+-          for path in conflicts:
+-              print(f"DIFF {path}")
+-          print("Added files:")
+-          for path in copied:
+-              print(path)
+-          PY
+-
+-      - name: Validate the completed checkout before publishing the PR
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          test "$(find src/anonlab -maxdepth 1 -name '*.py' -type f | wc -l)" -eq 42
+-          test "$(find tests -maxdepth 1 -name 'test_*.py' -type f | wc -l)" -eq 26
+-          python -m pip install -e ".[onion-lab]" pytest
+-          python -m pip check
+-          python -m compileall -q src tests
+-          python -m pytest -q
+-
+-      - name: Remove temporary extraction before staging recovery artifacts
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          rm -rf recovered-source recovered-source-root.txt
+-
+-      - name: Open PR for missing recovered source files
+-        if: github.event_name != 'pull_request'
+-        uses: peter-evans/create-pull-request@v7
+-        with:
+-          token: ${{ secrets.GITHUB_TOKEN }}
+-          branch: automation/recovered-artifact-completion-v3
+-          delete-branch: true
+-          commit-message: "recovery: publish remaining snapshot artifacts"
+-          title: "Recovery: publish remaining recovered source and research artifacts"
+-          body: |
+-            This PR adds missing files from the verified v0.27.4 source snapshot, including code, tests, docs, examples, experiment artifacts, reports, and changelog.
+-
+-            - Adds only files absent from the current tree; existing files are not overwritten.
+-            - The archive validation workflow verified the embedded snapshot checksum and ZIP integrity.
+-            - The PR workflow must install the checkout itself, validate console entry points, compile the source, and pass the full test suite before merge.
+-            - This does not resolve the separately tracked cryptographic PIR-verifiability research blocker.
+```
