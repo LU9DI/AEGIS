@@ -280,6 +280,13 @@ class ExperimentResult:
         elif self.cover_mb > float(self.fixed_rate_mbps) * (
                 implied_duration_s + 10.0 + MAX_BIN_MS / 1000.0) / 8.0 * (1 + 1e-9):
             raise ValueError("result cover exceeds fixed-rate wire bytes")
+        elif self.fixed_rate_mbps is not None and self.cover_mb < max(
+                0.0, float(self.fixed_rate_mbps)
+                * (implied_duration_s + 10.0) / 8.0 - self.payload_mb) * (1 - 1e-9):
+            # Simulator cover = wire bytes over the observation window
+            # (>= duration + 10 s tail) minus payload; less understates
+            # the padded stream's overhead as if it were cheaper.
+            raise ValueError("result cover understates fixed-rate wire bytes")
         if (not isinstance(self.interpretation, str)
                 or not self.interpretation.strip()
                 or len(self.interpretation) > 1000):

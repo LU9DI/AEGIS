@@ -511,6 +511,8 @@ class ResultValidationTests(unittest.TestCase):
                      dict(cover_mb=2_000_000.0,
                           traffic_overhead_ratio=2_000_000_000.0,
                           fixed_rate_mbps=100.0),  # > fixed-rate wire bytes
+                     dict(cover_mb=0.001, traffic_overhead_ratio=1.0,
+                          fixed_rate_mbps=10.0),  # understates fixed wire
                      dict(offered_load_mbps=1e-9)):  # implied duration >1 day
             with self.assertRaises(ValueError, msg=str(over)):
                 self._result(**over)
@@ -519,7 +521,7 @@ class ResultValidationTests(unittest.TestCase):
         self.assertEqual(self._result(
             cover_mb=0.2, traffic_overhead_ratio=200.0).cover_mb, 0.2)
         self.assertEqual(self._result(
-            cover_mb=0.001, traffic_overhead_ratio=1.0,
+            cover_mb=12.6, traffic_overhead_ratio=12600.0,
             fixed_rate_mbps=10.0).fixed_rate_mbps, 10.0)
         # Mutated past construction, re-validated at reporting boundary.
         result = self._result()
