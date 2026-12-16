@@ -507,9 +507,20 @@ class ResultValidationTests(unittest.TestCase):
                      dict(payload_mb=1001.0),  # >1e9 bytes for 1 event
                      dict(payload_mb=1e-7),  # <1 byte for 1 event
                      dict(offered_load_mbps=100.0),  # implied duration <1ms
+                     dict(cover_mb=0.201, traffic_overhead_ratio=201.0),
+                     dict(cover_mb=2_000_000.0,
+                          traffic_overhead_ratio=2_000_000_000.0,
+                          fixed_rate_mbps=100.0),  # > fixed-rate wire bytes
                      dict(offered_load_mbps=1e-9)):  # implied duration >1 day
             with self.assertRaises(ValueError, msg=str(over)):
                 self._result(**over)
+        # Boundary cover values still validate: max noise overhead
+        # (2 edges x 100) and a plausible fixed-rate cover.
+        self.assertEqual(self._result(
+            cover_mb=0.2, traffic_overhead_ratio=200.0).cover_mb, 0.2)
+        self.assertEqual(self._result(
+            cover_mb=0.001, traffic_overhead_ratio=1.0,
+            fixed_rate_mbps=10.0).fixed_rate_mbps, 10.0)
         # Mutated past construction, re-validated at reporting boundary.
         result = self._result()
         object.__setattr__(result, "max_lag_pearson", 0.99)

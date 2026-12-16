@@ -269,6 +269,17 @@ class ExperimentResult:
             # a directly constructed result must not report one either.
             if self.fixed_rate_mbps > self.bottleneck_mbps:
                 raise ValueError("result fixed rate exceeds bottleneck")
+        # Cover must be modelable: without a fixed rate it comes from
+        # independent noise, capped at MAX_COVER_RATIO_PER_EDGE of the
+        # payload on each of the two edges; with one, it cannot exceed
+        # the padded stream's total wire bytes over the observation
+        # window (implied duration + 10 s tail + at most one max bin).
+        if self.fixed_rate_mbps is None:
+            if self.traffic_overhead_ratio > 2 * MAX_COVER_RATIO_PER_EDGE * (1 + 1e-9):
+                raise ValueError("result cover exceeds independent-noise bounds")
+        elif self.cover_mb > float(self.fixed_rate_mbps) * (
+                implied_duration_s + 10.0 + MAX_BIN_MS / 1000.0) / 8.0 * (1 + 1e-9):
+            raise ValueError("result cover exceeds fixed-rate wire bytes")
         if (not isinstance(self.interpretation, str)
                 or not self.interpretation.strip()
                 or len(self.interpretation) > 1000):
