@@ -15,6 +15,11 @@ CoverMode = Literal["none", "independent_noise", "fixed_rate"]
 MAX_HOP_LATENCY_MS = 60_000.0
 MAX_HOP_JITTER_MS = 60_000.0
 MAX_HOP_BANDWIDTH_MBPS = 1_000_000.0
+# Bandwidth floor (1 kbit/s, 10_000x below the slowest modeled profile):
+# a positive-but-denormal rate otherwise overflows service-time math
+# (OverflowError, not a clean rejection) or reports absurd/infinite
+# latencies with a bottleneck that rounds to 0.0.
+MIN_BANDWIDTH_MBPS = 0.001
 MAX_PROFILE_HOPS = 64
 MAX_COVER_RATIO_PER_EDGE = 100.0
 MAX_FIXED_RATE_MBPS = 1_000_000.0
@@ -65,8 +70,10 @@ class Hop:
             raise ValueError(f"hop latency must be within 0..{MAX_HOP_LATENCY_MS:g}")
         if not 0 <= self.jitter_ms <= MAX_HOP_JITTER_MS:
             raise ValueError(f"hop jitter must be within 0..{MAX_HOP_JITTER_MS:g}")
-        if not 0 < self.bandwidth_mbps <= MAX_HOP_BANDWIDTH_MBPS:
-            raise ValueError(f"hop bandwidth must be within (0, {MAX_HOP_BANDWIDTH_MBPS:g}]")
+        if not MIN_BANDWIDTH_MBPS <= self.bandwidth_mbps <= MAX_HOP_BANDWIDTH_MBPS:
+            raise ValueError(
+                f"hop bandwidth must be within "
+                f"[{MIN_BANDWIDTH_MBPS:g}, {MAX_HOP_BANDWIDTH_MBPS:g}]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +106,11 @@ class NetworkProfile:
             raise ValueError(f"cover ratio must be within 0..{MAX_COVER_RATIO_PER_EDGE:g}")
         if not 0 <= self.fixed_rate_mbps <= MAX_FIXED_RATE_MBPS:
             raise ValueError(f"fixed_rate_mbps must be within 0..{MAX_FIXED_RATE_MBPS:g}")
+        # 0 is the unset sentinel outside fixed_rate mode; any actual
+        # rate must clear the same floor as hop bandwidth.
+        if 0 < self.fixed_rate_mbps < MIN_BANDWIDTH_MBPS:
+            raise ValueError(
+                f"fixed_rate_mbps must be 0 or >= {MIN_BANDWIDTH_MBPS:g}")
         if self.cover_mode == "fixed_rate" and self.fixed_rate_mbps <= 0:
             raise ValueError("fixed_rate mode requires fixed_rate_mbps > 0")
 
@@ -117,6 +129,12 @@ class NetworkProfile:
 # relative to the defaults (180 s, 1.4 req/s, 100 ms bins, 3 s lag).
 MAX_DURATION_S = 86_400.0
 MAX_REQUEST_RATE_PER_S = 1_000.0
+# Floors (1 ms / 1 flow per ~17 min, far below any modeled experiment):
+# positive-but-denormal values otherwise pass the > 0 checks and yield
+# inf/absurd offered-load (payload / duration) instead of a clean
+# rejection, mirroring MIN_BANDWIDTH_MBPS above.
+MIN_DURATION_S = 0.001
+MIN_REQUEST_RATE_PER_S = 0.001
 MAX_EXPECTED_FLOWS = 1_000_000
 MAX_BIN_MS = 86_400_000
 MAX_OBSERVATION_BINS = 2_000_000
@@ -138,12 +156,13 @@ class ExperimentConfig:
         _integer(self.bin_ms, "bin_ms")
         _integer(self.seed, "seed")
         _integer(self.max_correlation_lag_ms, "max_correlation_lag_ms")
-        if self.duration_s <= 0:
-            raise ValueError("duration_s must be > 0")
+        if self.duration_s < MIN_DURATION_S:
+            raise ValueError(f"duration_s must be >= {MIN_DURATION_S:g}")
         if self.bin_ms <= 0:
             raise ValueError("bin_ms must be > 0")
-        if self.request_rate_per_s <= 0:
-            raise ValueError("request_rate_per_s must be > 0")
+        if self.request_rate_per_s < MIN_REQUEST_RATE_PER_S:
+            raise ValueError(
+                f"request_rate_per_s must be >= {MIN_REQUEST_RATE_PER_S:g}")
         if self.max_correlation_lag_ms < 0:
             raise ValueError("max_correlation_lag_ms must be >= 0")
         if self.duration_s > MAX_DURATION_S:

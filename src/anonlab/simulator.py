@@ -12,7 +12,9 @@ import statistics
 from dataclasses import dataclass
 from typing import Iterable
 
-from .model import ExperimentConfig, ExperimentResult, NetworkProfile
+from .model import (
+    MAX_EXPECTED_FLOWS, ExperimentConfig, ExperimentResult, NetworkProfile,
+)
 
 
 # Fail-closed bounds for caller-supplied flows, mirroring the model caps:
@@ -23,6 +25,13 @@ from .model import ExperimentConfig, ExperimentResult, NetworkProfile
 # payload clamped to 8_000..3_000_000).
 MAX_FLOW_START_MS = 86_400_000.0
 MAX_FLOW_PAYLOAD_BYTES = 1_000_000_000
+# Independent-noise work bound: flows (<=1M) x payload (<=1 GB) x cover
+# ratio (<=100) are capped individually, but their product is the noise
+# target and _add_independent_noise loops in >=8_000-byte bursts, so an
+# in-caps caller workload could demand tens of billions of bursts.
+# 8 GB/edge is far above the default experiment's noise target while
+# bounding the loop to <=1M bursts per edge.
+MAX_COVER_BYTES_PER_EDGE = 8_000_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +129,10 @@ def _pearson(x: list[float], y: list[float]) -> float | None:
         return None
     x = x[:n]
     y = y[:n]
+    # Fail closed: a NaN/inf bin would otherwise poison the reported
+    # correlation (NaN wins as "best" and blocks every later lag).
+    if not all(math.isfinite(v) for v in (*x, *y)):
+        return None
     mean_x = sum(x) / n
     mean_y = sum(y) / n
     dx = [v - mean_x for v in x]
@@ -128,7 +141,8 @@ def _pearson(x: list[float], y: list[float]) -> float | None:
     ss_y = sum(v * v for v in dy)
     if ss_x <= 1e-12 or ss_y <= 1e-12:
         return None
-    return sum(a * b for a, b in zip(dx, dy)) / math.sqrt(ss_x * ss_y)
+    corr = sum(a * b for a, b in zip(dx, dy)) / math.sqrt(ss_x * ss_y)
+    return max(-1.0, min(1.0, corr)) if math.isfinite(corr) else None
 
 
 def _max_lag_correlation(
@@ -142,6 +156,11 @@ def _max_lag_correlation(
     max_bins = max_lag_ms // bin_ms
     best: tuple[float, int] | None = None
     n = min(len(ingress), len(egress))
+    # Fail closed on the whole observation window: checking only each lag's
+    # slice would let a lag that excludes a poisoned edge bin report a
+    # correlation as if that bin had never been observed.
+    if not all(math.isfinite(v) for v in (*ingress[:n], *egress[:n])):
+        return None, None
     for lag in range(-max_bins, max_bins + 1):
         if lag < 0:
             x = ingress[-lag:n]
@@ -168,6 +187,12 @@ def _add_independent_noise(
     asks whether independent background demand can obscure flow-scale timing.
     It is not automatically achievable by adding dummy packets to one circuit.
     """
+    if not math.isfinite(target_bytes_per_edge) or not (
+        0 <= target_bytes_per_edge <= MAX_COVER_BYTES_PER_EDGE
+    ):
+        raise ValueError(
+            f"independent-noise target must be within "
+            f"0..{MAX_COVER_BYTES_PER_EDGE} bytes per edge")
     rng = random.Random(seed)
     total_added = 0.0
     n_bins = min(len(ingress), len(egress))
@@ -214,7 +239,23 @@ def simulate_profile(
     config: ExperimentConfig,
     flows: list[Flow] | None = None,
 ) -> ExperimentResult:
-    flows = generate_workload(config) if flows is None else flows
+    if flows is None:
+        flows = generate_workload(config)
+    else:
+        # Fail closed on caller-supplied workloads: _flow_timings models
+        # each hop as a FIFO server in list order, so out-of-order flows
+        # silently fabricate queue waits (distorting latency and the
+        # correlation series), and an unbounded list bypasses the
+        # ExperimentConfig flow cap. generate_workload is chronological.
+        if not isinstance(flows, (list, tuple)) or not all(
+            isinstance(flow, Flow) for flow in flows
+        ):
+            raise ValueError("flows must be a list or tuple of Flow values")
+        if len(flows) > MAX_EXPECTED_FLOWS:
+            raise ValueError("workload exceeds the configured flow limit")
+        if any(b.start_ms < a.start_ms for a, b in zip(flows, flows[1:])):
+            raise ValueError("flows must be in chronological start_ms order")
+        flows = list(flows)
     if not flows:
         raise ValueError("workload is empty; increase duration or request_rate_per_s")
 

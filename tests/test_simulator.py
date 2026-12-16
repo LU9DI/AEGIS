@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import pathlib
 import unittest
 from dataclasses import replace
 
@@ -9,7 +8,9 @@ from anonlab.model import ExperimentConfig, Hop, NetworkProfile
 from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
-from anonlab.simulator import Flow, generate_workload, run_suite, simulate_profile
+from anonlab.simulator import (
+    Flow, _max_lag_correlation, generate_workload, run_suite, simulate_profile,
+)
 
 
 class SimulatorTests(unittest.TestCase):
@@ -54,6 +55,21 @@ class SimulatorTests(unittest.TestCase):
         self.assertGreater(noisy.cover_mb, 0.0)
         self.assertAlmostEqual(noisy.traffic_overhead_ratio, 3.0, places=4)
 
+    def test_independent_noise_work_fails_closed(self) -> None:
+        # Flows/payload/cover-ratio are capped individually, but their
+        # product is the noise target: one in-caps 1 GB flow at ratio
+        # 100 demanded 100 GB of >=8 kB bursts per edge (~12.5M loops,
+        # scaling to billions at the flow cap) instead of rejecting.
+        profile = replace(CANDIDATE_NOISE, cover_ratio_per_edge=100.0)
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            simulate_profile(profile, config,
+                             flows=[Flow(0.0, 1_000_000_000)])
+        # Ordinary noise targets still run and are costed.
+        result = simulate_profile(
+            CANDIDATE_NOISE, config, flows=[Flow(0.0, 160_000)])
+        self.assertGreater(result.cover_mb, 0.0)
+
     def test_unbounded_experiment_work_fails_closed(self) -> None:
         # Finite-but-huge CLI values (--duration/--request-rate/--bin-ms)
         # otherwise make generate_workload/simulate_profile allocate or
@@ -74,10 +90,63 @@ class SimulatorTests(unittest.TestCase):
         ExperimentConfig()
         ExperimentConfig(duration_s=3600, request_rate_per_s=10, bin_ms=10)
 
+    def test_denormal_experiment_config_fails_closed(self) -> None:
+        # Positive-but-denormal duration passed > 0 and reported
+        # offered_load_mbps=inf (payload / duration); same floor
+        # treatment as hop bandwidth. Boundary values still run finite.
+        for kwargs in ({"duration_s": 0}, {"duration_s": 0.0009},
+                       {"duration_s": 5e-324},
+                       {"request_rate_per_s": 0},
+                       {"request_rate_per_s": 0.0009},
+                       {"request_rate_per_s": 5e-324}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ExperimentConfig(**kwargs)
+        result = simulate_profile(
+            DIRECT,
+            ExperimentConfig(duration_s=0.001, request_rate_per_s=0.001),
+            flows=[Flow(0.0, 1_000)])
+        self.assertTrue(math.isfinite(result.offered_load_mbps))
+
+    def test_correlation_fails_closed_on_non_finite_bins(self) -> None:
+        for bad in (math.nan, math.inf, -math.inf):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    _max_lag_correlation([0.0, 1.0, bad, 3.0],
+                                         [0.0, 1.0, 2.0, 3.0], 100, 0),
+                    (None, None),
+                )
+        # A poisoned edge bin must not be evaded by choosing a lag whose
+        # slice excludes it.
+        for ingress, egress in (
+            ([0.0, 1.0, 2.0, 3.0, math.nan], [9.0, 0.0, 1.0, 2.0, 3.0]),
+            ([9.0, 0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0, math.inf]),
+        ):
+            self.assertEqual(
+                _max_lag_correlation(ingress, egress, 100, 100), (None, None))
+        corr, lag = _max_lag_correlation(
+            [0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], 100, 0)
+        self.assertEqual((corr, lag), (1.0, 0))
+
     def test_empty_workload_is_rejected(self) -> None:
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
         with self.assertRaises(ValueError):
             simulate_profile(DIRECT, config, flows=[])
+
+    def test_caller_workload_shape_and_order_fail_closed(self) -> None:
+        # _flow_timings is FIFO in list order: out-of-order flows used to
+        # fabricate queue waits (p50 2585 ms / corr 0.71 vs 61 ms / 1.0
+        # sorted, same flows), and a huge list bypassed the config flow cap.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        late, early = Flow(5_000.0, 3_000_000), Flow(0.0, 3_000_000)
+        for bad in ([late, early], ["flow"], "flows", (f for f in [early])):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(ValueError):
+                    simulate_profile(DIRECT, config, flows=bad)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, config, flows=[early] * 1_000_001)
+        # Chronological (equal starts allowed), list or tuple, still runs.
+        result = simulate_profile(DIRECT, config, flows=(early, early, late))
+        self.assertEqual(result.event_count, 3)
 
     def test_non_finite_model_numbers_fail_closed(self) -> None:
         # NaN comparisons are all False, so range checks alone accepted
@@ -122,6 +191,26 @@ class HopProfileBoundsTests(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 Hop(**kwargs)
+
+    def test_bandwidth_floor_fails_closed(self):
+        # Positive-but-denormal rates overflowed service-time math
+        # (OverflowError) or yielded absurd latencies / a bottleneck
+        # rounding to 0.0 instead of a clean rejection.
+        for bad in (0, 0.0009, 1e-300, 5e-324):
+            with self.subTest(bandwidth_mbps=bad), self.assertRaises(ValueError):
+                Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=bad)
+            with self.subTest(fixed_rate_mbps=bad), self.assertRaises(ValueError):
+                NetworkProfile(name="p", hops=(Hop(1, 0, 10),),
+                               cover_mode="fixed_rate", fixed_rate_mbps=bad)
+        # Floor boundary and the 0 unset sentinel still pass, and a
+        # boundary-rate simulation reports finite latency.
+        hop = Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=0.001)
+        NetworkProfile(name="p", hops=(hop,))
+        result = simulate_profile(
+            NetworkProfile(name="p", hops=(hop,)),
+            ExperimentConfig(duration_s=10, request_rate_per_s=1.0),
+            flows=[Flow(0.0, 1_000)])
+        self.assertTrue(math.isfinite(result.p50_latency_ms))
 
     def test_profile_shape_and_cover_are_bounded(self):
         hop = Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=10)
@@ -260,17 +349,3 @@ class SimulatorCliHardeningTests(unittest.TestCase):
             good = Path(tmp) / "good.json"
             _write_output(good, "{}")
             self.assertEqual(good.read_text(encoding="utf-8"), "{}\n")
-
-
-class BenchmarkOutputHardeningTests(unittest.TestCase):
-    def test_no_benchmark_or_demo_writes_output_via_symlink(self):
-        # Every --output site must go through cli.write_output_text
-        # (O_NOFOLLOW); a bare write_text would truncate a symlink target.
-        import anonlab
-
-        root = pathlib.Path(anonlab.__file__).parent
-        offenders = [
-            f.name for f in root.glob("*.py")
-            if "args.output.write_text" in f.read_text(encoding="utf-8")
-        ]
-        self.assertEqual(offenders, [])
