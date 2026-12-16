@@ -63,6 +63,11 @@ LINK_ANONYMOUS_RETENTION_SECONDS = 3600.0
 # the freshness window instead of living for the process lifetime.
 LINK_PEER_HELLO_MAX_AGE_SECONDS = 300
 LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS = 60
+# Inclusive freshness span: a hello issued 60s in the future stays
+# acceptable until it is 300s old, so the replay token must outlive
+# 360s; 361 closes the boundary replay at exactly +360s.
+LINK_PEER_REPLAY_RETENTION_SECONDS = (
+    LINK_PEER_HELLO_MAX_AGE_SECONDS + LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS + 1)
 LINK_DESCRIPTOR_MAX_BYTES = 16_384
 REQUEST_AAD_PREFIX = b"MALEBOLGE/telescope/request/v1/"
 RESPONSE_AAD_PREFIX = b"MALEBOLGE/telescope/response/v1/"
@@ -766,7 +771,11 @@ class RelayNode:
                 raise ValueError("client link-authentication fields must be empty")
             replay_identity = bytes(20)
         elif mode in (1, 2):
-            if mode == 1 and self.require_peer_hello_mode2:
+            if mode == 1 and (self.require_peer_hello_mode2
+                              or self.directory_verifier is not None):
+                # Directory-authorized relays always require mode-2 peers:
+                # mode-1 has no timestamp, so a captured hello replays
+                # forever after a restart clears the in-process guard.
                 raise ValueError(
                     "legacy mode-1 peer hello refused; mode-2 required by policy")
             # peer_public is wire-supplied: reject small-order/non-canonical
@@ -814,8 +823,7 @@ class RelayNode:
         self.link_replay_guard.claim(
             replay_identity, nonce, anonymous=(mode == 0),
             peer_retention_seconds=(
-                LINK_PEER_HELLO_MAX_AGE_SECONDS + LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS
-                if mode == 2 else None))
+                LINK_PEER_REPLAY_RETENTION_SECONDS if mode == 2 else None))
         transcript = LINK_SERVER_DOMAIN + hello + self.identity_digest
         signature = self.identity_private_key.sign(transcript)
         writer.write(frame(LINK_AUTH + signature))
@@ -1255,6 +1263,10 @@ class RelayNode:
 
         try:
             bootstrap = await asyncio.wait_for(read_frame(reader), timeout=3)
+            if self.directory_verifier is not None and not bootstrap.startswith(LINK_HELLO):
+                # Directory-authorized relay: no CREATE before an
+                # authenticated LINK_HELLO (mode-0 client or mode-2 peer).
+                raise ValueError("LINK_HELLO required before CREATE on directory-authorized relay")
             if bootstrap.startswith(LINK_HELLO):
                 await self._answer_link_hello(bootstrap, writer)
                 bootstrap = await asyncio.wait_for(read_frame(reader), timeout=3)

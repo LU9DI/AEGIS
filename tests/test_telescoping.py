@@ -1531,6 +1531,71 @@ class RequirePeerHelloMode2Test(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(writer.data)
 
 
+class DirectoryAuthorizedRelayAuthTests(unittest.IsolatedAsyncioTestCase):
+    def _target(self):
+        identity = Ed25519PrivateKey.generate()
+        public = identity.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        digest = hashlib.sha256(
+            b"MALEBOLGE/relay-identity/v1\x00" + public).digest()[:20]
+        target = RelayNode(digest, X25519PrivateKey.generate(),
+                           identity_private_key=identity)
+        target.port = 9
+        # Sentinel: handle/_answer_link_hello only branch on presence for
+        # the CREATE/mode gates under test here.
+        target.directory_verifier = object()
+        return target
+
+    async def test_create_without_link_hello_refused(self) -> None:
+        from anonlab.telescoping import BOOTSTRAP_CREATE, CLIENT_HANDSHAKE_BYTES
+        target = self._target()
+        server = await asyncio.start_server(target.handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(frame(BOOTSTRAP_CREATE + bytes(CLIENT_HANDSHAKE_BYTES)))
+            await writer.drain()
+            with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+                await asyncio.wait_for(read_frame(reader), timeout=3)
+            writer.close()
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    async def test_mode1_peer_refused_without_opt_in_flag(self) -> None:
+        target = self._target()
+        self.assertFalse(target.require_peer_hello_mode2)
+        mode1 = _link_hello(target.descriptor,
+                            initiator_identity_private_key=Ed25519PrivateKey.generate(),
+                            nonce=b"M" * 32)
+        class FakeWriter:
+            def write(self, chunk): pass
+            async def drain(self): pass
+        with self.assertRaisesRegex(ValueError, "mode-2 required"):
+            await target._answer_link_hello(mode1, FakeWriter())
+
+    def test_peer_replay_retention_covers_inclusive_freshness_span(self) -> None:
+        from anonlab.telescoping import (
+            LINK_PEER_HELLO_MAX_AGE_SECONDS,
+            LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS,
+            LINK_PEER_REPLAY_RETENTION_SECONDS,
+            LinkReplayGuard,
+        )
+        self.assertEqual(LINK_PEER_REPLAY_RETENTION_SECONDS, 361)
+        self.assertEqual(
+            LINK_PEER_REPLAY_RETENTION_SECONDS,
+            LINK_PEER_HELLO_MAX_AGE_SECONDS
+            + LINK_PEER_HELLO_MAX_FUTURE_SKEW_SECONDS + 1)
+        now = [1000.0]
+        guard = LinkReplayGuard(clock=lambda: now[0])
+        guard.claim(b"p" * 20, b"a" * 32,
+                    peer_retention_seconds=LINK_PEER_REPLAY_RETENTION_SECONDS)
+        now[0] += 360.0  # boundary: still replay, not yet expired
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"p" * 20, b"a" * 32,
+                        peer_retention_seconds=LINK_PEER_REPLAY_RETENTION_SECONDS)
+
+
 class TelescopingBenchmarkValidationTests(unittest.TestCase):
     def test_rejects_bool_and_float_counts(self):
         from anonlab.telescoping_benchmark import run_telescoping_benchmark
