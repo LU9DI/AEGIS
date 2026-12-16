@@ -19,12 +19,21 @@ the repository setting "Allow GitHub Actions to create and approve pull
 requests", which the workflow `permissions:` block cannot override, so
 every push to main failed at publish time after validation had passed.
 
-Fix in `.github/workflows/recovery-validation.yml`: publishing is now
-opt-in only via `workflow_dispatch` input `publish_recovery_pr`
-(default false). Push and PR runs validate only and cannot hit the 403.
-A manual publish run still requires that repository setting (Lucas /
-repo-admin decision); the input description says so. Nothing was
-deleted; the recovered-source validation steps are unchanged.
+Fix: publishing becomes opt-in only via `workflow_dispatch` input
+`publish_recovery_pr` (default false); push and PR runs validate only
+and cannot hit the 403. A manual publish run still requires that
+repository setting (Lucas / repo-admin decision); the input
+description says so. Nothing is deleted; validation steps unchanged.
+
+BLOCKED on applying it from here, verified live 2026-12-16: pushing
+`.github/workflows/recovery-validation.yml` through the GitHub App
+fails with `403 Resource not accessible by integration` (both
+push_files tree creation and contents PUT), i.e. the App installation
+lacks the `workflows` permission. The exact patch is therefore
+delivered as `docs/recovery-workflow-403-fix.patch` in this PR for
+Lucas/GPT to apply via the GitHub web editor, or after granting the
+App the workflows permission. Until applied, push-to-main runs will
+keep failing at the publish step after validation passes.
 
 ## Ablation arms (task definitions)
 
