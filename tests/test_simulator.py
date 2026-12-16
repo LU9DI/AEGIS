@@ -545,6 +545,21 @@ class EntryPointRevalidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _add_independent_noise(
                 [0.0] * 10, [0.0] * 10, 10_000, mutated, 1, 10)
+        # Huge-but-finite payload overflowed duration to inf and
+        # crashed; huge ints overflowed float(); poisoned bins silently
+        # absorbed bursts. All must fail closed with no partial write.
+        for args in (([0.0] * 10, 0, 1e308, 0.001, 100),
+                     ([0.0] * 10, 0, 10**400, 10, 100),
+                     ([0.0] * 10, 10**400, 1_000, 10, 100),
+                     ([0.0] * 10, 0, 1_000, 10**400, 100),
+                     ((0.0,) * 10, 0, 1_000, 10, 100)):
+            with self.assertRaises(ValueError):
+                _add_burst(*args)
+        for bad_bin in (math.nan, math.inf, -5.0, True, "x"):
+            series = [0.0, bad_bin] + [0.0] * 8
+            with self.assertRaises(ValueError):
+                _add_burst(series, 0, 1_000_000, 10, 100)
+            self.assertEqual(series[0], 0.0)  # no partial spread
         # Valid helpers still work and report only bytes actually added.
         series = [0.0] * 100
         _add_burst(series, 0, 10_000, 10, 100)
