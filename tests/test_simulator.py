@@ -70,6 +70,19 @@ class SimulatorTests(unittest.TestCase):
             CANDIDATE_NOISE, config, flows=[Flow(0.0, 160_000)])
         self.assertGreater(result.cover_mb, 0.0)
 
+    def test_timing_work_fails_closed(self) -> None:
+        # Flows (<=1M) and hops (<=64) are capped individually, but
+        # _flow_timings loops their product: 125_001 x 64 > 8M cap.
+        profile = NetworkProfile(
+            name="many_hops", hops=tuple(Hop(1.0, 0.0, 100.0) for _ in range(64)))
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        flows = [Flow(float(i), 1_000) for i in range(125_001)]
+        with self.assertRaises(ValueError):
+            simulate_profile(profile, config, flows=flows)
+        # Ordinary profile/workload still runs.
+        result = simulate_profile(DIRECT, config, flows=[Flow(0.0, 1_000)])
+        self.assertEqual(result.event_count, 1)
+
     def test_unbounded_experiment_work_fails_closed(self) -> None:
         # Finite-but-huge CLI values (--duration/--request-rate/--bin-ms)
         # otherwise make generate_workload/simulate_profile allocate or

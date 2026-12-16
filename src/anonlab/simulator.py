@@ -32,6 +32,11 @@ MAX_FLOW_PAYLOAD_BYTES = 1_000_000_000
 # 8 GB/edge is far above the default experiment's noise target while
 # bounding the loop to <=1M bursts per edge.
 MAX_COVER_BYTES_PER_EDGE = 8_000_000_000
+# Timing work bound: flows (<=1M) and hops (<=64) are capped
+# individually, but _flow_timings loops flows x hops with a Gaussian
+# sample per hop, so an in-caps pairing demands 64M iterations.
+# 8M still allows 1M flows over 8 hops (far above modeled profiles).
+MAX_TIMING_WORK = 8_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +263,9 @@ def simulate_profile(
         flows = list(flows)
     if not flows:
         raise ValueError("workload is empty; increase duration or request_rate_per_s")
+    if len(flows) * len(profile.hops) > MAX_TIMING_WORK:
+        raise ValueError(
+            f"flows x hops exceeds the timing work limit {MAX_TIMING_WORK}")
 
     # Separate, deterministic streams prevent the profile's hop jitter from
     # changing the actual user workload between comparisons.
