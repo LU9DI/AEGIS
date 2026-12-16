@@ -498,7 +498,12 @@ class ResultValidationTests(unittest.TestCase):
                      dict(max_lag_pearson=math.inf), dict(event_count=0),
                      dict(p50_latency_ms=3.0), dict(cover_mb=-1.0),
                      dict(correlation_lag_ms=None),
-                     dict(fixed_rate_mbps=math.inf), dict(interpretation="")):
+                     dict(fixed_rate_mbps=math.inf), dict(interpretation=""),
+                     dict(offered_load_mbps=0.0),
+                     dict(cover_mb=0.001),  # overhead 0 != cover/payload
+                     dict(traffic_overhead_ratio=2.0),  # cover 0
+                     dict(fixed_rate_mbps=200.0),  # > bottleneck 100
+                     dict(interpretation="x" * 1001)):
             with self.assertRaises(ValueError, msg=str(over)):
                 self._result(**over)
         # Mutated past construction, re-validated at reporting boundary.

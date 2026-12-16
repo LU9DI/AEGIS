@@ -226,8 +226,15 @@ class ExperimentResult:
                      "p50_latency_ms", "p95_latency_ms", "cover_mb",
                      "traffic_overhead_ratio"):
             _finite_number(getattr(self, name), name)
-        if self.payload_mb <= 0 or self.offered_load_mbps < 0:
+        if self.payload_mb <= 0 or self.offered_load_mbps <= 0:
             raise ValueError("result payload/offered load must be positive")
+        # Internal consistency: overhead is defined as cover/payload
+        # (simulator), so a mismatched pair reports cover that was
+        # never modeled (or hides modeled cover) in either field.
+        if not math.isclose(self.traffic_overhead_ratio,
+                            self.cover_mb / self.payload_mb,
+                            rel_tol=1e-6, abs_tol=1e-9):
+            raise ValueError("traffic_overhead_ratio must equal cover_mb/payload_mb")
         if not MIN_BANDWIDTH_MBPS <= self.bottleneck_mbps <= MAX_HOP_BANDWIDTH_MBPS:
             raise ValueError("result bottleneck outside hop bandwidth bounds")
         if not 0 <= self.p50_latency_ms <= self.p95_latency_ms:
@@ -247,7 +254,13 @@ class ExperimentResult:
             _finite_number(self.fixed_rate_mbps, "fixed_rate_mbps")
             if not MIN_BANDWIDTH_MBPS <= self.fixed_rate_mbps <= MAX_FIXED_RATE_MBPS:
                 raise ValueError("result fixed rate outside configured bounds")
-        if not isinstance(self.interpretation, str) or not self.interpretation.strip():
+            # simulate_profile rejects fixed rate above the bottleneck;
+            # a directly constructed result must not report one either.
+            if self.fixed_rate_mbps > self.bottleneck_mbps:
+                raise ValueError("result fixed rate exceeds bottleneck")
+        if (not isinstance(self.interpretation, str)
+                or not self.interpretation.strip()
+                or len(self.interpretation) > 1000):
             raise ValueError("result interpretation must be non-empty text")
 
     def to_dict(self) -> dict[str, object]:
