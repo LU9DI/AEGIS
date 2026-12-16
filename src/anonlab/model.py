@@ -211,7 +211,49 @@ class ExperimentResult:
     fixed_rate_mbps: float | None
     interpretation: str
 
+    def __post_init__(self) -> None:
+        # Fail closed on impossible metrics: an unvalidated result could
+        # otherwise carry NaN/inf (invalid JSON from to_dict consumers),
+        # a Pearson value outside [-1, 1], negative latencies/overhead,
+        # or a correlation without its lag into a report as if measured.
+        if (not isinstance(self.profile, str) or not self.profile.strip()
+                or len(self.profile) > MAX_PROFILE_NAME_CHARS):
+            raise ValueError("result profile must be non-empty text")
+        _integer(self.event_count, "event_count")
+        if not 1 <= self.event_count <= MAX_EXPECTED_FLOWS:
+            raise ValueError("event_count outside the configured flow limit")
+        for name in ("payload_mb", "offered_load_mbps", "bottleneck_mbps",
+                     "p50_latency_ms", "p95_latency_ms", "cover_mb",
+                     "traffic_overhead_ratio"):
+            _finite_number(getattr(self, name), name)
+        if self.payload_mb <= 0 or self.offered_load_mbps < 0:
+            raise ValueError("result payload/offered load must be positive")
+        if not MIN_BANDWIDTH_MBPS <= self.bottleneck_mbps <= MAX_HOP_BANDWIDTH_MBPS:
+            raise ValueError("result bottleneck outside hop bandwidth bounds")
+        if not 0 <= self.p50_latency_ms <= self.p95_latency_ms:
+            raise ValueError("result latencies must satisfy 0 <= p50 <= p95")
+        if self.cover_mb < 0 or self.traffic_overhead_ratio < 0:
+            raise ValueError("result cover/overhead must be >= 0")
+        if (self.max_lag_pearson is None) != (self.correlation_lag_ms is None):
+            raise ValueError("correlation and its lag must both be set or both None")
+        if self.max_lag_pearson is not None:
+            _finite_number(self.max_lag_pearson, "max_lag_pearson")
+            if not -1.0 <= self.max_lag_pearson <= 1.0:
+                raise ValueError("max_lag_pearson must be within [-1, 1]")
+            _integer(self.correlation_lag_ms, "correlation_lag_ms")
+            if abs(self.correlation_lag_ms) > MAX_CORRELATION_LAG_MS:
+                raise ValueError("correlation lag outside the configured limit")
+        if self.fixed_rate_mbps is not None:
+            _finite_number(self.fixed_rate_mbps, "fixed_rate_mbps")
+            if not MIN_BANDWIDTH_MBPS <= self.fixed_rate_mbps <= MAX_FIXED_RATE_MBPS:
+                raise ValueError("result fixed rate outside configured bounds")
+        if not isinstance(self.interpretation, str) or not self.interpretation.strip():
+            raise ValueError("result interpretation must be non-empty text")
+
     def to_dict(self) -> dict[str, object]:
+        # Re-validate at the reporting boundary: a frozen result mutated
+        # via object.__setattr__ bypasses construction-time checks.
+        self.__post_init__()
         return {
             "profile": self.profile,
             "event_count": self.event_count,

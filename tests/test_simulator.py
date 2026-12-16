@@ -4,7 +4,7 @@ import math
 import unittest
 from dataclasses import replace
 
-from anonlab.model import ExperimentConfig, Hop, NetworkProfile
+from anonlab.model import ExperimentConfig, ExperimentResult, Hop, NetworkProfile
 from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
@@ -477,3 +477,33 @@ class EntryPointRevalidationTests(unittest.TestCase):
             simulate_profile(DIRECT, config, flows=[flow])
         # Valid values still simulate.
         self.assertEqual(simulate_profile(DIRECT, config).event_count > 0, True)
+
+
+class ResultValidationTests(unittest.TestCase):
+    def _result(self, **over):
+        fields = dict(profile="p", event_count=1, payload_mb=0.001,
+                      offered_load_mbps=0.1, bottleneck_mbps=100.0,
+                      p50_latency_ms=1.0, p95_latency_ms=2.0,
+                      max_lag_pearson=0.5, correlation_lag_ms=100,
+                      cover_mb=0.0, traffic_overhead_ratio=0.0,
+                      fixed_rate_mbps=None, interpretation="model only")
+        fields.update(over)
+        return ExperimentResult(**fields)
+
+    def test_impossible_metrics_fail_closed(self):
+        self.assertEqual(self._result().to_dict()["max_lag_pearson"], 0.5)
+        self.assertIsNone(self._result(max_lag_pearson=None,
+                                       correlation_lag_ms=None).max_lag_pearson)
+        for over in (dict(payload_mb=math.nan), dict(max_lag_pearson=1.5),
+                     dict(max_lag_pearson=math.inf), dict(event_count=0),
+                     dict(p50_latency_ms=3.0), dict(cover_mb=-1.0),
+                     dict(correlation_lag_ms=None),
+                     dict(fixed_rate_mbps=math.inf), dict(interpretation="")):
+            with self.assertRaises(ValueError, msg=str(over)):
+                self._result(**over)
+        # Mutated past construction, re-validated at reporting boundary.
+        result = self._result()
+        object.__setattr__(result, "max_lag_pearson", 0.99)
+        object.__setattr__(result, "payload_mb", math.nan)
+        with self.assertRaises(ValueError):
+            result.to_dict()
