@@ -241,3 +241,22 @@ class ReorderedReconstructionTests(unittest.TestCase):
             with self.subTest(item=item):
                 with self.assertRaises(ValueError):
                     reconstruct_payload_reordered(a, b, item)
+
+    def test_reordered_oversized_chunks_rejected_before_matching(self):
+        from anonlab.secret_sharing import reconstruct_payload_reordered
+        a, b, manifest = split_payload(b"x" * 64, chunk_size=16)
+        big = SecretShare(tuple(bytes(100_000) for _ in a.chunks), 16)
+        with self.assertRaisesRegex(ValueError, "chunk_size bytes"):
+            reconstruct_payload_reordered(big, big, manifest)
+        wrong = SecretShare(a.chunks, 32)
+        with self.assertRaisesRegex(ValueError, "do not match manifest"):
+            reconstruct_payload_reordered(wrong, b, manifest)
+
+    def test_reordered_work_budget_fails_closed(self):
+        from anonlab.secret_sharing import reconstruct_payload_reordered
+        # 4097 chunks of 16 B: 4097^2*16 > 256 MiB pair budget, while the
+        # payload itself is only ~64 KiB -- quadratic amplification.
+        payload = bytes((i * 7) % 256 for i in range(4097 * 16))
+        a, b, manifest = split_payload(payload, chunk_size=16)
+        with self.assertRaisesRegex(ValueError, "work budget"):
+            reconstruct_payload_reordered(a, b, manifest)
