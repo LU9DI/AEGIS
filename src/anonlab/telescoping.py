@@ -1,4 +1,9 @@
-"""Loopback-only telescoping circuit-extension proof of concept.
+"""Telescoping circuit-extension proof of concept (loopback by default).
+
+Non-loopback operation is an explicit opt-in deploy profile
+(``allow_non_loopback=True`` on client, descriptor and relay) that fails
+closed without an identity key, authorized-peer policy and next-hop /
+destination allowlists. It is not a public deployment by itself.
 
 The client opens a single TCP connection to the guard. Each extension request
 is encrypted for the current last relay and carried through the already-built
@@ -16,6 +21,7 @@ import ipaddress
 import json
 import math
 import os
+import socket
 import struct
 import time
 from collections import OrderedDict, deque
@@ -39,9 +45,7 @@ from .ntor_experiment import (
     relay_respond,
 )
 from .directory import _validate_ed25519_public_key
-from pathlib import Path
-
-from .onion_protocol import MAX_FRAME_BYTES, _DurableReplayLog, frame, open_sealed, seal
+from .onion_protocol import MAX_FRAME_BYTES, frame, open_sealed, seal
 
 BOOTSTRAP_CREATE = b"C"
 BOOTSTRAP_CREATED = b"c"
@@ -110,6 +114,10 @@ MAX_RELAY_INFLIGHT_WRITE_BYTES_PER_STREAM = 2 * 1024 * 1024
 MAX_RELAY_TOTAL_INFLIGHT_WRITE_BYTES = 16 * 1024 * 1024
 INITIAL_STREAM_WINDOW_BYTES = 64 * 1024
 MAX_STREAM_WINDOW_BYTES = 256 * 1024
+# Hard protocol cap for a configured per-stream window (deploy profile may
+# raise the operating window up to this; defaults above are unchanged).
+MAX_STREAM_WINDOW_CAP_BYTES = 4 * 1024 * 1024
+MAX_STREAM_CHUNK_BYTES = 256 * 1024
 # Coalesce consumed-byte credits to reduce control commands on fast streams.
 # A short timer bounds stalls when the peer is slow or the stream is sparse.
 WINDOW_UPDATE_BATCH_BYTES = 64 * 1024
@@ -148,12 +156,71 @@ def _aad(prefix: bytes, relay_id: str) -> bytes:
 
 
 def _ensure_loopback(host: str) -> None:
+    _ensure_host(host, allow_non_loopback=False)
+
+
+def _ensure_host(host: str, *, allow_non_loopback: bool = False,
+                 allow_unspecified: bool = False) -> None:
+    """Literal IPv4 only (no DNS: no rebinding/SSRF via names).
+
+    Default is loopback-only. The opt-in deploy profile additionally
+    accepts private/public unicast literals; unspecified, multicast,
+    link-local and reserved addresses are never valid endpoints.
+    """
+    if not isinstance(allow_non_loopback, bool):
+        raise ValueError("allow_non_loopback must be a boolean")
     try:
         address = ipaddress.ip_address(host)
-    except ValueError as exc:
-        raise ValueError("telescoping lab accepts only literal loopback IP addresses") from exc
-    if not address.is_loopback or address.version != 4:
-        raise ValueError("telescoping lab is IPv4-loopback-only")
+    except (ValueError, TypeError) as exc:
+        raise ValueError("telescoping accepts only literal IPv4 addresses") from exc
+    if address.version != 4:
+        raise ValueError("telescoping is IPv4-only")
+    if address.is_unspecified:
+        if allow_unspecified and allow_non_loopback:
+            return
+        raise ValueError("unspecified bind requires allow_non_loopback deploy profile")
+    if address.is_loopback:
+        return
+    if not allow_non_loopback:
+        raise ValueError("telescoping lab is IPv4-loopback-only; "
+                         "non-loopback requires the explicit deploy profile")
+    if address.is_multicast or address.is_link_local or address.is_reserved:
+        raise ValueError("multicast/link-local/reserved addresses are not valid endpoints")
+
+
+def _is_loopback_host(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except (ValueError, TypeError):
+        return False
+
+
+def tune_tcp_socket(writer: asyncio.StreamWriter, *, congestion: str | None = None) -> dict[str, Any]:
+    """Best-effort pacing/latency socket tuning; reports what applied.
+
+    TCP_NODELAY always (small control frames must not wait on Nagle).
+    ``congestion`` (e.g. "bbr") is attempted only when requested and is
+    reported as not-applied when the kernel lacks the algorithm -- never
+    silently claimed.
+    """
+    result: dict[str, Any] = {"tcp_nodelay": False, "congestion_requested": congestion,
+                              "congestion_applied": None}
+    sock = writer.get_extra_info("socket")
+    if sock is None:
+        return result
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        result["tcp_nodelay"] = True
+    except OSError:
+        pass
+    if congestion:
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_CONGESTION,
+                            congestion.encode("ascii"))
+            result["congestion_applied"] = congestion
+        except (OSError, AttributeError, UnicodeEncodeError):
+            result["congestion_applied"] = None
+    return result
 
 
 async def read_frame(reader: asyncio.StreamReader) -> bytes:
@@ -232,9 +299,11 @@ class RelayDescriptor:
     onion_public_key: bytes
     identity_public_key: bytes | None = None
     signed_descriptor_json: bytes | None = field(default=None, repr=False, compare=False)
+    allow_non_loopback: bool = field(default=False, compare=False)
+    _relay_id: str = field(default="", init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        _ensure_loopback(self.host)
+        _ensure_host(self.host, allow_non_loopback=self.allow_non_loopback)
         if not isinstance(self.port, int) or isinstance(self.port, bool) or not 1 <= self.port <= 65535:
             raise ValueError("relay port must be within 1..65535")
         if not isinstance(self.identity_digest, bytes) or len(self.identity_digest) != 20:
@@ -273,10 +342,12 @@ class RelayDescriptor:
                 raise ValueError("signed directory descriptor must be encoded bytes")
             if not 1 <= len(self.signed_descriptor_json) <= LINK_DESCRIPTOR_MAX_BYTES:
                 raise ValueError("signed directory descriptor exceeds its size limit")
+        object.__setattr__(self, "_relay_id", relay_id_for(self.identity_digest))
 
     @property
     def relay_id(self) -> str:
-        return relay_id_for(self.identity_digest)
+        # Cached in __post_init__: this is on the per-frame hot path.
+        return self._relay_id or relay_id_for(self.identity_digest)
 
 
 @dataclass(slots=True)
@@ -303,15 +374,7 @@ class LinkReplayGuard:
     for why that is safe for mode 0 and would not be for mode 1); peer
     tokens are never evicted or expired in-process. Both quotas fail
     closed when full: no live token is ever evicted to admit a new hello.
-    Default state is process-local and resets on restart (NC-4). With
-    opt-in ``state_path`` peer (mode-1/2) tokens persist as
-    domain-separated hashes and survive restart/overlap, fail-closed at
-    capacity with no expiry/eviction (mode-2 retention therefore does
-    not shrink durable state; size capacity for process lifetime).
-    Anonymous mode-0 tokens stay process-local with expiry by design:
-    they are unsigned and free to mint, so persisting them would let an
-    unauthenticated flood fill durable state and lock out peers, while
-    replaying one after restart gains nothing a fresh hello would not.
+    State is process-local and resets on restart.
     """
 
     def __init__(
@@ -321,7 +384,6 @@ class LinkReplayGuard:
         max_anonymous_authentications: int = LINK_MAX_AUTHENTICATIONS,
         anonymous_retention_seconds: float = LINK_ANONYMOUS_RETENTION_SECONDS,
         clock: Any = time.monotonic,
-        state_path: str | Path | None = None,
     ) -> None:
         for name, value in (
             ("max_authentications", max_authentications),
@@ -349,27 +411,14 @@ class LinkReplayGuard:
         self._peer_expiry: dict[tuple[bytes, bytes], float] = {}
         # nonce -> monotonic expiry, insertion-ordered for amortized pruning
         self._anonymous_seen: OrderedDict[bytes, float] = OrderedDict()
-        self._closed = False
-        self._durable = (
-            _DurableReplayLog(state_path, b"link", max_authentications)
-            if state_path is not None else None
-        )
-
-    def close(self) -> None:
-        if not self._closed:
-            self._closed = True
-            if self._durable is not None:
-                self._durable.close()
 
     def __len__(self) -> int:
-        peer = self._durable.count if self._durable is not None else len(self._seen)
-        return peer + len(self._anonymous_seen)
+        return len(self._seen) + len(self._anonymous_seen)
 
     def stats(self) -> dict[str, int]:
         """Aggregate counters only; no peer identity or nonce is exposed."""
         return {
-            "peer_tokens": (
-                self._durable.count if self._durable is not None else len(self._seen)),
+            "peer_tokens": len(self._seen),
             "anonymous_tokens": len(self._anonymous_seen),
         }
 
@@ -409,8 +458,6 @@ class LinkReplayGuard:
 
     def claim(self, peer_identity: bytes, nonce: bytes, *, anonymous: bool = False,
               peer_retention_seconds: float | None = None) -> None:
-        if self._closed:
-            raise ValueError("link authentication replay guard is closed; fail closed")
         if not isinstance(peer_identity, bytes) or len(peer_identity) != 20 \
                 or not isinstance(nonce, bytes) or len(nonce) != LINK_NONCE_BYTES:
             raise ValueError("link authentication replay token has an invalid length")
@@ -437,15 +484,6 @@ class LinkReplayGuard:
                 raise ValueError("link authentication replay guard is full; fail closed")
             self._anonymous_seen[nonce] = self._expiry(
                 now, self._anonymous_retention_seconds)
-            return
-        if self._durable is not None:
-            # Hash-only durable claim; no expiry (see class docstring).
-            # Malformed claims were rejected above, taking no slot.
-            self._durable.claim(
-                peer_identity + nonce,
-                replay_error="replayed link-authentication nonce",
-                full_error="link authentication replay guard is full; fail closed",
-            )
             return
         now = self._now()
         for tok, exp in list(self._peer_expiry.items()):
@@ -576,36 +614,20 @@ class RelayDuplexState:
     credit_condition: asyncio.Condition = field(default_factory=asyncio.Condition)
 
 
-def _validate_replay_state_dir(value: str | Path) -> Path:
-    """Fail-closed validation for the opt-in relay replay state dir."""
-    if not isinstance(value, (str, Path)) or not str(value) or "\x00" in str(value):
-        raise ValueError("replay_state_dir must be a non-empty path")
-    candidate = Path(value)
-    if not candidate.is_absolute() or ".." in candidate.parts:
-        raise ValueError("replay_state_dir must be an absolute path without '..'")
-    if candidate.is_symlink() or not candidate.is_dir() \
-            or candidate.resolve() != candidate:
-        raise ValueError(
-            "replay_state_dir must be an existing non-symlink directory")
-    if candidate.stat().st_mode & 0o077:
-        raise ValueError("replay_state_dir permissions must be 0700 or stricter")
-    return candidate
-
-
 @dataclass(slots=True)
 class RelayNode:
     """A single-circuit local relay that records only parsed command metadata."""
 
     identity_digest: bytes
     onion_private_key: X25519PrivateKey
-    replay_guard: NtorReplayGuard | None = None
+    replay_guard: NtorReplayGuard = field(default_factory=NtorReplayGuard)
     allowed_destinations: set[tuple[str, int]] = field(default_factory=set)
     observations: list[RelayObservation] = field(default_factory=list)
     port: int | None = None
     max_active_connections: int = DEFAULT_MAX_ACTIVE_CONNECTIONS
     max_active_streams: int = MAX_ACTIVE_STREAMS
     identity_private_key: Ed25519PrivateKey | None = None
-    link_replay_guard: LinkReplayGuard | None = None
+    link_replay_guard: LinkReplayGuard = field(default_factory=LinkReplayGuard)
     directory_verifier: Any | None = None
     directory_descriptor_json: bytes | None = field(default=None, repr=False)
     authorized_peer_ids: frozenset[bytes] | None = None
@@ -615,10 +637,17 @@ class RelayNode:
     require_peer_hello_mode2: bool = False
     # Opt-in, bounded relay-side timings for research benchmarks. Default off.
     collect_relay_metrics: bool = False
-    # Opt-in durable replay state (issue #30 / NC-4): absolute private
-    # directory holding ntor/link replay logs. Default None keeps both
-    # guards process-local/reset-on-restart; no durable claim by default.
-    replay_state_dir: str | Path | None = field(default=None, repr=False)
+    # Opt-in deploy profile (default loopback-only, unchanged behaviour).
+    allow_non_loopback: bool = False
+    # None = unset (loopback lab default). When set, EXTEND is restricted
+    # to exactly these (host, port) next hops; empty = exit-only relay.
+    # Required (non-None) before a non-loopback bind.
+    allowed_next_hops: frozenset[tuple[str, int]] | None = None
+    # Data-plane batching profile; defaults are the historical values.
+    stream_chunk_bytes: int = STREAM_CHUNK_BYTES
+    initial_stream_window_bytes: int = INITIAL_STREAM_WINDOW_BYTES
+    max_stream_window_bytes: int = MAX_STREAM_WINDOW_BYTES
+    tcp_congestion: str | None = None
     bound_host: str | None = field(default=None, init=False, repr=False)
     _active_connections: int = field(default=0, init=False, repr=False)
     _descriptor_cache_key: tuple[Any, ...] | None = field(default=None, init=False, repr=False)
@@ -630,33 +659,45 @@ class RelayNode:
 
     def __post_init__(self) -> None:
         relay_id_for(self.identity_digest)
-        if self.replay_state_dir is not None:
-            if self.replay_guard is not None or self.link_replay_guard is not None:
-                raise ValueError(
-                    "replay_state_dir conflicts with explicit replay guards; "
-                    "choose one state source")
-            state_dir = _validate_replay_state_dir(self.replay_state_dir)
-            ntor_guard = NtorReplayGuard(state_path=state_dir / "ntor-replay.log")
-            try:
-                link_guard = LinkReplayGuard(state_path=state_dir / "link-replay.log")
-            except BaseException:
-                ntor_guard.close()
-                raise
-            self.replay_guard = ntor_guard
-            self.link_replay_guard = link_guard
-        else:
-            if self.replay_guard is None:
-                self.replay_guard = NtorReplayGuard()
-            if self.link_replay_guard is None:
-                self.link_replay_guard = LinkReplayGuard()
-        if not isinstance(self.replay_guard, NtorReplayGuard):
-            raise ValueError("replay_guard must be an NtorReplayGuard")
-        if not isinstance(self.link_replay_guard, LinkReplayGuard):
-            raise ValueError("link_replay_guard must be a LinkReplayGuard")
         if not isinstance(self.collect_relay_metrics, bool):
             raise ValueError("collect_relay_metrics must be a boolean")
         if not isinstance(self.require_peer_hello_mode2, bool):
             raise ValueError("require_peer_hello_mode2 must be a boolean")
+        if not isinstance(self.allow_non_loopback, bool):
+            raise ValueError("allow_non_loopback must be a boolean")
+        if self.allowed_next_hops is not None:
+            hops = frozenset(self.allowed_next_hops)
+            for hop_host, hop_port in hops:
+                _ensure_host(hop_host, allow_non_loopback=self.allow_non_loopback)
+                if not isinstance(hop_port, int) or isinstance(hop_port, bool) \
+                        or not 1 <= hop_port <= 65535:
+                    raise ValueError("allowed next-hop port must be within 1..65535")
+            self.allowed_next_hops = hops
+        for dest_host, dest_port in self.allowed_destinations:
+            _ensure_host(dest_host, allow_non_loopback=self.allow_non_loopback)
+            if not isinstance(dest_port, int) or isinstance(dest_port, bool) \
+                    or not 1 <= dest_port <= 65535:
+                raise ValueError("allowed destination port must be within 1..65535")
+        if (not isinstance(self.stream_chunk_bytes, int)
+                or isinstance(self.stream_chunk_bytes, bool)
+                or not 1024 <= self.stream_chunk_bytes <= MAX_STREAM_CHUNK_BYTES):
+            raise ValueError(f"stream_chunk_bytes must be within 1024..{MAX_STREAM_CHUNK_BYTES}")
+        if (not isinstance(self.initial_stream_window_bytes, int)
+                or isinstance(self.initial_stream_window_bytes, bool)
+                or not self.stream_chunk_bytes <= self.initial_stream_window_bytes
+                <= MAX_STREAM_WINDOW_CAP_BYTES):
+            raise ValueError("initial_stream_window_bytes must be within "
+                             "stream_chunk_bytes..MAX_STREAM_WINDOW_CAP_BYTES")
+        if (not isinstance(self.max_stream_window_bytes, int)
+                or isinstance(self.max_stream_window_bytes, bool)
+                or not self.initial_stream_window_bytes <= self.max_stream_window_bytes
+                <= MAX_STREAM_WINDOW_CAP_BYTES):
+            raise ValueError("max_stream_window_bytes must be within "
+                             "initial_stream_window_bytes..MAX_STREAM_WINDOW_CAP_BYTES")
+        if self.tcp_congestion is not None and (
+                not isinstance(self.tcp_congestion, str)
+                or not self.tcp_congestion.isascii() or not self.tcp_congestion):
+            raise ValueError("tcp_congestion must be a non-empty ASCII string or None")
         if self.identity_private_key is not None:
             public_bytes = _ed25519_raw_public(self.identity_private_key.public_key())
             expected = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + public_bytes).digest()[:20]
@@ -682,13 +723,6 @@ class RelayNode:
             if any(not isinstance(peer, bytes) or len(peer) != 20 for peer in peers):
                 raise ValueError("authorized peer IDs must be 20-byte relay identity digests")
             self.authorized_peer_ids = peers
-
-    def close(self) -> None:
-        """Release durable replay-state fds (idempotent)."""
-        if self.replay_guard is not None:
-            self.replay_guard.close()
-        if self.link_replay_guard is not None:
-            self.link_replay_guard.close()
 
     @property
     def active_connections(self) -> int:
@@ -772,6 +806,7 @@ class RelayNode:
             self.identity_digest,
             self.onion_private_key,
             self.identity_private_key,
+            self.allow_non_loopback,
         )
         if self._descriptor_cache is not None and self._descriptor_cache_key == cache_key:
             return self._descriptor_cache
@@ -783,6 +818,7 @@ class RelayNode:
             self.bound_host or "127.0.0.1", self.port, self.identity_digest,
             _raw_public_key(self.onion_private_key.public_key()),
             identity_public,
+            allow_non_loopback=self.allow_non_loopback,
         )
         self._descriptor_cache_key = cache_key
         self._descriptor_cache = descriptor
@@ -857,6 +893,7 @@ class RelayNode:
             replay_identity = bytes(20)
         elif mode in (1, 2):
             if mode == 1 and (self.require_peer_hello_mode2
+                              or self.allow_non_loopback
                               or self.directory_verifier is not None):
                 # Directory-authorized relays always require mode-2 peers:
                 # mode-1 has no timestamp, so a captured hello replays
@@ -897,6 +934,11 @@ class RelayNode:
                     raise ValueError("initiating relay is not authorized by local peer policy")
             elif descriptor_bytes:
                 raise ValueError("cannot authorize directory descriptor without a trusted DirectoryVerifier")
+            elif (self.authorized_peer_ids is not None
+                    and peer_id not in self.authorized_peer_ids):
+                # Local peer policy applies with or without a directory;
+                # previously it was only checked on the directory path.
+                raise ValueError("initiating relay is not authorized by local peer policy")
             replay_identity = peer_id
             if mode == 2:
                 issued_at = struct.unpack_from("!Q", hello, descriptor_start + descriptor_length)[0]
@@ -922,6 +964,7 @@ class RelayNode:
                 await writer.wait_closed()
             return
         self._active_connections += 1
+        tune_tcp_socket(writer, congestion=self.tcp_congestion)
         downstream_reader: asyncio.StreamReader | None = None
         downstream_writer: asyncio.StreamWriter | None = None
         downstream_read_task: asyncio.Task[None] | None = None
@@ -1030,7 +1073,7 @@ class RelayNode:
                             )
                         if state.read_closed:
                             return
-                        requested = min(STREAM_CHUNK_BYTES, state.read_credit)
+                        requested = min(self.stream_chunk_bytes, state.read_credit)
                         # Reserve credit before awaiting socket I/O so WINDOW cannot over-credit.
                         state.read_credit -= requested
                     read_started_ns = time.perf_counter_ns() if self.collect_relay_metrics else 0
@@ -1300,7 +1343,7 @@ class RelayNode:
                     if downstream_writer is not None:
                         raise ValueError("DATA is only permitted at the final relay")
                     host, port, payload = _decode_data_body(body)
-                    _ensure_loopback(host)
+                    _ensure_host(host, allow_non_loopback=self.allow_non_loopback)
                     if (host, port) not in self.allowed_destinations:
                         raise ValueError("destination is not allowlisted by this lab exit")
                     self.observations.append(RelayObservation("data", port))
@@ -1348,10 +1391,12 @@ class RelayNode:
 
         try:
             bootstrap = await asyncio.wait_for(read_frame(reader), timeout=3)
-            if self.directory_verifier is not None and not bootstrap.startswith(LINK_HELLO):
-                # Directory-authorized relay: no CREATE before an
-                # authenticated LINK_HELLO (mode-0 client or mode-2 peer).
-                raise ValueError("LINK_HELLO required before CREATE on directory-authorized relay")
+            if (self.directory_verifier is not None or self.allow_non_loopback) \
+                    and not bootstrap.startswith(LINK_HELLO):
+                # Directory-authorized / non-loopback relay: no CREATE
+                # before an authenticated LINK_HELLO (mode-0 client or
+                # mode-2 peer), so the server identity is always proven.
+                raise ValueError("LINK_HELLO required before CREATE on this relay")
             if bootstrap.startswith(LINK_HELLO):
                 await self._answer_link_hello(bootstrap, writer)
                 bootstrap = await asyncio.wait_for(read_frame(reader), timeout=3)
@@ -1398,13 +1443,22 @@ class RelayNode:
                         raise ValueError("EXTEND requires stream zero and no active streams")
                     if extension_used:
                         raise ValueError("only one next-hop extension is allowed per relay")
-                    host, port, identity, onion_key, identity_public_key, client_handshake = _decode_extension(body)
-                    _ensure_loopback(host)
-                    if port == self.port:
+                    host, port, identity, onion_key, identity_public_key, client_handshake = _decode_extension(
+                        body, allow_non_loopback=self.allow_non_loopback)
+                    _ensure_host(host, allow_non_loopback=self.allow_non_loopback)
+                    if self.allowed_next_hops is not None \
+                            and (host, port) not in self.allowed_next_hops:
+                        raise ValueError("next hop is not allowlisted by this relay")
+                    if self.allow_non_loopback and identity_public_key is None:
+                        raise ValueError("non-loopback extension requires an "
+                                         "authenticated next-hop identity")
+                    if port == self.port and _is_loopback_host(host) \
+                            and (self.bound_host is None or _is_loopback_host(self.bound_host)):
                         raise ValueError("relay cannot extend to itself")
                     if client_handshake[:20] != identity or client_handshake[20:52] != onion_key:
                         raise ValueError("extension descriptor does not match its handshake")
-                    target_descriptor = RelayDescriptor(host, port, identity, onion_key, identity_public_key)
+                    target_descriptor = RelayDescriptor(host, port, identity, onion_key, identity_public_key,
+                                                allow_non_loopback=self.allow_non_loopback)
                     if identity_public_key is not None and self.identity_private_key is None:
                         raise ValueError("relay-to-relay authenticated transport requires the initiating relay identity key")
                     self.observations.append(RelayObservation("extend", port))
@@ -1486,14 +1540,17 @@ class RelayNode:
                         raise ValueError("OPEN_STREAM is only permitted at the final relay")
                     if stream_id == 0 or stream_id in duplex_streams or len(duplex_streams) >= self.max_active_streams:
                         raise ValueError("invalid or excessive active stream count")
-                    host, port = _decode_stream_open_body(body)
+                    host, port = _decode_stream_open_body(body, allow_non_loopback=self.allow_non_loopback)
                     if (host, port) not in self.allowed_destinations:
                         raise ValueError("destination is not allowlisted by this lab exit")
                     self.observations.append(RelayObservation("stream_open", port))
                     destination_reader, destination_writer = await asyncio.wait_for(
                         asyncio.open_connection(host, port), timeout=3
                     )
-                    duplex_streams[stream_id] = RelayDuplexState(destination_reader, destination_writer)
+                    tune_tcp_socket(destination_writer, congestion=self.tcp_congestion)
+                    duplex_streams[stream_id] = RelayDuplexState(
+                        destination_reader, destination_writer,
+                        read_credit=self.initial_stream_window_bytes)
                     event_sequences[stream_id] = 0
                     await send_reply(sequence, stream_id, b"STREAM_OPENED")
                 elif operation == ord("B"):
@@ -1570,7 +1627,7 @@ class RelayNode:
                     self.observations.append(RelayObservation("window_update", None))
                     if not state.read_closed:
                         async with state.credit_condition:
-                            if state.read_credit + amount > MAX_STREAM_WINDOW_BYTES:
+                            if state.read_credit + amount > self.max_stream_window_bytes:
                                 raise ValueError("stream read window exceeds its maximum")
                             state.read_credit += amount
                             state.credit_condition.notify_all()
@@ -1654,7 +1711,7 @@ def _encode_extension(
     )
 
 
-def _decode_extension(body: bytes) -> tuple[str, int, bytes, bytes, bytes | None, bytes]:
+def _decode_extension(body: bytes, *, allow_non_loopback: bool = False) -> tuple[str, int, bytes, bytes, bytes | None, bytes]:
     if not body:
         raise ValueError("extension body is empty")
     host_length = body[0]
@@ -1684,7 +1741,8 @@ def _decode_extension(body: bytes) -> tuple[str, int, bytes, bytes, bytes | None
     handshake = body[handshake_start + 2:]
     if handshake_length != len(handshake) or len(handshake) != CLIENT_HANDSHAKE_BYTES:
         raise ValueError("extension handshake length is invalid")
-    RelayDescriptor(host, port, identity, onion_key, identity_public_key)
+    RelayDescriptor(host, port, identity, onion_key, identity_public_key,
+                    allow_non_loopback=allow_non_loopback)
     return host, port, identity, onion_key, identity_public_key, handshake
 
 
@@ -1707,8 +1765,9 @@ def _encode_forward(
     )
 
 
-def _encode_data(sequence: int, stream_id: int, host: str, port: int, payload: bytes) -> bytes:
-    _ensure_loopback(host)
+def _encode_data(sequence: int, stream_id: int, host: str, port: int, payload: bytes,
+                 *, allow_non_loopback: bool = False) -> bytes:
+    _ensure_host(host, allow_non_loopback=allow_non_loopback)
     if not 1 <= port <= 65535:
         raise ValueError("destination port must be within 1..65535")
     if not 1 <= stream_id < (1 << 32):
@@ -1746,8 +1805,8 @@ def _decode_data_body(body: bytes) -> tuple[str, int, bytes]:
     return host, port, payload
 
 
-def _encode_stream_open_body(host: str, port: int) -> bytes:
-    _ensure_loopback(host)
+def _encode_stream_open_body(host: str, port: int, *, allow_non_loopback: bool = False) -> bytes:
+    _ensure_host(host, allow_non_loopback=allow_non_loopback)
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise ValueError("destination port must be within 1..65535")
     host_bytes = host.encode("ascii")
@@ -1756,7 +1815,7 @@ def _encode_stream_open_body(host: str, port: int) -> bytes:
     return bytes([len(host_bytes)]) + host_bytes + _PORT.pack(port)
 
 
-def _decode_stream_open_body(body: bytes) -> tuple[str, int]:
+def _decode_stream_open_body(body: bytes, *, allow_non_loopback: bool = False) -> tuple[str, int]:
     if not body:
         raise ValueError("stream open body is empty")
     host_length = body[0]
@@ -1766,7 +1825,7 @@ def _decode_stream_open_body(body: bytes) -> tuple[str, int]:
         host = body[1:1 + host_length].decode("ascii")
     except UnicodeDecodeError as exc:
         raise ValueError("stream destination host must be ASCII") from exc
-    _ensure_loopback(host)
+    _ensure_host(host, allow_non_loopback=allow_non_loopback)
     port = _PORT.unpack_from(body, 1 + host_length)[0]
     if not 1 <= port <= 65535:
         raise ValueError("stream destination port is invalid")
@@ -1790,8 +1849,8 @@ def _decode_stream_write_body(body: bytes) -> bytes:
 
 
 def _encode_window_update_body(amount: int) -> bytes:
-    if not isinstance(amount, int) or isinstance(amount, bool) or not 1 <= amount <= MAX_STREAM_WINDOW_BYTES:
-        raise ValueError(f"window update must be within 1..{MAX_STREAM_WINDOW_BYTES}")
+    if not isinstance(amount, int) or isinstance(amount, bool) or not 1 <= amount <= MAX_STREAM_WINDOW_CAP_BYTES:
+        raise ValueError(f"window update must be within 1..{MAX_STREAM_WINDOW_CAP_BYTES}")
     return _LEN32.pack(amount)
 
 
@@ -1799,7 +1858,7 @@ def _decode_window_update_body(body: bytes) -> int:
     if len(body) != _LEN32.size:
         raise ValueError("window update body length is invalid")
     amount = _LEN32.unpack(body)[0]
-    if not 1 <= amount <= MAX_STREAM_WINDOW_BYTES:
+    if not 1 <= amount <= MAX_STREAM_WINDOW_CAP_BYTES:
         raise ValueError("window update amount is invalid")
     return amount
 
@@ -1939,9 +1998,9 @@ class DuplexCircuitStream:
             current_sequence, current_stream_id = child_sequence, child_stream_id
             current_kind, current_envelope = child_kind, child_envelope
         if current_kind == LINK_EVENT_DATA:
-            if not final_payload or len(final_payload) > STREAM_CHUNK_BYTES:
+            if not final_payload or len(final_payload) > self._client.stream_chunk_bytes:
                 raise ValueError("duplex data event has an invalid payload length")
-            if len(self._receive_buffer) + len(final_payload) > MAX_STREAM_WINDOW_BYTES:
+            if len(self._receive_buffer) + len(final_payload) > self._client.max_stream_window_bytes:
                 raise ValueError("duplex receive window exceeded; refusing unbounded buffering")
             self._receive_buffer.extend(final_payload)
             self._receive_signal.set()
@@ -2029,7 +2088,7 @@ class DuplexCircuitStream:
             if self._error is not None:
                 raise ConnectionError("duplex circuit failed") from self._error
             if self._receive_buffer:
-                result = bytes(self._receive_buffer[:STREAM_CHUNK_BYTES])
+                result = bytes(self._receive_buffer[:self._client.stream_chunk_bytes])
                 del self._receive_buffer[:len(result)]
                 self._pending_window_credit += len(result)
                 if self._pending_window_credit >= self._client.window_update_batch_bytes:
@@ -2119,7 +2178,7 @@ class _QueuedDuplexWrite:
 
 
 class TelescopingClient:
-    """Loopback-only client with multiplexed one-shot streams and bounded lifetime.
+    """Client (loopback-only unless deploy profile) with multiplexed streams.
 
     A single reader dispatches per-link response frames to pending futures. Each
     request has a distinct stream ID at each hop, while a send lock preserves
@@ -2137,6 +2196,10 @@ class TelescopingClient:
         window_update_max_delay_seconds: float = WINDOW_UPDATE_MAX_DELAY_SECONDS,
         fair_write_scheduling: bool = False,
         collect_write_metrics: bool = False,
+        allow_non_loopback: bool = False,
+        stream_chunk_bytes: int = STREAM_CHUNK_BYTES,
+        max_stream_window_bytes: int = MAX_STREAM_WINDOW_BYTES,
+        tcp_congestion: str | None = None,
     ) -> None:
         for name, value in (
             ("idle_timeout_seconds", idle_timeout_seconds),
@@ -2149,9 +2212,9 @@ class TelescopingClient:
         if (
             not isinstance(window_update_batch_bytes, int)
             or isinstance(window_update_batch_bytes, bool)
-            or not 1 <= window_update_batch_bytes <= MAX_STREAM_WINDOW_BYTES
+            or not 1 <= window_update_batch_bytes <= MAX_STREAM_WINDOW_CAP_BYTES
         ):
-            raise ValueError(f"window_update_batch_bytes must be within 1..{MAX_STREAM_WINDOW_BYTES}")
+            raise ValueError(f"window_update_batch_bytes must be within 1..{MAX_STREAM_WINDOW_CAP_BYTES}")
         if (
             not _is_finite_number(window_update_max_delay_seconds)
             or not 0 < window_update_max_delay_seconds <= 1.0
@@ -2163,6 +2226,27 @@ class TelescopingClient:
             raise ValueError("fair_write_scheduling must be a boolean")
         if not isinstance(collect_write_metrics, bool):
             raise ValueError("collect_write_metrics must be a boolean")
+        if not isinstance(allow_non_loopback, bool):
+            raise ValueError("allow_non_loopback must be a boolean")
+        if (not isinstance(stream_chunk_bytes, int) or isinstance(stream_chunk_bytes, bool)
+                or not 1024 <= stream_chunk_bytes <= MAX_STREAM_CHUNK_BYTES):
+            raise ValueError(f"stream_chunk_bytes must be within 1024..{MAX_STREAM_CHUNK_BYTES}")
+        if (not isinstance(max_stream_window_bytes, int)
+                or isinstance(max_stream_window_bytes, bool)
+                or not stream_chunk_bytes <= max_stream_window_bytes
+                <= MAX_STREAM_WINDOW_CAP_BYTES):
+            raise ValueError("max_stream_window_bytes must be within "
+                             "stream_chunk_bytes..MAX_STREAM_WINDOW_CAP_BYTES")
+        if window_update_batch_bytes > max_stream_window_bytes:
+            raise ValueError("window_update_batch_bytes must not exceed max_stream_window_bytes")
+        if tcp_congestion is not None and (not isinstance(tcp_congestion, str)
+                or not tcp_congestion.isascii() or not tcp_congestion):
+            raise ValueError("tcp_congestion must be a non-empty ASCII string or None")
+        self.allow_non_loopback = allow_non_loopback
+        self.stream_chunk_bytes = stream_chunk_bytes
+        self.max_stream_window_bytes = max_stream_window_bytes
+        self.tcp_congestion = tcp_congestion
+        self.socket_tuning: dict[str, Any] | None = None
         self.max_active_streams = max_active_streams
         self.window_update_batch_bytes = window_update_batch_bytes
         self.window_update_max_delay_seconds = float(window_update_max_delay_seconds)
@@ -2367,7 +2451,12 @@ class TelescopingClient:
             raise ValueError("client already has a circuit")
         if self._verified_route is not None:
             self._verified_route.assert_usable()
-        reader, writer = await asyncio.open_connection(guard.host, guard.port)
+        _ensure_host(guard.host, allow_non_loopback=self.allow_non_loopback)
+        if self.allow_non_loopback and guard.identity_public_key is None:
+            raise ValueError("non-loopback guard requires an authenticated identity")
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(guard.host, guard.port), timeout=10)
+        self.socket_tuning = tune_tcp_socket(writer, congestion=self.tcp_congestion)
         self.direct_connections_opened += 1
         try:
             await _authenticate_relay_endpoint(reader, writer, guard)
@@ -2439,6 +2528,9 @@ class TelescopingClient:
                 raise ValueError(
                     "relay identity/onion key reuse across circuit hops"
                 )
+            _ensure_host(target.host, allow_non_loopback=self.allow_non_loopback)
+            if self.allow_non_loopback and target.identity_public_key is None:
+                raise ValueError("non-loopback extension requires an authenticated identity")
             if any(
                 (hop.descriptor.host, hop.descriptor.port) == (target.host, target.port)
                 for hop in self.hops
@@ -2530,6 +2622,7 @@ class TelescopingClient:
             body = _encode_data(
                 last.next_sequence, used_stream_ids[last.descriptor.relay_id],
                 destination_host, destination_port, payload,
+                allow_non_loopback=self.allow_non_loopback,
             )
             packet = seal(last.keys.request_key, body, _aad(REQUEST_AAD_PREFIX, last.descriptor.relay_id))
             last.next_sequence += 1
@@ -3043,11 +3136,11 @@ class TelescopingClient:
     async def open_stream(self, destination_host: str, destination_port: int) -> DuplexCircuitStream:
         """Open an experimental full-duplex TCP stream through a built circuit.
 
-        The destination is still restricted to an allowlisted literal loopback
-        endpoint on the exit relay. Reads are bounded by a 64 KiB per-stream
-        credit window; writes are bounded to one 256 KiB command per acknowledgement.
+        The destination must be allowlisted on the exit relay and a literal
+        IP (loopback unless the deploy profile is on). Reads are bounded by
+        the configured per-stream credit window.
         """
-        _ensure_loopback(destination_host)
+        _ensure_host(destination_host, allow_non_loopback=self.allow_non_loopback)
         if not isinstance(destination_port, int) or isinstance(destination_port, bool) or not 1 <= destination_port <= 65535:
             raise ValueError("destination port must be within 1..65535")
         async with self._stream_open_lock:
@@ -3060,7 +3153,8 @@ class TelescopingClient:
             self._active_duplex_streams[stream.logical_id] = stream
             try:
                 reply = await self._send_duplex_command(
-                    stream, "O", _encode_stream_open_body(destination_host, destination_port), FORWARD_OPEN_STREAM
+                    stream, "O", _encode_stream_open_body(destination_host, destination_port,
+                    allow_non_loopback=self.allow_non_loopback), FORWARD_OPEN_STREAM
                 )
                 if reply != b"STREAM_OPENED":
                     raise ValueError("invalid stream-open acknowledgement")
@@ -3213,11 +3307,31 @@ class TelescopingClient:
                 await writer.wait_closed()
 
 
-async def serve_node(node: RelayNode, host: str = "127.0.0.1", port: int = 0) -> asyncio.AbstractServer:
-    _ensure_loopback(host)
+async def serve_node(node: RelayNode, host: str = "127.0.0.1", port: int = 0,
+                     *, advertised_host: str | None = None) -> asyncio.AbstractServer:
+    """Bind a relay. Non-loopback binds fail closed unless the node opted
+    into the deploy profile with identity key, peer policy and allowlists.
+    Binding 0.0.0.0 requires an explicit advertised (endpoint) host."""
+    _ensure_host(host, allow_non_loopback=node.allow_non_loopback,
+                 allow_unspecified=True)
+    advertised = advertised_host if advertised_host is not None else host
+    _ensure_host(advertised, allow_non_loopback=node.allow_non_loopback)
+    if not _is_loopback_host(advertised) or not _is_loopback_host(host):
+        if not node.allow_non_loopback:
+            raise ValueError("non-loopback bind requires allow_non_loopback=True")
+        if node.identity_private_key is None:
+            raise ValueError("non-loopback relay requires an identity signing key")
+        if node.authorized_peer_ids is None:
+            raise ValueError("non-loopback relay requires authorized_peer_ids policy "
+                             "(empty set = no relay peers, clients only)")
+        if node.allowed_next_hops is None:
+            raise ValueError("non-loopback relay requires allowed_next_hops policy "
+                             "(empty set = exit-only, no extension)")
+    if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
+        raise ValueError("relay port must be within 0..65535")
     server = await asyncio.start_server(node.handle, host, port, limit=MAX_FRAME_BYTES + 4)
     node.port = int(server.sockets[0].getsockname()[1])
-    node.bound_host = host
+    node.bound_host = advertised
     return server
 
 
