@@ -37,6 +37,12 @@ MAX_COVER_BYTES_PER_EDGE = 8_000_000_000
 # sample per hop, so an in-caps pairing demands 64M iterations.
 # 8M still allows 1M flows over 8 hops (far above modeled profiles).
 MAX_TIMING_WORK = 8_000_000
+# Burst-spreading work bound: _add_burst iterates payload/rate/bin_ms
+# chunks per flow per series (capped only by the observation length),
+# so in-caps flows x bins (1M flows, 2M bins, floor-rate bottleneck)
+# demands billions of chunk iterations. 64M chunk writes is far above
+# modeled profiles while bounding the spreading loops to seconds.
+MAX_BURST_WORK = 64_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +272,21 @@ def simulate_profile(
     if len(flows) * len(profile.hops) > MAX_TIMING_WORK:
         raise ValueError(
             f"flows x hops exceeds the timing work limit {MAX_TIMING_WORK}")
+    # Fail closed before any spreading: estimate _add_burst chunk
+    # iterations for both series (real flows, plus worst-case
+    # independent-noise bursts: >=8_000-byte bursts of <=3 MB).
+    n_bins_est = math.ceil((config.duration_s * 1000.0 + 10_000.0) / config.bin_ms)
+    rate_est = profile.bottleneck_mbps
+    def _chunks(payload: float) -> int:
+        duration = max(float(config.bin_ms), payload * 8.0 / (rate_est * 1000.0))
+        return min(math.ceil(duration / config.bin_ms), n_bins_est)
+    burst_work = 2 * sum(_chunks(flow.payload_bytes) for flow in flows)
+    if profile.cover_mode == "independent_noise":
+        target_est = sum(flow.payload_bytes for flow in flows) * profile.cover_ratio_per_edge
+        burst_work += 2 * math.ceil(target_est / 8_000) * _chunks(3_000_000)
+    if burst_work > MAX_BURST_WORK:
+        raise ValueError(
+            f"burst spreading exceeds the work limit {MAX_BURST_WORK}")
 
     # Separate, deterministic streams prevent the profile's hop jitter from
     # changing the actual user workload between comparisons.

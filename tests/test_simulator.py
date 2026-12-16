@@ -367,3 +367,25 @@ class SimulatorCliHardeningTests(unittest.TestCase):
             good = Path(tmp) / "good.json"
             _write_output(good, "{}")
             self.assertEqual(good.read_text(encoding="utf-8"), "{}\n")
+
+
+class BurstWorkBoundTests(unittest.TestCase):
+    def test_burst_spreading_work_is_bounded(self):
+        # In-caps flows x bins at a floor-rate bottleneck: each burst
+        # spreads over the whole 700-bin series, so 50k flows demand
+        # 70M chunk writes across ingress+egress.
+        slow = NetworkProfile(name="p", hops=(Hop(1, 0, 0.001),))
+        config = ExperimentConfig(duration_s=60, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            simulate_profile(slow, config, flows=[Flow(0.0, 1_000_000)] * 50_000)
+        # Worst-case independent-noise bursts are counted too.
+        noisy = NetworkProfile(name="p", hops=(Hop(1, 0, 0.001),),
+                               cover_mode="independent_noise",
+                               cover_ratio_per_edge=100)
+        with self.assertRaises(ValueError):
+            simulate_profile(noisy, config, flows=[Flow(0.0, 10_000_000)])
+        # A single slow burst still simulates.
+        result = simulate_profile(
+            slow, ExperimentConfig(duration_s=10, request_rate_per_s=1.0),
+            flows=[Flow(0.0, 1_000)])
+        self.assertEqual(result.event_count, 1)
