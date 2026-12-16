@@ -140,14 +140,37 @@ def _score(ingress: list[float], egress: list[float], mean_delay: float) -> floa
     return total  # total log-likelihood: softmax confidence stays calibrated
 
 
-def _evaluate(cfg, ingress, egress, truth):
+TEMPERATURE_GRID = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)
+
+
+def _fit_temperature(cfg, ingress, egress, truth) -> float:
+    """Fit softmax temperature by NLL on the calibration group ONLY.
+
+    Group-disjoint from evaluation, so evaluation ECE is out-of-sample
+    w.r.t. this fit. Deterministic grid; ties keep the smaller T.
+    """
+    all_scores = [[_score(ev, cand, cfg.mean_delay) for cand in egress]
+                  for ev in ingress]
+    best_t, best_nll = 1.0, None
+    for t in TEMPERATURE_GRID:
+        nll = 0.0
+        for scores, truth_idx in zip(all_scores, truth):
+            m = max(scores)
+            log_z = m / t + math.log(sum(math.exp((x - m) / t) for x in scores))
+            nll += log_z - scores[truth_idx] / t
+        if best_nll is None or nll < best_nll - 1e-12:
+            best_t, best_nll = t, nll
+    return best_t
+
+
+def _evaluate(cfg, ingress, egress, truth, temperature: float = 1.0):
     per_client = []
     for i, events in enumerate(ingress):
         scores = [_score(events, cand, cfg.mean_delay) for cand in egress]
         ranking = sorted(range(len(egress)), key=lambda j: (-scores[j], j))
         rank = ranking.index(truth[i]) + 1
         m = max(scores)
-        weights = [math.exp(s - m) for s in scores]
+        weights = [math.exp((s - m) / temperature) for s in scores]
         confidence = weights[ranking[0]] / sum(weights)
         per_client.append({
             "client": i, "rank": rank, "top1": rank == 1,
@@ -175,14 +198,16 @@ def run_experiment(cfg: HarnessConfig) -> dict:
     cfg.validate()
     # Group-disjoint: calibration group generated (and reserved) separately;
     # evaluation clients never appear in it. Baseline is analytic, so the
-    # calibration group is reported, not fitted on, in this slice.
+    # calibration group fits ONLY the softmax temperature (see below).
     rng_cal = random.Random(f"{cfg.seed}:{cfg.arm.value}:calibration")
     cal_in, cal_out, cal_truth, _ = _generate(
         cfg, "calibration", cfg.n_calibration_clients, rng_cal)
     rng_eval = random.Random(f"{cfg.seed}:{cfg.arm.value}:evaluation")
     ev_in, ev_out, ev_truth, cost = _generate(
         cfg, "evaluation", cfg.n_clients, rng_eval)
-    per_client = _evaluate(cfg, ev_in, ev_out, ev_truth)
+    temperature = _fit_temperature(cfg, cal_in, cal_out, cal_truth)
+    per_client = _evaluate(cfg, ev_in, ev_out, ev_truth, temperature)
+    uncalibrated = _evaluate(cfg, ev_in, ev_out, ev_truth, 1.0)
     n = len(per_client)
     report = {
         "label": "synthetic",
@@ -191,7 +216,7 @@ def run_experiment(cfg: HarnessConfig) -> dict:
         "groups": {"calibration_clients": cfg.n_calibration_clients,
                    "evaluation_clients": cfg.n_clients,
                    "open_world_distractors": cfg.n_open_world,
-                   "group_disjoint": True},
+                   "group_disjoint": True, "temperature_fitted_on": "calibration_only"},
         "metrics_per_client": per_client,
         "aggregate": {
             "top1_rate": round(sum(c["top1"] for c in per_client) / n, 6),
@@ -200,6 +225,8 @@ def run_experiment(cfg: HarnessConfig) -> dict:
                 sum(c["false_pairing"] for c in per_client) / n, 6),
             "mean_rank": round(sum(c["rank"] for c in per_client) / n, 6),
             **_calibration(per_client),
+            "ece_uncalibrated": _calibration(uncalibrated)["ece"],
+            "calibration_temperature": temperature,
         },
         "cost": {**cost,
                  "bandwidth_overhead_ratio": round(
