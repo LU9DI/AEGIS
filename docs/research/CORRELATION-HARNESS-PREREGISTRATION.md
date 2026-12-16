@@ -28,8 +28,9 @@ declared "resistant" from this harness.
 
 1. Client-level metrics and delay-aware baseline are prerequisites before
    any cover-traffic number is quoted.
-2. Analytic baseline in this slice: the calibration group is generated and
-   reserved, not fitted on; a fitted classifier is a later slice.
+2. Analytic baseline; softmax temperature is fitted by NLL on the
+   group-disjoint calibration group only (deterministic grid), and
+   evaluation reports ECE before/after. A fitted classifier is a later slice.
 3. Standalone stdlib module, no I/O/secrets, deterministic digest
    (same seed+config ⇒ same SHA-256) as the regression invariant.
 4. CPU/RAM/energy and adaptive-attacker evaluation from #165 remain open;
