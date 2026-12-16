@@ -137,10 +137,13 @@ def generate_workload(config: ExperimentConfig) -> list[Flow]:
 
 
 def _validated_rate(rate_mbps: float, cap: float, label: str) -> float:
-    if (isinstance(rate_mbps, bool)
-            or not isinstance(rate_mbps, (int, float))
-            or not math.isfinite(float(rate_mbps))
-            or not MIN_BANDWIDTH_MBPS <= rate_mbps <= cap):
+    try:
+        finite = (not isinstance(rate_mbps, bool)
+                  and isinstance(rate_mbps, (int, float))
+                  and math.isfinite(float(rate_mbps)))
+    except OverflowError:
+        finite = False
+    if not finite or not MIN_BANDWIDTH_MBPS <= rate_mbps <= cap:
         raise ValueError(
             f"{label} must be within [{MIN_BANDWIDTH_MBPS:g}, {cap:g}] Mbps")
     return float(rate_mbps)
@@ -162,24 +165,45 @@ def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
     # aborting the correlation series instead of rejecting the input.
     rate_mbps = _validated_rate(rate_mbps, MAX_HOP_BANDWIDTH_MBPS, "burst rate")
     bin_ms = _validated_bin_ms(bin_ms)
-    if (isinstance(start_ms, bool) or not isinstance(start_ms, (int, float))
-            or not math.isfinite(float(start_ms)) or start_ms < 0):
+    if not isinstance(series, list):
+        raise ValueError("burst series must be a list")
+    # Overflow-safe finite checks: float(10**400) raises OverflowError,
+    # and a merely-finite huge payload (1e308) overflowed duration_ms to
+    # inf and crashed in math.ceil instead of failing closed. The flow
+    # payload cap bounds every modeled burst (noise bursts are <=3 MB).
+    def _finite_nonnegative(value: object) -> bool:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(float(value)) and value >= 0
+        except OverflowError:
+            return False
+    if not _finite_nonnegative(start_ms):
         raise ValueError("burst start_ms must be finite and >= 0")
-    if (isinstance(payload_bytes, bool)
-            or not isinstance(payload_bytes, (int, float))
-            or not math.isfinite(float(payload_bytes)) or payload_bytes < 0):
-        raise ValueError("burst payload_bytes must be finite and >= 0")
+    if (not _finite_nonnegative(payload_bytes)
+            or payload_bytes > MAX_FLOW_PAYLOAD_BYTES):
+        raise ValueError(
+            f"burst payload_bytes must be within 0..{MAX_FLOW_PAYLOAD_BYTES}")
     if payload_bytes == 0 or not series:
         return
     duration_ms = max(float(bin_ms), payload_bytes * 8.0 / (rate_mbps * 1000.0))
     chunks = max(1, math.ceil(duration_ms / bin_ms))
     per_chunk = payload_bytes / chunks
+    touched: list[int] = []
     for chunk in range(chunks):
         idx = int((start_ms + chunk * bin_ms) // bin_ms)
         if idx >= len(series):
             break
         if idx >= 0:
-            series[idx] += per_chunk
+            touched.append(idx)
+    # A poisoned (NaN/negative/non-numeric) bin would silently absorb
+    # the burst and corrupt the correlation series; reject before any
+    # write so a bad bin never leaves a partially-spread burst behind.
+    # Only touched bins are checked, keeping this O(chunks) as before.
+    if not all(_finite_nonnegative(series[idx]) for idx in touched):
+        raise ValueError("burst series bins must be finite and >= 0")
+    for idx in touched:
+        series[idx] += per_chunk
 
 
 def _sample_hop_delay(rng: random.Random, mean_ms: float, jitter_ms: float) -> float:
