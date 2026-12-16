@@ -503,7 +503,11 @@ class ResultValidationTests(unittest.TestCase):
                      dict(cover_mb=0.001),  # overhead 0 != cover/payload
                      dict(traffic_overhead_ratio=2.0),  # cover 0
                      dict(fixed_rate_mbps=200.0),  # > bottleneck 100
-                     dict(interpretation="x" * 1001)):
+                     dict(interpretation="x" * 1001),
+                     dict(payload_mb=1001.0),  # >1e9 bytes for 1 event
+                     dict(payload_mb=1e-7),  # <1 byte for 1 event
+                     dict(offered_load_mbps=100.0),  # implied duration <1ms
+                     dict(offered_load_mbps=1e-9)):  # implied duration >1 day
             with self.assertRaises(ValueError, msg=str(over)):
                 self._result(**over)
         # Mutated past construction, re-validated at reporting boundary.

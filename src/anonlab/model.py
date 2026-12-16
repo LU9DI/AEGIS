@@ -228,6 +228,17 @@ class ExperimentResult:
             _finite_number(getattr(self, name), name)
         if self.payload_mb <= 0 or self.offered_load_mbps <= 0:
             raise ValueError("result payload/offered load must be positive")
+        # Per-event payload is bounded by the Flow cap (1..1e9 bytes);
+        # a result outside it reports traffic no workload could carry.
+        if not (self.event_count * 1e-6 <= self.payload_mb
+                <= self.event_count * 1_000.0):
+            raise ValueError("result payload outside per-event flow bounds")
+        # Offered load is payload*8/duration (simulator), so the implied
+        # duration must lie within the ExperimentConfig duration caps;
+        # otherwise the pair describes a window that cannot be modeled.
+        implied_duration_s = self.payload_mb * 8.0 / self.offered_load_mbps
+        if not MIN_DURATION_S * (1 - 1e-9) <= implied_duration_s <= MAX_DURATION_S * (1 + 1e-9):
+            raise ValueError("result offered load implies an unmodelable duration")
         # Internal consistency: overhead is defined as cover/payload
         # (simulator), so a mismatched pair reports cover that was
         # never modeled (or hides modeled cover) in either field.
