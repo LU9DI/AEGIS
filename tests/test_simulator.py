@@ -146,6 +146,27 @@ class SimulatorTests(unittest.TestCase):
             [0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], 100, 0)
         self.assertEqual((corr, lag), (1.0, 0))
 
+    def test_correlation_direct_call_fails_closed(self) -> None:
+        # Direct callers bypass ExperimentConfig caps: zero bin raised
+        # ZeroDivisionError, unequal series silently truncated to the
+        # shorter window, negative (impossible) byte bins reported a
+        # perfect correlation, and a huge lag looped without bound.
+        series = [0.0, 1.0, 2.0, 3.0]
+        for bin_ms, lag_ms in ((0, 0), (-100, 0), (100, -100),
+                               (True, 0), (100.0, 0), (100, 10**12)):
+            with self.subTest(bin_ms=bin_ms, lag_ms=lag_ms):
+                with self.assertRaises(ValueError):
+                    _max_lag_correlation(series, series, bin_ms, lag_ms)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            _max_lag_correlation([*series, 999.0], series, 100, 0)
+        for bad in (-1.0, "1", True, 10**400):
+            with self.subTest(bad=repr(bad)):
+                self.assertEqual(
+                    _max_lag_correlation([0.0, 1.0, bad, 3.0], series, 100, 0),  # type: ignore[list-item]
+                    (None, None))
+        self.assertEqual(_max_lag_correlation(series, series, 100, 0),
+                         (1.0, 0))
+
     def test_empty_workload_is_rejected(self) -> None:
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
         with self.assertRaises(ValueError):

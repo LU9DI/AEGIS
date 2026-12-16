@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .model import (
-    MAX_EXPECTED_FLOWS, ExperimentConfig, ExperimentResult, NetworkProfile,
+    MAX_CORRELATION_WORK, MAX_EXPECTED_FLOWS, ExperimentConfig,
+    ExperimentResult, NetworkProfile,
 )
 
 
@@ -170,13 +171,33 @@ def _max_lag_correlation(
     This is intentionally a simple timing/volume attacker. It does not implement
     packet fingerprints, direction sequences, website fingerprints, or ML attacks.
     """
+    # Fail closed for direct callers too: ExperimentConfig caps bin/lag
+    # and scan work, but this entry point otherwise divides by a zero
+    # bin, silently truncates unequal series to the shorter window,
+    # and lets an in-caps series with a huge lag loop without bound.
+    if (isinstance(bin_ms, bool) or not isinstance(bin_ms, int)
+            or bin_ms <= 0 or isinstance(max_lag_ms, bool)
+            or not isinstance(max_lag_ms, int) or max_lag_ms < 0):
+        raise ValueError("correlation bin_ms must be > 0 and max_lag_ms >= 0")
+    if len(ingress) != len(egress):
+        raise ValueError("correlation series must have equal length")
     max_bins = max_lag_ms // bin_ms
+    if (2 * max_bins + 1) * len(ingress) > MAX_CORRELATION_WORK:
+        raise ValueError("correlation scan exceeds the configured work limit")
     best: tuple[float, int] | None = None
-    n = min(len(ingress), len(egress))
+    n = len(ingress)
     # Fail closed on the whole observation window: checking only each lag's
     # slice would let a lag that excludes a poisoned edge bin report a
-    # correlation as if that bin had never been observed.
-    if not all(math.isfinite(v) for v in (*ingress[:n], *egress[:n])):
+    # correlation as if that bin had never been observed. Negative bins
+    # are impossible byte volumes and likewise poison the result.
+    def _valid_bin(v: object) -> bool:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return False
+        try:
+            return math.isfinite(float(v)) and v >= 0
+        except OverflowError:
+            return False
+    if not all(_valid_bin(v) for v in (*ingress, *egress)):
         return None, None
     for lag in range(-max_bins, max_bins + 1):
         if lag < 0:
