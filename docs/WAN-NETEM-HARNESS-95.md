@@ -170,3 +170,91 @@ here; recovery above is end-to-end SACK only.
 Open gate unchanged: run netem_operator.sh --apply (and ideally a
 two-host veth/WAN variant) on operator hosts, paired direct, before
 any external 95% claim.
+
+## Correction (2026-12-16, follow-up): the "51/54" count and the outlier cells
+
+The Reading/PR text above ("C and B are 99.6-100.3% of paired direct
+in 51/54 cells") does not follow from its own grid table. Recounting
+the table as printed (both C and B inside 99.6-100.3%): **46/54**.
+Substituting the three median-3 reruns named in Method (100/20/0 and
+500/50/10 move inside; 500/150/20 stays outside) gives **48/54**, not
+51/54. The 8 cells outside the band in the printed grid, exact values
+(direct / C / C% / B / B%, Mb/s):
+
+| Mb/s | RTT | loss% | direct | C | C% | B | B% |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 20 | 10 | 8.4 | 8.4 | 99.9 | 8.0 | 95.3 |
+| 10 | 20 | 20 | 6.9 | 7.9 | 114.6 | 7.7 | 111.5 |
+| 100 | 20 | 0 | 92.2 | 74.2 | 80.5 | 98.3 | 106.6 |
+| 100 | 20 | 1 | 97.3 | 96.6 | 99.2 | 97.2 | 99.8 |
+| 500 | 20 | 10 | 422.4 | 426.6 | 101.0 | 421.8 | 99.9 |
+| 500 | 50 | 10 | 373.8 | 373.7 | 100.0 | 387.3 | 103.6 |
+| 500 | 150 | 10 | 270.4 | 265.1 | 98.0 | 269.9 | 99.8 |
+| 500 | 150 | 20 | 232.1 | 212.8 | 91.7 | 238.5 | 102.7 |
+
+Against the actual Gate A meta (>=95% of paired direct), only 2/54
+printed cells fail, both on C: 100/20/0 (80.5%) and 500/150/20
+(91.7%); 10/20/10 B=95.3% passes. Ratios >100% (up to 114.6%) are
+physically impossible as a hop *gain* under identical shaping and are
+the signature of the known confound: arms ran sequentially (all reps
+of one arm, then the next) on a shared VM, so host contention and
+drain variance are arm-confounded at 1 rep/cell.
+
+### Interleaved rerun of the 8 outlier cells (emulation, not WAN)
+
+Same harness/binary, mode=recovery, 3 reps, arm order rotated per rep
+(direct/C/B, C/B/direct, B/direct/C), seed paired per rep, ratio =
+median of per-rep paired ratios. New preset:
+`python3 experiments/native-dataplane/wan_matrix.py --binary ./wan_harness --preset outliers --reps 3`.
+Verify failures: 0 in all 72 runs.
+
+| Mb/s | RTT | loss% | direct reps | C reps | C med ratio% (min-max) | B reps | B med ratio% (min-max) |
+|---:|---:|---:|---|---|---|---|---|
+| 10 | 20 | 10 | 8.4/8.3/8.2 | 8.4/8.1/8.2 | 99.9 (97.2-100.0) | 8.4/8.1/8.1 | 99.8 (97.1-99.8) |
+| 10 | 20 | 20 | 7.7/7.3/7.3 | 7.8/7.4/7.3 | 101.2 (100.0-102.3) | 7.6/7.3/7.3 | 99.7 (99.3-99.7) |
+| 100 | 20 | 0 | 95.3/98.7/98.4 | 98.4/96.6/98.1 | 99.7 (97.9-103.2) | 98.3/98.5/95.6 | 99.8 (97.2-103.1) |
+| 100 | 20 | 1 | 96.8/97.5/97.7 | 94.5/97.5/97.2 | 99.5 (97.6-100.0) | 97.0/97.5/97.3 | 100.0 (99.6-100.2) |
+| 500 | 20 | 10 | 422.1/423.6/414.0 | 421.3/425.1/413.5 | 99.9 (99.8-100.4) | 422.0/421.1/413.3 | 99.8 (99.4-100.0) |
+| 500 | 50 | 10 | 372.1/393.7/333.6 | 373.4/394.3/333.4 | 100.2 (99.9-100.4) | 372.8/392.1/333.4 | 99.9 (99.6-100.2) |
+| 500 | 150 | 10 | 270.0/304.9/242.3 | 262.4/300.3/245.9 | 98.5 (97.2-101.5) | 268.6/240.2/241.7 | 99.5 (78.8-99.7) |
+| 500 | 150 | 20 | 239.8/229.2/230.3 | 231.2/223.8/196.2 | 96.4 (85.2-97.6) | 215.8/238.0/215.8 | 93.7 (90.0-103.9) |
+
+Diagnosis: 6/8 cells resolve to median ratios 99.5-101.2% once arms
+are interleaved -- contention/drain noise, not AEAD/hop cost (the
+10/20/20 direct arm itself moved 6.9 -> 7.3-7.7 Mb/s between
+campaigns). 500/150/10 is near-resolved (C 98.5%, B 99.5%, but one B
+rep collapsed to 78.8% and absolute goodput swung 242-305 Mb/s).
+**500/150/20 remains the one genuinely unresolved cell**: C median
+96.4% (passes >=95, wide 85.2-97.6 spread), B median 93.7% (fails
+>=95, spread 90.0-103.9). At BDP=9.4 MB with 20% loss on data+ACK,
+drain/retransmission variance dominates a ~2 s transfer; this cell
+needs longer transfers and more reps on an uncontended host, and is
+still not claimed.
+
+### Real-WAN paired benchmark: hosts checked, blocker, command ready
+
+Hosts available without cost or public deploy, checked 2026-12-16:
+this VM only -- IP UDP `sendto` loopback still EPERM and
+`tc qdisc add dev lo root netem` still not permitted (no
+sch_netem/CAP_NET_ADMIN), so neither real netem nor UDP runs here.
+The user's local PC exists (Tailscale) but running/deploying a
+benchmark on it has no specific authorization, and one PC + this VM
+(which cannot emit UDP) is not a two-host WAN pair anyway. GitHub
+Actions runners are ephemeral/NATed and not an authorized WAN pair.
+No cost/deploy was incurred. PIR remains control/discovery only;
+bulk is the encrypted data plane; cache hit never averaged; 1-hop
+bulk not anonymous; NON-CLAIMS unchanged.
+
+Ready to run on an operator host (single-host real netem, paired
+direct/C/B, interleaved reps, dry-run by default):
+
+    cc -O2 -Wall -Werror -o wan_harness experiments/native-dataplane/wan_harness.c -lcrypto -lpthread -lm
+    sh experiments/native-dataplane/wan_paired_operator.sh 500 150 20 5 recovery          # dry-run
+    sh experiments/native-dataplane/wan_paired_operator.sh --apply 500 150 20 5 recovery  # operator host
+
+A true two-host WAN run still needs, in order: (1) two operator
+hosts with UDP reachability (Lucas decision: which hosts/cost), and
+(2) a split sender/receiver mode in wan_harness (today sender and
+receiver are one process bound to loopback, so pointing it at a
+remote host is not yet possible). Until then every number here is
+userspace emulation and the external 95% WAN gate stays open.

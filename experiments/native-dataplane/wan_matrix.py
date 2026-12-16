@@ -6,6 +6,9 @@ Presets:
            arms direct(hops0)/C(hops1)/B(hops3), mode=recovery, paired seed
   recovery extreme-loss modes baseline/recovery/multipath vs paired direct
   quick    smoke subset
+  outliers the 8 grid cells outside 99.6-100.3% in #191 (see doc
+           correction), interleaved reps: arm order rotates per rep,
+           seed paired per rep, ratio = median of per-rep ratios
 Transfer size ~2s at shaped rate, clamped [2MiB, 64MiB]; frame 16KiB
 (32KiB at 500 Mb/s). Output: markdown table + JSON lines file.
 """
@@ -22,6 +25,19 @@ def run(binary, rate, rtt, loss, hops, mode, seed):
         raise RuntimeError(f"{cmd} -> {out.returncode} {out.stderr} {out.stdout}")
     return json.loads(out.stdout.strip().splitlines()[-1])
 
+OUTLIER_CELLS = [(10, 20, 10), (10, 20, 20), (100, 20, 0), (100, 20, 1),
+                 (500, 20, 10), (500, 50, 10), (500, 150, 10), (500, 150, 20)]
+
+def rotated_arms(rep):
+    """Arm order rotated per rep so host contention is not arm-confounded."""
+    arms = [0, 1, 3]
+    k = rep % len(arms)
+    return arms[k:] + arms[:k]
+
+def median_ratio(arm_goodputs, direct_goodputs):
+    """Median of per-rep paired ratios (%), not ratio of medians."""
+    return statistics.median(100 * a / d for a, d in zip(arm_goodputs, direct_goodputs))
+
 def median_run(binary, rate, rtt, loss, hops, mode, reps):
     runs = [run(binary, rate, rtt, loss, hops, mode, 42 + i) for i in range(reps)]
     med = dict(runs[0])
@@ -36,7 +52,7 @@ def median_run(binary, rate, rtt, loss, hops, mode, reps):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--binary", default="./wan_harness")
-    ap.add_argument("--preset", choices=["grid", "recovery", "quick"], default="grid")
+    ap.add_argument("--preset", choices=["grid", "recovery", "quick", "outliers"], default="grid")
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--json-out", default="")
     a = ap.parse_args()
@@ -75,6 +91,25 @@ def main():
                   f"{res['baseline']['drain_ms']:.0f} | {res['recovery']['drain_ms']:.0f} | "
                   f"{res['multipath']['drain_ms']:.0f} | {res['recovery']['lat_p99_ms']:.0f} | "
                   f"{res['baseline']['lat_p99_ms']:.0f} |", flush=True)
+    elif a.preset == "outliers":
+        reps = max(a.reps, 3)
+        print("| Mb/s | RTT ms | loss % | direct reps | C reps | C med ratio% (min-max) | B reps | B med ratio% (min-max) |")
+        print("|---:|---:|---:|---|---|---|---|---|")
+        for rate, rtt, loss in OUTLIER_CELLS:
+            per = {0: [], 1: [], 3: []}
+            for rep in range(reps):
+                for hops in rotated_arms(rep):
+                    r = run(a.binary, rate, rtt, loss, hops, "recovery", 42 + rep)
+                    per[hops].append(r); rows.append(r)
+            d = [r["goodput_mbps"] for r in per[0]]
+            cells = []
+            for hops in (1, 3):
+                g = [r["goodput_mbps"] for r in per[hops]]
+                ratios = [100 * x / y for x, y in zip(g, d)]
+                cells.append("/".join(f"{x:.1f}" for x in g))
+                cells.append(f"{median_ratio(g, d):.1f} ({min(ratios):.1f}-{max(ratios):.1f})")
+            print(f"| {rate} | {rtt} | {loss} | " + "/".join(f"{x:.1f}" for x in d) +
+                  f" | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} |", flush=True)
     else:
         for rate, rtt, loss in [(100, 50, 1), (100, 50, 20)]:
             for hops in (0, 1, 3):
