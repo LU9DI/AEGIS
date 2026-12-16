@@ -560,6 +560,37 @@ class EntryPointRevalidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _add_burst(series, 0, 1_000_000, 10, 100)
             self.assertEqual(series[0], 0.0)  # no partial spread
+        # Noise target/seed fail closed too: a huge-int target crashed
+        # in math.isfinite, a bool counted as a byte, and a None/str
+        # seed silently broke reproducibility.
+        for bad_target in (True, 10**400, "x", None, -1, math.nan):
+            with self.assertRaises(ValueError):
+                _add_independent_noise(
+                    [0.0] * 10, [0.0] * 10, bad_target, config, 1, 10)
+        for bad_seed in (True, None, "x", 1.5):
+            with self.assertRaises(ValueError):
+                _add_independent_noise(
+                    [0.0] * 100, [0.0] * 100, 10_000, config, bad_seed, 10)
+            with self.assertRaises(ValueError):
+                _fixed_rate_observations(
+                    [0.0] * 3, [0.0] * 3, 10, 100, bad_seed)
+        # A poisoned egress bin must not leave partial cover in ingress.
+        ingress, egress = [0.0] * 100, [0.0] * 99 + [math.nan]
+        with self.assertRaises(ValueError):
+            _add_independent_noise(ingress, egress, 50_000, config, 1, 10)
+        self.assertEqual(sum(ingress), 0.0)
+        # Cover accounting counts only bytes that landed in the series:
+        # a series far shorter than the observation window previously
+        # reported the full target while most bursts fell past its end.
+        ingress, egress = [0.0] * 10, [0.0] * 10
+        added = _add_independent_noise(ingress, egress, 50_000, config, 1, 10)
+        self.assertAlmostEqual(added, sum(ingress) + sum(egress))
+        self.assertLessEqual(added, 100_000)
+        # _add_burst likewise reports truncation at the series end.
+        series = [0.0] * 10
+        written = _add_burst(series, 900, 1_000_000, 10, 100)
+        self.assertAlmostEqual(written, sum(series))
+        self.assertLess(written, 1_000_000)
         # Valid helpers still work and report only bytes actually added.
         series = [0.0] * 100
         _add_burst(series, 0, 10_000, 10, 100)
