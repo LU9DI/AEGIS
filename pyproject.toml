@@ -59,6 +59,8 @@ aegis-pir-demo = "anonlab.pir:main"
 aegis-pir-rpc-demo = "anonlab.pir_rpc_demo:main"
 aegis-pir-rpc-tls-demo = "anonlab.pir_rpc_tls_demo:main"
 aegis-share-demo = "anonlab.secret_sharing:main"
+aegis-relay-node = "anonlab.telescoping_benchmark:relay_node_main"
+aegis-wan-bench = "anonlab.telescoping_benchmark:wan_benchmark_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

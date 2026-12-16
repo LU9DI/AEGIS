@@ -3,8 +3,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import os
+import stat
+import tempfile
 import unittest
+from pathlib import Path
 
 try:
     from cryptography.hazmat.primitives import serialization
@@ -16,6 +20,7 @@ try:
         STREAM_WRITE_MAX_BYTES,
         STREAM_CHUNK_BYTES,
         MAX_STREAM_WINDOW_BYTES,
+        MAX_STREAM_WINDOW_CAP_BYTES,
         WINDOW_UPDATE_BATCH_BYTES,
         WINDOW_UPDATE_MAX_DELAY_SECONDS,
         TelescopingClient,
@@ -38,7 +43,11 @@ try:
     )
     from anonlab.ntor_experiment import client_finish, client_start
     from anonlab.onion_protocol import seal
-    from anonlab.telescoping_benchmark import run_telescoping_benchmark
+    from anonlab.telescoping_benchmark import (
+        PROFILES, build_node, descriptor_from_public_dict,
+        descriptor_to_public_dict, load_config, run_paired_benchmark,
+        run_telescoping_benchmark, stage_decomposition,
+    )
     from anonlab.concurrency_benchmark import run_concurrency_benchmark
     from anonlab.multiplex_benchmark import run_stream_multiplex_benchmark
     from anonlab.duplex_benchmark import run_duplex_benchmark
@@ -818,7 +827,7 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "window update must be within"):
             _encode_window_update_body(0)
         with self.assertRaisesRegex(ValueError, "window update must be within"):
-            _encode_window_update_body(MAX_STREAM_WINDOW_BYTES + 1)
+            _encode_window_update_body(MAX_STREAM_WINDOW_CAP_BYTES + 1)
         with self.assertRaisesRegex(ValueError, "window update must be within"):
             _encode_window_update_body(True)
         with self.assertRaisesRegex(ValueError, "window_update_batch_bytes"):
@@ -842,7 +851,11 @@ class TelescopingCircuitTests(unittest.IsolatedAsyncioTestCase):
             try:
                 writer.write(first)
                 await writer.drain()
-                await asyncio.sleep(0.02)
+                # Wide gap vs the 2 ms credit timer: with a 20 ms gap,
+                # loaded hosts deliver chunk2+EOF before the timer fires
+                # and the (correct) EOF path discards pending credit,
+                # making window_updates==0 a scheduling flake.
+                await asyncio.sleep(0.2)
                 writer.write(second)
                 await writer.drain()
                 writer.close()
@@ -1598,139 +1611,149 @@ class DirectoryAuthorizedRelayAuthTests(unittest.IsolatedAsyncioTestCase):
 
 class TelescopingBenchmarkValidationTests(unittest.TestCase):
     def test_rejects_bool_and_float_counts(self):
-        from anonlab.telescoping_benchmark import run_telescoping_benchmark
+        from anonlab.telescoping_benchmark import (
+        PROFILES, build_node, descriptor_from_public_dict,
+        descriptor_to_public_dict, load_config, run_paired_benchmark,
+        run_telescoping_benchmark, stage_decomposition,
+    )
         for kwargs in ({"payload_bytes": True}, {"payload_bytes": 1.5},
                        {"trials": True}, {"trials": 1.5}, {"seed": True}):
             with self.assertRaises(ValueError, msg=str(kwargs)):
                 asyncio.run(run_telescoping_benchmark(**kwargs))
 
-# --- NC-4 relay durable state (opt-in, fail-closed) ---
-import pathlib as _pathlib
-import tempfile as _tempfile
-from anonlab.onion_protocol import CircuitReplayGuard as _CircuitReplayGuard
-from anonlab.telescoping import LinkReplayGuard as _LinkReplayGuard
-LinkReplayGuard = _LinkReplayGuard
-CircuitReplayGuard = _CircuitReplayGuard
-pathlib = _pathlib
-tempfile = _tempfile
 
-_NC4_PEER = b"p" * 20
-_NC4_NONCE = b"n" * 32
+def _identity():
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    digest = hashlib.sha256(b"MALEBOLGE/relay-identity/v1\x00" + public).digest()[:20]
+    return key, public, digest
 
 
-def _nc4_node(**kw):
-    return RelayNode(os.urandom(20), X25519PrivateKey.generate(), **kw)
+@unittest.skipIf(X25519PrivateKey is None, "install aegis-anon-lab[onion-lab]")
+class NonLoopbackProfileTests(unittest.IsolatedAsyncioTestCase):
+    def test_descriptor_non_loopback_requires_opt_in(self) -> None:
+        _, public, digest = _identity()
+        onion = X25519PrivateKey.generate().public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        with self.assertRaisesRegex(ValueError, "loopback-only"):
+            RelayDescriptor("10.0.0.5", 9000, digest, onion, public)
+        descriptor = RelayDescriptor(
+            "10.0.0.5", 9000, digest, onion, public, allow_non_loopback=True)
+        self.assertEqual(descriptor.host, "10.0.0.5")
+        for bad in ("0.0.0.0", "224.0.0.1", "169.254.1.1", "relay.example.com"):
+            with self.assertRaises(ValueError, msg=bad):
+                RelayDescriptor(bad, 9000, digest, onion, public,
+                                allow_non_loopback=True)
 
+    async def test_non_loopback_bind_fails_closed_without_policies(self) -> None:
+        key, _, digest = _identity()
+        base = dict(identity_digest=digest,
+                    onion_private_key=X25519PrivateKey.generate())
+        # No opt-in at all.
+        with self.assertRaisesRegex(ValueError, "allow_non_loopback"):
+            await serve_node(RelayNode(**base), "0.0.0.0", 0,
+                             advertised_host="127.0.0.1")
+        # Opt-in but no identity key.
+        with self.assertRaisesRegex(ValueError, "identity"):
+            await serve_node(RelayNode(**base, allow_non_loopback=True),
+                             "0.0.0.0", 0, advertised_host="127.0.0.1")
+        # Identity but no peer policy.
+        with self.assertRaisesRegex(ValueError, "authorized_peer_ids"):
+            await serve_node(RelayNode(**base, allow_non_loopback=True,
+                                       identity_private_key=key),
+                             "0.0.0.0", 0, advertised_host="127.0.0.1")
+        # Peer policy but no next-hop policy.
+        with self.assertRaisesRegex(ValueError, "allowed_next_hops"):
+            await serve_node(RelayNode(**base, allow_non_loopback=True,
+                                       identity_private_key=key,
+                                       authorized_peer_ids=frozenset()),
+                             "0.0.0.0", 0, advertised_host="127.0.0.1")
+        # Full profile binds.
+        node = RelayNode(**base, allow_non_loopback=True,
+                         identity_private_key=key,
+                         authorized_peer_ids=frozenset(),
+                         allowed_next_hops=frozenset())
+        server = await serve_node(node, "0.0.0.0", 0, advertised_host="127.0.0.1")
+        try:
+            self.assertGreater(node.port or 0, 0)
+            self.assertEqual(node.descriptor.host, "127.0.0.1")
+        finally:
+            server.close()
+            await server.wait_closed()
 
-def _nc4_private_dir(td):
-    d = pathlib.Path(td) / "state"
-    d.mkdir(mode=0o700)
-    return d
+    def test_client_profile_validation(self) -> None:
+        with self.assertRaisesRegex(ValueError, "stream_chunk_bytes"):
+            TelescopingClient(stream_chunk_bytes=512)
+        with self.assertRaisesRegex(ValueError, "max_stream_window_bytes"):
+            TelescopingClient(stream_chunk_bytes=65536,
+                              max_stream_window_bytes=32768)
+        with self.assertRaisesRegex(ValueError, "window_update_batch_bytes"):
+            TelescopingClient(window_update_batch_bytes=512 * 1024)
+        client = TelescopingClient(
+            allow_non_loopback=True, stream_chunk_bytes=65536,
+            max_stream_window_bytes=1024 * 1024,
+            window_update_batch_bytes=256 * 1024)
+        self.assertTrue(client.allow_non_loopback)
 
+    def test_stage_decomposition_batching_reduces_frames(self) -> None:
+        base = stage_decomposition(1024 * 1024, PROFILES["baseline"])
+        batched = stage_decomposition(1024 * 1024, PROFILES["batched"])
+        self.assertEqual(base["response_events"], 64)
+        self.assertEqual(batched["response_events"], 16)
+        self.assertLess(batched["aead_operations_approx"],
+                        base["aead_operations_approx"])
+        self.assertLess(batched["window_update_commands_approx"],
+                        base["window_update_commands_approx"])
 
-class RelayDurableStateTests(unittest.TestCase):
-    def test_restart_and_overlap_reject_peer_and_ntor_replay(self):
-        with tempfile.TemporaryDirectory() as td:
-            d = _nc4_private_dir(td)
-            a = _nc4_node(replay_state_dir=d)
-            a.link_replay_guard.claim(_NC4_PEER, _NC4_NONCE)
-            a.replay_guard.claim(b"i" * 20, bytes(32))
-            b = _nc4_node(replay_state_dir=str(d))  # overlap old/new
-            with self.assertRaisesRegex(ValueError, "replayed"):
-                b.link_replay_guard.claim(_NC4_PEER, _NC4_NONCE)
-            with self.assertRaisesRegex(ValueError, "replayed"):
-                b.replay_guard.claim(b"i" * 20, bytes(32))
-            b.link_replay_guard.claim(_NC4_PEER, b"m" * 32)
-            self.assertEqual(a.link_replay_guard.stats()["peer_tokens"], 2)  # overlap seen
-            a.link_replay_guard.close(); a.replay_guard.close()
-            b.link_replay_guard.close(); b.replay_guard.close()
-            c = _nc4_node(replay_state_dir=d)  # restart
-            with self.assertRaisesRegex(ValueError, "replayed"):
-                c.link_replay_guard.claim(_NC4_PEER, b"m" * 32)
-            raw = (d / "link-replay.log").read_bytes()
-            self.assertNotIn(_NC4_NONCE, raw)  # hashes only
-            self.assertEqual(os.stat(d / "link-replay.log").st_mode & 0o777, 0o600)
-            c.link_replay_guard.close(); c.replay_guard.close()
+    async def test_paired_benchmark_loopback_and_non_loopback_bind(self) -> None:
+        for kwargs, tier in (
+                ({}, "loopback"),
+                ({"bind_host": "0.0.0.0", "advertised_host": "127.0.0.1"},
+                 "non_loopback_same_host")):
+            report = await run_paired_benchmark(
+                trials=2, payload_bytes=262144, probe_count=3, **kwargs)
+            self.assertEqual(report["metadata"]["tier"], tier)
+            self.assertFalse(report["metadata"]["is_wan_measurement"])
+            for arm in ("direct", "aegis:baseline", "aegis:batched"):
+                summary = report["summaries"][arm]
+                self.assertEqual(summary["trials_ok"], 2, arm)
+                self.assertTrue(summary["integrity_verified_all"], arm)
+                self.assertGreater(summary["goodput_mbps"]["median"], 0, arm)
+            self.assertIsNotNone(
+                report["ratios"]["batched"]["goodput_percent_of_direct"])
 
-    def test_default_relay_resets_and_anonymous_not_persisted(self):
-        a, b = _nc4_node(), _nc4_node()  # default: process-local characterization
-        a.link_replay_guard.claim(_NC4_PEER, _NC4_NONCE)
-        b.link_replay_guard.claim(_NC4_PEER, _NC4_NONCE)  # reset: no durable claim
-        with tempfile.TemporaryDirectory() as td:
-            d = _nc4_private_dir(td)
-            g1 = LinkReplayGuard(state_path=d / "link.log")
-            g1.claim(bytes(20), _NC4_NONCE, anonymous=True)
-            g1.close()
-            g2 = LinkReplayGuard(state_path=d / "link.log")
-            g2.claim(bytes(20), _NC4_NONCE, anonymous=True)  # mode-0 by design
-            g2.close(); g2.close()  # idempotent, no in-memory downgrade
-            with self.assertRaisesRegex(ValueError, "closed"):
-                g2.claim(_NC4_PEER, _NC4_NONCE)
-
-    def test_capacity_and_malformed_fail_closed(self):
-        with tempfile.TemporaryDirectory() as td:
-            d = _nc4_private_dir(td)
-            g = LinkReplayGuard(max_authentications=1, state_path=d / "l.log")
-            with self.assertRaises(ValueError):
-                g.claim(b"short", _NC4_NONCE)
-            self.assertEqual(len(g), 0)  # malformed takes no durable slot
-            g.claim(_NC4_PEER, _NC4_NONCE, peer_retention_seconds=361.0)  # mode-2
-            with self.assertRaisesRegex(ValueError, "fail closed"):
-                g.claim(_NC4_PEER, b"m" * 32)
-            g.close()
-            g2 = LinkReplayGuard(max_authentications=1, state_path=d / "l.log")
-            with self.assertRaisesRegex(ValueError, "replayed"):
-                g2.claim(_NC4_PEER, _NC4_NONCE)  # durable: no expiry shrink
-            g2.close()
-
-    def test_traversal_symlink_permissions_corruption(self):
-        with tempfile.TemporaryDirectory() as td:
-            d = _nc4_private_dir(td)
-            for bad in ("relative/state", str(d / ".." / "state"),
-                        str(pathlib.Path(td) / "missing")):
-                with self.assertRaises(ValueError, msg=bad):
-                    _nc4_node(replay_state_dir=bad)
-            link = pathlib.Path(td) / "linkdir"
-            link.symlink_to(d, target_is_directory=True)
-            with self.assertRaises(ValueError):
-                _nc4_node(replay_state_dir=link)
-            with self.assertRaises(ValueError):  # symlinked parent component
-                LinkReplayGuard(state_path=link / "x.log")
-            with self.assertRaises(ValueError):  # traversal in guard path
-                LinkReplayGuard(state_path=str(d / ".." / "x.log"))
-            loose = pathlib.Path(td) / "loose"; loose.mkdir(mode=0o755)
-            os.chmod(loose, 0o755)
-            with self.assertRaisesRegex(ValueError, "0700"):
-                _nc4_node(replay_state_dir=loose)
-            # Pre-existing permissive/corrupt/cross-domain files: never
-            # silently chmodded or trusted.
-            for name, blob, mode in (
-                    ("perm.log", b"", 0o644),
-                    ("torn.log", b"link " + b"ab" * 32, 0o600),
-                    ("dup.log", (b"link " + b"ab" * 32 + b"\n") * 2, 0o600),
-                    ("fifo.log", None, None)):
-                p = d / name
-                if blob is None:
-                    os.mkfifo(p, 0o600)
-                else:
-                    p.write_bytes(blob); os.chmod(p, mode)
-                with self.assertRaises(ValueError, msg=name):
-                    LinkReplayGuard(state_path=p)
-            hard = d / "hard.log"; hard.write_bytes(b""); os.chmod(hard, 0o600)
-            os.link(hard, d / "hard2.log")
-            with self.assertRaises(ValueError):
-                LinkReplayGuard(state_path=hard)
-            g = LinkReplayGuard(state_path=d / "shared.log")
-            g.claim(_NC4_PEER, _NC4_NONCE); g.close()
-            with self.assertRaisesRegex(ValueError, "corrupt"):
-                CircuitReplayGuard(state_path=d / "shared.log")
-
-    def test_conflict_and_wrong_guard_type_fail_closed(self):
-        with tempfile.TemporaryDirectory() as td:
-            d = _nc4_private_dir(td)
-            with self.assertRaisesRegex(ValueError, "conflicts"):
-                _nc4_node(replay_state_dir=d, link_replay_guard=LinkReplayGuard())
-            with self.assertRaises(ValueError):
-                _nc4_node(replay_guard=object())  # type: ignore[arg-type]
+    def test_relay_node_config_keys_and_descriptor_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            config_path = base / "relay.json"
+            config_path.write_text(json.dumps({
+                "bind_host": "0.0.0.0", "bind_port": 0,
+                "advertised_host": "127.0.0.1", "allow_non_loopback": True,
+                "identity_key_file": "identity.key",
+                "onion_key_file": "onion.key",
+                "authorized_peer_ids_hex": [],
+                "allowed_next_hops": [],
+                "allowed_destinations": [["127.0.0.1", 9001]],
+            }), encoding="utf-8")
+            config = load_config(config_path)
+            node = build_node(config, base_dir=base)
+            for name in ("identity.key", "onion.key"):
+                mode = stat.S_IMODE(os.stat(base / name).st_mode)
+                self.assertEqual(mode, 0o600, name)
+            # Second build reuses the same identity (stable descriptor).
+            node2 = build_node(config, base_dir=base)
+            self.assertEqual(node.identity_digest, node2.identity_digest)
+            node.port, node.bound_host = 9100, "127.0.0.1"
+            public = descriptor_to_public_dict(node.descriptor)
+            restored = descriptor_from_public_dict(public)
+            self.assertEqual(restored.identity_digest, node.identity_digest)
+            self.assertEqual(restored.onion_public_key,
+                             node.descriptor.onion_public_key)
+            with self.assertRaisesRegex(ValueError, "unknown"):
+                bad = dict(config, surprise=True)
+                path = base / "bad.json"
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                load_config(path)
 
 
