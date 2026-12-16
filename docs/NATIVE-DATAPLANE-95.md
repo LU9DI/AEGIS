@@ -105,3 +105,44 @@ on operator hosts remains the #167 gate.
    delta) as separate opt-in with its own leakage analysis.
 5. PIR remains a separate small-query headline; never mix its cost
    into bulk velocity or vice versa.
+
+## Approved strategy mapping (Lucas/GPT): gates A/B/C, configs A–D
+
+Definitions used in this bench (strategy as relayed; PIR control plane
+separate from bulk, bulk 1-hop, cache, Rust/native, multipath):
+
+- **Config A** — 3-hop ChaCha (current-cipher baseline, native bound)
+- **Config B** — 3-hop AES-GCM native (Rust data plane target)
+- **Config C** — bulk 1-hop AES-GCM, PIR discovery/control separate
+- **Config D** — Config C + multipath 4 parallel circuits (+ cache
+  layer for perceived velocity, modeled below)
+
+Loopback 128 MiB, median of 3 interleaved (same shared host):
+
+| Config | Goodput | vs A |
+|---|---:|---:|
+| A 3-hop ChaCha | 504 Mb/s | 1.0× |
+| B 3-hop AES-GCM | 1,303 Mb/s | 2.6× |
+| C bulk 1-hop AES-GCM | 2,493 Mb/s | 4.9× |
+| D C + multipath ×4 | 3,576 Mb/s | 7.1× |
+| B + multipath ×4 | 2,037 Mb/s | 4.0× |
+
+Multipath helps where per-circuit window/CPU serializes; it does not
+reduce client crypto passes, so gains saturate at client CPU/link.
+
+Cache perceived-velocity model (bulk at fraction f of direct, hit
+rate h served locally): perceived time ratio = (1-h)/f. At f=0.5
+(Config C-class on a fast link), h=0.8 ⇒ 0.4× direct time (faster
+than direct perceived); h=0.5 ⇒ parity. At f=0.95 (Config B on
+≤500 Mb/s link), any h>0.05 pushes perceived past direct. Cache is
+perceived velocity, never raw-throughput evidence.
+
+Gates:
+- **Gate A (native bound):** Config B ≥2× Config A loopback — met
+  (2.6×). Rust implementation must land near the C bound.
+- **Gate B (link-capped):** Config B ≥95% of direct at 500 Mb/s cap
+  in emulation — met (97.6%); Config C/D exceed it with margin.
+- **Gate C (real WAN):** paired operator-host campaign (#167),
+  ≥95% of direct goodput on ≤500 Mb/s metro link, PIR control
+  measured separately, cache reported only as perceived velocity.
+  Not met — no operator hosts/deployment yet.

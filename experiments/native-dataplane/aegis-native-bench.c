@@ -74,51 +74,60 @@ static int listen_port(int*port){int fd=socket(AF_INET,SOCK_STREAM,0);int one=1;
 static int connect_port(int port){int fd=socket(AF_INET,SOCK_STREAM,0);struct sockaddr_in ad={.sin_family=AF_INET,.sin_addr.s_addr=htonl(INADDR_LOOPBACK),.sin_port=htons(port)};connect(fd,(void*)&ad,sizeof ad);tune(fd);return fd;}
 
 static int echo_port,relay_port[3];
-static void* echo_srv(void*arg){(void)arg;int ls=listen_port(&echo_port);
-  for(;;){int c=accept(ls,NULL,NULL);tune(c);echo_out_fd=c;
+static void* echo_conn(void*arg){int c=(long)arg;tune(c);echo_out_fd=c;
     if(RTT_MS){pthread_t th;pthread_create(&th,NULL,echo_writer,NULL);pthread_detach(th);
       unsigned char*buf;while((buf=malloc(FRAME))){ssize_t n=recv(c,buf,FRAME,0);if(n<=0){free(buf);break;}
         int len=n;while(len<FRAME){ssize_t r=recv(c,buf+len,FRAME-len,0);if(r<=0)break;len+=r;}
         pthread_mutex_lock(&qm);QUEUE[qt]=(qitem){buf,len,now_s()+RTT_MS/1000.0};qt=(qt+1)%256;pthread_cond_signal(&qc);pthread_mutex_unlock(&qm);}}
-    else{pump_arg a={c,c,0};if(MODE==0){int save=MODE;MODE=1;pump(&a);MODE=save;}else pump(&a);}close(c);}return NULL;}
-static void* relay_srv(void*arg){long idx=(long)arg;int ls=listen_port(&relay_port[idx]);
-  for(;;){int c=accept(ls,NULL,NULL);tune(c);int next=(idx==HOPS-1)?echo_port:relay_port[idx+1];
+    else{pump_arg a={c,c,0};if(MODE==0){int save=MODE;MODE=1;pump(&a);MODE=save;}else pump(&a);}close(c);return NULL;}
+static void* echo_srv(void*arg){(void)arg;int ls=listen_port(&echo_port);
+  for(;;){int c=accept(ls,NULL,NULL);pthread_t t;pthread_create(&t,NULL,echo_conn,(void*)(long)c);pthread_detach(t);}return NULL;}
+static long relay_idx_global;
+typedef struct{int c;long idx;} relay_conn_arg;
+static void* relay_conn(void*arg){relay_conn_arg*ra=arg;int c=ra->c;long idx=ra->idx;free(ra);tune(c);int next=(idx==HOPS-1)?echo_port:relay_port[idx+1];
     // next relay may not be listening yet on first trial setup; retry briefly
     int up=-1;for(int i=0;i<100;i++){up=connect_port(next);if(up>=0){struct sockaddr_in ad;socklen_t l=sizeof ad;if(getpeername(up,(void*)&ad,&l)==0)break;close(up);up=-1;}usleep(10000);}
-    pump_arg a={c,up,1},b={up,c,1};pthread_t th;pthread_create(&th,NULL,pump,&b);pthread_detach(th);pump(&a);close(c);close(up);}return NULL;}
+    pump_arg a={c,up,1};pump_arg*b=malloc(sizeof*b);*b=(pump_arg){up,c,1};pthread_t th;pthread_create(&th,NULL,pump,b);pthread_detach(th);pump(&a);close(c);close(up);return NULL;}
+static void* relay_srv(void*arg){long idx=(long)arg;int ls=listen_port(&relay_port[idx]);
+  for(;;){int c=accept(ls,NULL,NULL);relay_conn_arg*ra=malloc(sizeof*ra);ra->c=c;ra->idx=idx;pthread_t t;pthread_create(&t,NULL,relay_conn,ra);pthread_detach(t);}return NULL;}
 
-static long PAYLOAD;static sem_t credit;static int client_fd;static int send_err;
-static void* sender(void*arg){(void)arg;unsigned char*buf=malloc(FRAME);bucket_t bk={0};uint64_t seq=0;
-  for(long sent=0;sent<PAYLOAD;sent+=FRAME,seq++){
-    for(long w=0;w<FRAME;w+=65536)sem_wait(&credit);
+static long PAYLOAD;static sem_t credit;static int client_fd;static int send_err;static int STREAMS=1;static int TARGET_PORT;static long stream_bad;
+typedef struct{int fd;long payload;} stream_arg;
+static void* sender(void*arg){stream_arg*sa=arg;unsigned char*buf=malloc(FRAME);bucket_t bk={0};uint64_t seq=0;
+  for(long sent=0;sent<sa->payload;sent+=FRAME,seq++){
     memset(buf,(int)(seq&0xff),FRAME);
     if(MODE==3)for(int i=0;i<HOPS;i++)aead_pass(buf,FRAME,seq);
-    pace(&bk,FRAME);if(write_all(client_fd,buf,FRAME)){send_err=1;break;}}
+    pace(&bk,FRAME);if(write_all(sa->fd,buf,FRAME)){send_err=1;break;}}
   free(buf);return NULL;}
+static void* stream_run(void*arg){stream_arg*sa=arg;sa->fd=connect_port(TARGET_PORT);
+  pthread_t st;pthread_create(&st,NULL,sender,sa);
+  unsigned char*buf=malloc(FRAME);long got=0;uint64_t seq=0;
+  while(got<sa->payload){if(read_exact(sa->fd,buf,FRAME))break;
+    if(MODE==3)for(int i=0;i<HOPS;i++)aead_pass(buf,FRAME,seq);
+    if(buf[0]!=(seq&0xff)||buf[FRAME-1]!=(seq&0xff))__sync_fetch_and_add(&stream_bad,1);
+    seq++;got+=FRAME;}
+  pthread_join(st,NULL);close(sa->fd);free(buf);return NULL;}
 
 int main(int argc,char**argv){
   const char*mode=argv[1];PAYLOAD=atol(argv[2]);FRAME=atoi(argv[3]);int trials=atoi(argv[4]);
-  if(argc>5)RATE_BPS=atof(argv[5])*1e6/8; if(argc>6)RTT_MS=atoi(argv[6]); if(argc>7)WINDOW_BYTES=atol(argv[7])*1024; if(argc>8)HOPS=atoi(argv[8]); if(argc>9)CIPHER=atoi(argv[9]);
+  if(argc>5)RATE_BPS=atof(argv[5])*1e6/8; if(argc>6)RTT_MS=atoi(argv[6]); if(argc>7)WINDOW_BYTES=atol(argv[7])*1024; if(argc>8)HOPS=atoi(argv[8]); if(argc>9)CIPHER=atoi(argv[9]); if(argc>10)STREAMS=atoi(argv[10]);
   MODE=!strcmp(mode,"direct")?0:!strcmp(mode,"splice")?1:!strcmp(mode,"copy")?2:3;
   pthread_t th;pthread_create(&th,NULL,echo_srv,NULL);
   while(!echo_port)usleep(1000);
   if(MODE){for(long i=HOPS-1;i>=0;i--){pthread_create(&th,NULL,relay_srv,(void*)i);usleep(50000);}}
   int target=MODE?relay_port[0]:echo_port;
   for(int t=0;t<trials;t++){
-    sem_init(&credit,0,WINDOW_BYTES/65536);send_err=0;
-    client_fd=connect_port(target);
+    send_err=0;stream_bad=0;TARGET_PORT=target;
     struct rusage ru0,ru1;getrusage(RUSAGE_SELF,&ru0);
-    double start=now_s();pthread_t st;pthread_create(&st,NULL,sender,NULL);
-    unsigned char*buf=malloc(FRAME);long got=0;uint64_t seq=0;int bad=0;
-    while(got<PAYLOAD){if(read_exact(client_fd,buf,FRAME))break;
-      if(MODE==3)for(int i=0;i<HOPS;i++)aead_pass(buf,FRAME,seq);
-      if(buf[0]!=(seq&0xff)||buf[FRAME-1]!=(seq&0xff))bad++;
-      seq++;got+=FRAME;for(long w=0;w<FRAME;w+=65536)sem_post(&credit);}
-    double el=now_s()-start;pthread_join(st,NULL);close(client_fd);free(buf);
+    double start=now_s();
+    pthread_t ths[16];stream_arg sas[16];
+    for(int i=0;i<STREAMS;i++){sas[i]=(stream_arg){0,PAYLOAD/STREAMS};pthread_create(&ths[i],NULL,stream_run,&sas[i]);}
+    for(int i=0;i<STREAMS;i++)pthread_join(ths[i],NULL);
+    double el=now_s()-start;
     getrusage(RUSAGE_SELF,&ru1);
     double cpu=(ru1.ru_utime.tv_sec-ru0.ru_utime.tv_sec)+(ru1.ru_utime.tv_usec-ru0.ru_utime.tv_usec)/1e6
               +(ru1.ru_stime.tv_sec-ru0.ru_stime.tv_sec)+(ru1.ru_stime.tv_usec-ru0.ru_stime.tv_usec)/1e6;
-    printf("%s trial=%d payload=%ld frame=%d goodput_Mbps=%.1f cpu_s=%.3f cpu_per_Gb=%.3f bad=%d err=%d\n",
-      mode,t,PAYLOAD,FRAME,PAYLOAD*8/el/1e6,cpu,cpu/(PAYLOAD*8/1e9),bad,send_err);fflush(stdout);
-    sem_destroy(&credit);usleep(100000);}
+    printf("%s trial=%d payload=%ld frame=%d hops=%d cipher=%d streams=%d goodput_Mbps=%.1f cpu_s=%.3f cpu_per_Gb=%.3f bad=%ld err=%d\n",
+      mode,t,PAYLOAD,FRAME,HOPS,CIPHER,STREAMS,PAYLOAD*8/el/1e6,cpu,cpu/(PAYLOAD*8/1e9),stream_bad,send_err);fflush(stdout);
+    usleep(100000);}
   return 0;}
