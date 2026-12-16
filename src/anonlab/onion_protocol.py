@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import stat
 import struct
 from pathlib import Path
 
@@ -57,17 +58,38 @@ class _DurableReplayLog:
     _LINE_BYTES = 80  # domain(<=8) + space + 64 hex + newline, bounded
 
     def __init__(self, path: str | Path, domain: bytes, capacity: int) -> None:
-        if not isinstance(path, (str, Path)) or not str(path):
+        if not isinstance(path, (str, Path)) or not str(path) or "\x00" in str(path):
             raise ValueError("replay state_path must be a non-empty path")
+        candidate = Path(path)
+        # Fail closed on traversal/symlink redirection: a state file
+        # silently redirected elsewhere (or shared via a hard link)
+        # would split or merge replay history across relays.
+        if ".." in candidate.parts:
+            raise ValueError("replay state_path must not contain '..' components")
+        parent = candidate.absolute().parent
+        if not parent.is_dir() or parent.resolve() != parent:
+            raise ValueError(
+                "replay state_path parent must be an existing non-symlink directory")
+        if stat.S_IMODE(parent.stat().st_mode) & 0o002:
+            raise ValueError("replay state_path parent must not be world-writable")
         self._domain = domain
         self._capacity = capacity
         try:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fd = os.open(candidate, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+                         | getattr(os, "O_CLOEXEC", 0), 0o600)
         except OSError as exc:
             raise ValueError(f"replay state_path is not usable: {exc}") from exc
         self._fd = fd
         try:
-            os.fchmod(fd, 0o600)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("replay state_path must be a regular file")
+            if info.st_uid != os.geteuid() or info.st_nlink != 1:
+                raise ValueError("replay state_path must be owned by this user, unlinked elsewhere")
+            if stat.S_IMODE(info.st_mode) & 0o077:
+                # Never silently fchmod+trust a pre-existing permissive
+                # file: its contents may have been planted/rolled back.
+                raise ValueError("replay state_path permissions must be 0600 or stricter")
             self._count = len(self.load())
         except BaseException:
             os.close(fd)
@@ -136,6 +158,9 @@ class _DurableReplayLog:
 
     @property
     def count(self) -> int:
+        # Reload under flock: an overlapping process may have claimed
+        # since our last claim; a stale count would under-report use.
+        self._count = len(self.load())
         return self._count
 
     def close(self) -> None:
@@ -158,12 +183,15 @@ class CircuitReplayGuard:
             raise ValueError("max_circuits must be a positive integer")
         self._max_circuits = max_circuits
         self._seen: set[bytes] = set()
+        self._closed = False
         self._durable = (
             _DurableReplayLog(state_path, b"onion", max_circuits)
             if state_path is not None else None
         )
 
     def claim(self, circuit_id: bytes) -> None:
+        if self._closed:
+            raise ValueError("circuit replay guard is closed; fail closed")
         if not isinstance(circuit_id, bytes) or len(circuit_id) != CIRCUIT_ID_BYTES:
             raise ValueError("circuit_id must contain exactly 16 bytes")
         if self._durable is not None:
@@ -184,8 +212,10 @@ class CircuitReplayGuard:
         return self._durable.count if self._durable is not None else len(self._seen)
 
     def close(self) -> None:
-        if self._durable is not None:
-            self._durable.close()
+        if not self._closed:
+            self._closed = True
+            if self._durable is not None:
+                self._durable.close()
 
 
 def _require_bytes(name: str, value: object) -> bytes:

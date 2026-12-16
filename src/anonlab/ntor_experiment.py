@@ -150,12 +150,15 @@ class NtorReplayGuard:
             raise ValueError("max_handshakes must be a positive integer")
         self._max_handshakes = max_handshakes
         self._seen: set[tuple[bytes, bytes]] = set()
+        self._closed = False
         self._durable = (
             _DurableReplayLog(state_path, b"ntor", max_handshakes)
             if state_path is not None else None
         )
 
     def claim(self, identity_digest: bytes, client_public_key: bytes) -> None:
+        if self._closed:
+            raise ValueError("ntor replay guard is closed; fail closed")
         _validate_identity(identity_digest)
         _validate_public_key(client_public_key, "client public key")
         if self._durable is not None:
@@ -177,8 +180,10 @@ class NtorReplayGuard:
         return self._durable.count if self._durable is not None else len(self._seen)
 
     def close(self) -> None:
-        if self._durable is not None:
-            self._durable.close()
+        if not self._closed:
+            self._closed = True
+            if self._durable is not None:
+                self._durable.close()
 
 
 def client_start(identity_digest: bytes, onion_public_key: bytes) -> tuple[NtorClientState, bytes]:

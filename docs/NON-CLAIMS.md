@@ -53,11 +53,12 @@ frame/handshake is only rejected while the same process lives. They
 fail closed when full and never evict. Opt-in `state_path` (issue #30)
 persists domain-separated hashes under flock/O_NOFOLLOW/0600 and
 survives restart and overlapping processes, still fail-closed at
-capacity with no expiry/eviction; it is not wired into any relay by
-default, is not a distributed solution, and host/backup rollback of
-the state file can reopen a window. No durable-replay claim is made
-for default deployments. (Relay/telescoping link replay is specified
-and fixed separately; this file does not duplicate that work.)
+capacity with no expiry/eviction. Relay wiring is opt-in only:
+`RelayNode(replay_state_dir=<absolute private dir>)` persists ntor and
+link peer (mode-1/2) tokens; anonymous mode-0 tokens stay
+process-local by design (unsigned, free to mint). Default relays make
+no durable-replay claim. It is not a distributed solution, and
+host/backup rollback of the state files can reopen a window.
 
 ## NC-5 — Not production-ready
 
@@ -83,7 +84,7 @@ cells), top-1/top-k and false-pairing rates with intervals against the
 | NC-1 | 95% privacy/anonymity | not met (reprovada), not claimed | evaluation below target | pre-registered eval meeting target, independent review |
 | NC-2 | joint/composed privacy | not proven | component results only; collusion/metadata open | composition argument + end-to-end eval |
 | NC-3 | real ZK/STARK | not implemented | `uses_zero_knowledge_proofs: False`; statement-only code | selected construction + DB-free verifier + abort model |
-| NC-4 | durable replay protection | default process-local, resets on restart; opt-in state_path durable, not wired by default, rollback reopens window | guard docstrings; durable/restart/corrupt tests in test_branding | default wiring + reviewed window/rollback model |
+| NC-4 | durable replay protection | default process-local, resets on restart; opt-in RelayNode replay_state_dir durable (ntor+link peer), mode-0 process-local, rollback reopens window | guard docstrings; test_branding + test_telescoping | default wiring + reviewed window/rollback model |
 | NC-5 | production readiness | not ready, not audited | README security caveats | protocol/network/independent gates |
 | NC-6 | correlation ≈ 1/N baseline | not claimed | synthetic harness only | full pre-registered grid vs 1/N, independent review |
 
