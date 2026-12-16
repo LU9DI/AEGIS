@@ -52,6 +52,12 @@ MAX_BURST_WORK = 64_000_000
 # multiplies every per-profile cap without limit. 32 is far above the
 # modeled profile sets (CLI default: single digits).
 MAX_SUITE_PROFILES = 32
+# Noise attempts bound: a burst starting near the series end is partly
+# truncated, so reaching the byte target can take more bursts than the
+# >=8_000-byte minimum size implies. 4x that count is generous for a
+# series covering the observation window, and simulate_profile's burst
+# work estimate charges the same factor so the bound stays honest.
+MAX_NOISE_ATTEMPT_FACTOR = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,9 +162,32 @@ def _validated_bin_ms(bin_ms: int) -> int:
     return bin_ms
 
 
+def _validated_seed(seed: int) -> int:
+    # random.Random(None) seeds from OS entropy and Random("x") from a
+    # hash, so a non-int seed silently breaks the reproducibility the
+    # experiment comparisons rely on instead of failing closed.
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer")
+    return seed
+
+
+def _finite_nonnegative(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value)) and value >= 0
+    except OverflowError:
+        return False
+
+
 def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
-               rate_mbps: float, bin_ms: int) -> None:
-    """Spread a flow's bytes over bins at a modeled link rate."""
+               rate_mbps: float, bin_ms: int) -> float:
+    """Spread a flow's bytes over bins at a modeled link rate.
+
+    Returns the bytes actually written: chunks landing past the series
+    end are truncated, and callers accounting cover must not report
+    bytes that never entered the observation window.
+    """
     # Fail closed for direct callers too: a NaN rate silently dumped the
     # whole payload into one bin (max(bin, NaN) keeps the bin), a zero
     # rate/bin crashed, and inf payload overflowed, each distorting or
@@ -171,13 +200,6 @@ def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
     # and a merely-finite huge payload (1e308) overflowed duration_ms to
     # inf and crashed in math.ceil instead of failing closed. The flow
     # payload cap bounds every modeled burst (noise bursts are <=3 MB).
-    def _finite_nonnegative(value: object) -> bool:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        try:
-            return math.isfinite(float(value)) and value >= 0
-        except OverflowError:
-            return False
     if not _finite_nonnegative(start_ms):
         raise ValueError("burst start_ms must be finite and >= 0")
     if (not _finite_nonnegative(payload_bytes)
@@ -185,7 +207,7 @@ def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
         raise ValueError(
             f"burst payload_bytes must be within 0..{MAX_FLOW_PAYLOAD_BYTES}")
     if payload_bytes == 0 or not series:
-        return
+        return 0.0
     duration_ms = max(float(bin_ms), payload_bytes * 8.0 / (rate_mbps * 1000.0))
     chunks = max(1, math.ceil(duration_ms / bin_ms))
     per_chunk = payload_bytes / chunks
@@ -204,6 +226,7 @@ def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
         raise ValueError("burst series bins must be finite and >= 0")
     for idx in touched:
         series[idx] += per_chunk
+    return per_chunk * len(touched)
 
 
 def _sample_hop_delay(rng: random.Random, mean_ms: float, jitter_ms: float) -> float:
@@ -338,8 +361,10 @@ def _add_independent_noise(
     asks whether independent background demand can obscure flow-scale timing.
     It is not automatically achievable by adding dummy packets to one circuit.
     """
-    if not math.isfinite(target_bytes_per_edge) or not (
-        0 <= target_bytes_per_edge <= MAX_COVER_BYTES_PER_EDGE
+    # Overflow-safe: math.isfinite(10**400) raised OverflowError and a
+    # bool target silently counted as one byte of cover.
+    if not _finite_nonnegative(target_bytes_per_edge) or (
+        target_bytes_per_edge > MAX_COVER_BYTES_PER_EDGE
     ):
         raise ValueError(
             f"independent-noise target must be within "
@@ -349,23 +374,36 @@ def _add_independent_noise(
     # bursts, and empty/unequal series still reported cover as added.
     config = _validated_config(config)
     rate_mbps = _validated_rate(rate_mbps, MAX_HOP_BANDWIDTH_MBPS, "noise rate")
+    seed = _validated_seed(seed)
     if (not isinstance(ingress, list) or not isinstance(egress, list)
             or not ingress or len(ingress) != len(egress)):
         raise ValueError("noise series must be non-empty lists of equal length")
+    # Reject poisoned bins in either series before writing to the
+    # first: otherwise ingress kept a partial cover when an egress
+    # burst hit a NaN/negative bin and raised mid-way.
+    if not all(_finite_nonnegative(v) for v in (*ingress, *egress)):
+        raise ValueError("noise series bins must be finite and >= 0")
     rng = random.Random(seed)
     total_added = 0.0
     active_ms = config.duration_s * 1000.0
+    max_attempts = MAX_NOISE_ATTEMPT_FACTOR * (
+        math.ceil(target_bytes_per_edge / 8_000) + 8)
     for series in (ingress, egress):
         added = 0.0
-        while added < target_bytes_per_edge:
+        attempts = 0
+        while added < target_bytes_per_edge and attempts < max_attempts:
+            attempts += 1
             size = int(rng.lognormvariate(math.log(160_000), 0.9))
             size = max(8_000, min(size, 3_000_000))
             size = min(float(size), target_bytes_per_edge - added)
             if size <= 0:
                 break
             start_ms = rng.uniform(0.0, active_ms)
-            _add_burst(series, start_ms, size, rate_mbps, config.bin_ms)
-            added += size
+            # Count only bytes that landed in the series: bursts
+            # starting past its end (or truncated by it) previously
+            # reported cover that was never observed.
+            added += _add_burst(
+                series, start_ms, size, rate_mbps, config.bin_ms)
         total_added += added
     return total_added
 
@@ -384,6 +422,7 @@ def _fixed_rate_observations(
     fixed_rate_mbps = _validated_rate(
         fixed_rate_mbps, MAX_FIXED_RATE_MBPS, "fixed rate")
     bin_ms = _validated_bin_ms(bin_ms)
+    seed = _validated_seed(seed)
     if (not isinstance(ingress, list) or not isinstance(egress, list)
             or not ingress or len(ingress) != len(egress)):
         raise ValueError("fixed-rate series must be non-empty lists of equal length")
@@ -448,7 +487,8 @@ def simulate_profile(
     burst_work = 2 * sum(_chunks(flow.payload_bytes) for flow in flows)
     if profile.cover_mode == "independent_noise":
         target_est = sum(flow.payload_bytes for flow in flows) * profile.cover_ratio_per_edge
-        burst_work += 2 * math.ceil(target_est / 8_000) * _chunks(3_000_000)
+        burst_work += (2 * MAX_NOISE_ATTEMPT_FACTOR
+                       * math.ceil(target_est / 8_000) * _chunks(3_000_000))
     if burst_work > MAX_BURST_WORK:
         raise ValueError(
             f"burst spreading exceeds the work limit {MAX_BURST_WORK}")
