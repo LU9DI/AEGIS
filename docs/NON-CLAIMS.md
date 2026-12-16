@@ -11,7 +11,7 @@ Gemini/GPT non-claims idea; no new backlog is invented here.
 Status: normative for documentation, reports and release notes. This file
 states what AEGIS does **not** claim. A non-claim may only be removed by a
 change that cites the evidence listed for it; wording drift alone never
-lifts a non-claim. `tests/test_non_claims_and_replay.py` pins these
+lifts a non-claim. `tests/test_branding.py (NonClaimsAndReplayTests)` pins these
 statements so they cannot silently disappear.
 
 ## NC-1 — No 95% privacy/anonymity goal is met or claimed
