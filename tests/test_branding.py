@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
+import tempfile
+import pathlib
 import tomllib
 import unittest
 from pathlib import Path
@@ -140,6 +143,66 @@ class NonClaimsAndReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fresh.claim(bytearray(20), bytes(32))  # type: ignore[arg-type]
         self.assertEqual(fresh.count, 0)
+
+    def test_durable_replay_survives_restart_and_overlap(self) -> None:
+        # Issue #30 / NC-4 opt-in: state_path persists across instances
+        # (restart) and overlapping guards (old/new process), fail-closed.
+        from anonlab.onion_protocol import CircuitReplayGuard
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "onion-replay.log")
+            g1 = CircuitReplayGuard(max_circuits=2, state_path=path)
+            g1.claim(b"a" * 16)
+            g2 = CircuitReplayGuard(max_circuits=2, state_path=path)  # overlap
+            with self.assertRaisesRegex(ValueError, "replayed"):
+                g2.claim(b"a" * 16)
+            g2.claim(b"b" * 16)
+            with self.assertRaisesRegex(ValueError, "fail closed"):
+                g1.claim(b"c" * 16)  # capacity seen across instances
+            g1.close(); g2.close()
+            g3 = CircuitReplayGuard(max_circuits=2, state_path=path)  # restart
+            self.assertEqual(g3.count, 2)
+            with self.assertRaisesRegex(ValueError, "replayed"):
+                g3.claim(b"a" * 16)
+            g3.close()
+            raw = pathlib.Path(path).read_bytes()
+            self.assertNotIn(b"a" * 16, raw)  # hashes only, no raw ids
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_durable_ntor_replay_and_domain_separation(self) -> None:
+        from anonlab.onion_protocol import CircuitReplayGuard
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "ntor-replay.log")
+            g = ntor_experiment.NtorReplayGuard(max_handshakes=2, state_path=path)
+            with self.assertRaises(ValueError):
+                g.claim(bytearray(20), bytes(32))  # type: ignore[arg-type]
+            self.assertEqual(g.count, 0)  # malformed takes no durable slot
+            g.claim(b"i" * 20, bytes(32))
+            g.close()
+            g2 = ntor_experiment.NtorReplayGuard(max_handshakes=2, state_path=path)
+            with self.assertRaisesRegex(ValueError, "replayed"):
+                g2.claim(b"i" * 20, bytes(32))
+            g2.claim(b"j" * 20, bytes(32))  # distinct relay identity
+            g2.close()
+            with self.assertRaisesRegex(ValueError, "corrupt"):
+                CircuitReplayGuard(state_path=path)  # cross-domain sharing
+
+    def test_durable_replay_corrupt_symlink_and_torn_fail_closed(self) -> None:
+        from anonlab.onion_protocol import CircuitReplayGuard
+        with tempfile.TemporaryDirectory() as td:
+            for name, blob in (("garbage", b"junk\n"),
+                               ("torn", b"onion " + b"ab" * 32),  # no newline
+                               ("dup", (b"onion " + b"ab" * 32 + b"\n") * 2),
+                               ("oversize", b"x" * 10_000)):
+                path = os.path.join(td, name)
+                pathlib.Path(path).write_bytes(blob)
+                with self.assertRaises(ValueError, msg=name):
+                    CircuitReplayGuard(max_circuits=2, state_path=path)
+            target = os.path.join(td, "target"); pathlib.Path(target).write_bytes(b"")
+            link = os.path.join(td, "link"); os.symlink(target, link)
+            with self.assertRaises(ValueError):
+                CircuitReplayGuard(state_path=link)
+            with self.assertRaises(ValueError):
+                CircuitReplayGuard(state_path=os.path.join(td, "missing-dir", "x"))
 
 
 if __name__ == "__main__":

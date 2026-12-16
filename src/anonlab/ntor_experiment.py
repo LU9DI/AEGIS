@@ -11,6 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import hmac
+from pathlib import Path
+
+from anonlab.onion_protocol import _DurableReplayLog
 
 try:
     from cryptography.hazmat.primitives import hashes, serialization
@@ -134,20 +137,34 @@ def _derive_session_keys(secret_input: bytes) -> NtorSessionKeys:
 class NtorReplayGuard:
     """Bounded fail-closed replay guard for client ephemeral handshakes.
 
-    The guard is process-local and resets on restart. It intentionally has no
-    eviction: when full, the relay rejects new handshakes instead of forgetting
-    replay history. Production needs a reviewed DoS/rate-limit strategy.
+    Default is process-local and resets on restart, with no eviction:
+    when full, the relay rejects new handshakes instead of forgetting
+    replay history. Opt-in ``state_path`` persists domain-separated
+    hashes of (identity_digest, client_public_key) across restart and
+    overlapping processes (issue #30 / NC-4), still fail-closed at
+    capacity. Production needs a reviewed DoS/rate-limit strategy.
     """
 
-    def __init__(self, max_handshakes: int = 100_000) -> None:
+    def __init__(self, max_handshakes: int = 100_000, *, state_path: str | Path | None = None) -> None:
         if not isinstance(max_handshakes, int) or isinstance(max_handshakes, bool) or max_handshakes < 1:
             raise ValueError("max_handshakes must be a positive integer")
         self._max_handshakes = max_handshakes
         self._seen: set[tuple[bytes, bytes]] = set()
+        self._durable = (
+            _DurableReplayLog(state_path, b"ntor", max_handshakes)
+            if state_path is not None else None
+        )
 
     def claim(self, identity_digest: bytes, client_public_key: bytes) -> None:
         _validate_identity(identity_digest)
         _validate_public_key(client_public_key, "client public key")
+        if self._durable is not None:
+            self._durable.claim(
+                identity_digest + client_public_key,
+                replay_error="replayed ntor client ephemeral key",
+                full_error="ntor replay guard is full; relay must fail closed",
+            )
+            return
         token = (identity_digest, client_public_key)
         if token in self._seen:
             raise ValueError("replayed ntor client ephemeral key")
@@ -157,7 +174,11 @@ class NtorReplayGuard:
 
     @property
     def count(self) -> int:
-        return len(self._seen)
+        return self._durable.count if self._durable is not None else len(self._seen)
+
+    def close(self) -> None:
+        if self._durable is not None:
+            self._durable.close()
 
 
 def client_start(identity_digest: bytes, onion_public_key: bytes) -> tuple[NtorClientState, bytes]:
