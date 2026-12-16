@@ -258,3 +258,76 @@ hosts with UDP reachability (Lucas decision: which hosts/cost), and
 receiver are one process bound to loopback, so pointing it at a
 remote host is not yet possible). Until then every number here is
 userspace emulation and the external 95% WAN gate stays open.
+
+## Etapa 3 (2026-12-16): Recovery 403 fix + GE burst/asymmetric-jitter ablation A-D
+
+### Recovery archive validation 403 (verified live, fixed in-repo, no secrets)
+PR-event runs pass (e.g. #191/#192/#193 recovered-source success); the
+403 is on push-to-main, where the workflow's last step
+(peter-evans/create-pull-request, opening the recovered-artifacts PR)
+needs a write token. The YAML asked for contents/pull-requests: write,
+but the repository Actions setting caps GITHUB_TOKEN read-only and a
+workflow cannot raise its own token above that cap, so the write is
+403 "Resource not accessible by integration". The recovered source
+already lives in this tree (42 src modules / 26 test files, validated
+by the workflow itself), so that publishing automation is obsolete.
+Fix: workflow is now read-only (permissions: contents: read), the
+prepare/publish steps are removed, and the checked-out-tree validation
+runs on every event. No PAT/secret, no repo-setting change needed.
+Alternative (not taken): Lucas flips Settings > Actions > Workflow
+permissions to read/write -- unnecessary once nothing writes.
+
+### Ablation (LABELLED userspace emulation, NOT WAN)
+wan_harness gained Gilbert-Elliott burst loss (--loss-model=ge,
+p/r/loss-good/loss-bad, stationary mean reported), asymmetric uniform
+jitter (--jitter-fwd-ms != --jitter-rev-ms), simulated PIR discovery
+phase counted in wall (--discovery-ms), and cache-hit local serve
+(--cache=hit, AEAD open locally, wire_bulk_bytes=0). wan_ablation.py:
+arms direct / A current (3-hop nested AEAD) / C discovery+1-hop /
+D-miss discovery+miss+1-hop / D-hit discovery+hit, interleaved rotating
+order, seed paired per rep, 3 reps, AEAD on, verify every arrival.
+B Rust-current NOT_RUN: no cargo/rustc in this VM and the Rust arm is
+TCP loopback with no loss/retransmission/impairment interface, so it
+cannot be paired under GE loss until ported to the datagram harness
+or run on an operator host (wan_ablation_operator.sh builds it there).
+D-miss wire path equals C in the C engine; the Rust-engine delta is
+exactly what B/D on an operator host must measure. D-hit goodput is
+local-serve speed, not network throughput; hit/miss never averaged.
+Gates: A throughput median >=95% paired direct (miss), B rx p50/p95
+ratio <=1.05, C privacy/integrity 100% (verify_fail=0, tamper
+selftest, D-hit wire_bulk_bytes=0; 1-hop not anonymous, PIR
+control-only). Median gates pass in all 4 cells below, but per-rep
+min ratios reach 77.0%/84.1% (C, shared-VM contention/drain variance,
+same confound as the outlier correction) -- medians, not every rep.
+
+| Mb/s | RTT | GE mean% | jit f/r | arm | goodput med | %direct med (min-max) | rx p50 ratio | rx p95 ratio | verify_fail | GateA>=95 | GateB<=1.05 |
+|---:|---:|---:|---|---|---:|---|---:|---:|---:|---|---|
+| 100 | 50 | 8.27 | 8/2 | A | 87.7 | 100.7 (100.0-103.1) | 0.998 | 1.000 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | C | 87.3 | 99.6 (77.0-103.7) | 0.997 | 1.000 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | D-miss | 87.6 | 99.9 (97.0-103.9) | 1.001 | 0.999 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | D-hit | 5618.8 | 6602.5 (5488.0-6976.9) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | A | 81.3 | 99.8 (99.7-113.8) | 0.999 | 0.999 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | C | 79.1 | 99.1 (96.6-112.1) | 1.000 | 0.998 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | D-miss | 80.7 | 99.2 (98.9-112.9) | 1.000 | 0.999 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | D-hit | 5421.4 | 7284.0 (6474.3-7589.8) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | A | 441.6 | 100.7 (100.5-100.9) | 1.010 | 1.000 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | C | 428.6 | 97.9 (84.1-98.1) | 1.008 | 0.999 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | D-miss | 436.1 | 98.9 (97.1-99.8) | 1.004 | 1.001 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | D-hit | 11473.0 | 2615.5 (2541.6-2634.0) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | A | 6.0 | 100.0 (99.5-104.7) | 0.989 | 0.997 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | C | 6.0 | 99.5 (99.5-100.0) | 0.997 | 0.996 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | D-miss | 6.0 | 99.6 (99.3-100.5) | 0.979 | 1.000 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | D-hit | 758.7 | 12315.9 (7308.6-13871.1) | 0.000 | 0.000 | 0 | PASS | PASS |
+B rust-current: NOT_RUN (no cargo/rustc in this VM; Rust arm is TCP loopback without loss/retransmission or impairment interface, so it cannot be paired under GE loss until ported to the datagram harness or run on an operator host -- see wan_ablation_operator.sh).
+Gate C privacy/integrity: PASS (verify_fail=0 all arms, tamper selftest PASS, D-hit wire_bulk_bytes=0; 1-hop not anonymous, PIR control-only)
+
+### Real WAN: exact blocker (no hosts/cost/public deploy authorized)
+No two operator hosts with mutual UDP reachability are authorized or
+available; this VM blocks IP UDP sendto (EPERM) and has no sch_netem;
+GitHub Actions runners are NATed/ephemeral (no inbound WAN path, and
+using them as public relays would be an unauthorized public deploy);
+Lucas's PC has no specific authorization for this and the VM cannot
+emit UDP to it anyway. wan_ablation_operator.sh is the paired
+real-netem campaign (gemodel + jitter, dry-run default, --apply on an
+operator host) and documents the two-host variant + the split
+sender/receiver harness mode it still needs. No WAN number is claimed.

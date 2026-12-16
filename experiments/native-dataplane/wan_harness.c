@@ -5,7 +5,10 @@
  * with EPERM and has no sch_netem); --transport=udp uses IP UDP
  * loopback for operator hosts. Unix datagrams preserve packet, loss,
  * delay and rate semantics but exclude the IP stack/NIC.
- * per-direction delay (RTT/2), seeded Bernoulli loss, token-bucket rate
+ * per-direction delay (RTT/2) + optional asymmetric uniform jitter
+ * (--jitter-fwd-ms/--jitter-rev-ms), seeded Bernoulli or Gilbert-Elliott
+ * burst loss (--loss-model=ge --ge-p/--ge-r/--ge-loss-good/--ge-loss-bad,
+ * fractions; stationary mean reported), token-bucket rate
  * cap and a bounded queue with tail drop. This is LABELLED USERSPACE
  * EMULATION, not netem and not WAN. For real netem on an operator host
  * see netem_operator.sh (runs this binary with --impair=off inside a
@@ -60,6 +63,11 @@ typedef struct {
     double rate_mbps, rtt_ms, loss_pct;
     int hops, mode; /* 0 baseline 1 recovery 2 multipath */
     int ack_hop; /* 0 end-to-end ACK (default) 1 hop-local ACK via relays */
+    int loss_model; /* 0 Bernoulli 1 Gilbert-Elliott burst */
+    double ge_p, ge_r, ge_loss_good, ge_loss_bad; /* GE transition/loss fractions */
+    double jitter_fwd_ms, jitter_rev_ms; /* asymmetric uniform +/- jitter */
+    double discovery_ms; /* simulated PIR control/discovery phase, in wall */
+    int cache_hit; /* 1: serve locally after discovery, no bulk on wire */
     long bytes; int frame; uint64_t seed; int impair; int transport; /*0 unix 1 udp*/
 } Cfg;
 static Cfg cfg;
@@ -107,11 +115,24 @@ typedef struct QItem { double release; int len; int is_ack; Addr dst; unsigned c
 typedef struct {
     int in_sock, out_sock; Addr recv_addr, sender_addr; int have_sender;
     double rate_Bps, delay_s, loss; uint64_t rng_fwd, rng_rev;
+    uint64_t rng_jit_fwd, rng_jit_rev; int ge_bad_fwd, ge_bad_rev;
+    long ge_bad_fwd_pkts, ge_bad_rev_pkts;
     double next_token; long queue_bytes, queue_cap;
     long fwd_in, fwd_drop_loss, fwd_drop_tail, rev_in, rev_drop_loss;
     volatile int stop;
 } Proxy;
 
+static int drop_packet(uint64_t *rng, int *ge_bad, long *ge_bad_pkts, double bern_loss) {
+    if (cfg.loss_model == 1) {
+        if (*ge_bad) { (*ge_bad_pkts)++; if (rng_unit(rng) < cfg.ge_r) *ge_bad = 0; }
+        else if (rng_unit(rng) < cfg.ge_p) *ge_bad = 1;
+        return rng_unit(rng) < (*ge_bad ? cfg.ge_loss_bad : cfg.ge_loss_good);
+    }
+    return rng_unit(rng) < bern_loss;
+}
+static double jitter_s(uint64_t *rng, double jitter_ms) {
+    return jitter_ms > 0 ? (rng_unit(rng) * 2.0 - 1.0) * jitter_ms / 1000.0 : 0;
+}
 static void *proxy_thread(void *arg) {
     Proxy *p = arg;
     QItem *head = NULL, *tail = NULL;
@@ -125,12 +146,13 @@ static void *proxy_thread(void *arg) {
                 int n = recvfrom(p->in_sock, buf, sizeof buf, 0, (struct sockaddr *)&src.ss, &src.len);
                 if (n > 0) {
                     p->sender_addr = src; p->have_sender = 1; p->fwd_in++;
-                    if (cfg.impair && rng_unit(&p->rng_fwd) < p->loss) { p->fwd_drop_loss++; }
+                    if (cfg.impair && drop_packet(&p->rng_fwd, &p->ge_bad_fwd, &p->ge_bad_fwd_pkts, p->loss)) { p->fwd_drop_loss++; }
                     else if (cfg.impair && p->queue_bytes + n > p->queue_cap) { p->fwd_drop_tail++; }
                     else {
                         QItem *q = malloc(sizeof(QItem));
                         double t = now_s();
-                        double rel = t + (cfg.impair ? p->delay_s : 0);
+                        double rel = t + (cfg.impair ? p->delay_s + jitter_s(&p->rng_jit_fwd, cfg.jitter_fwd_ms) : 0);
+                        if (rel < t) rel = t;
                         if (cfg.impair && p->rate_Bps > 0) {
                             if (p->next_token < t) p->next_token = t;
                             if (rel < p->next_token) rel = p->next_token;
@@ -147,10 +169,12 @@ static void *proxy_thread(void *arg) {
                 int n = recv(p->out_sock, buf, sizeof buf, 0);
                 if (n > 0 && p->have_sender) {
                     p->rev_in++;
-                    if (cfg.impair && rng_unit(&p->rng_rev) < p->loss) { p->rev_drop_loss++; }
+                    if (cfg.impair && drop_packet(&p->rng_rev, &p->ge_bad_rev, &p->ge_bad_rev_pkts, p->loss)) { p->rev_drop_loss++; }
                     else {
                         QItem *q = malloc(sizeof(QItem));
-                        q->release = now_s() + (cfg.impair ? p->delay_s : 0);
+                        { double tnow = now_s();
+                          q->release = tnow + (cfg.impair ? p->delay_s + jitter_s(&p->rng_jit_rev, cfg.jitter_rev_ms) : 0);
+                          if (q->release < tnow) q->release = tnow; }
                         q->len = n; q->is_ack = 1; q->dst = p->sender_addr; q->next = NULL;
                         memcpy(q->buf, buf, n);
                         /* insert sorted by release (ACKs may precede queued data) */
@@ -396,7 +420,8 @@ static int selftest(void) {
 
 int main(int argc, char **argv) {
     cfg = (Cfg){.rate_mbps = 100, .rtt_ms = 50, .loss_pct = 0, .hops = 1,
-                .mode = 1, .bytes = 8 * 1024 * 1024, .frame = 16384, .seed = 42, .impair = 1};
+                .mode = 1, .bytes = 8 * 1024 * 1024, .frame = 16384, .seed = 42, .impair = 1,
+                .ge_p = 0.02, .ge_r = 0.20, .ge_loss_good = 0.001, .ge_loss_bad = 0.90};
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--selftest")) return selftest();
         else if (!strncmp(argv[i], "--rate-mbps=", 12)) cfg.rate_mbps = atof(argv[i] + 12);
@@ -411,6 +436,17 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ack=e2e")) cfg.ack_hop = 0;
         else if (!strcmp(argv[i], "--transport=udp")) cfg.transport = 1;
         else if (!strcmp(argv[i], "--transport=unix")) cfg.transport = 0;
+        else if (!strcmp(argv[i], "--loss-model=ge")) cfg.loss_model = 1;
+        else if (!strcmp(argv[i], "--loss-model=bernoulli")) cfg.loss_model = 0;
+        else if (!strncmp(argv[i], "--ge-p=", 7)) cfg.ge_p = atof(argv[i] + 7);
+        else if (!strncmp(argv[i], "--ge-r=", 7)) cfg.ge_r = atof(argv[i] + 7);
+        else if (!strncmp(argv[i], "--ge-loss-good=", 15)) cfg.ge_loss_good = atof(argv[i] + 15);
+        else if (!strncmp(argv[i], "--ge-loss-bad=", 14)) cfg.ge_loss_bad = atof(argv[i] + 14);
+        else if (!strncmp(argv[i], "--jitter-fwd-ms=", 16)) cfg.jitter_fwd_ms = atof(argv[i] + 16);
+        else if (!strncmp(argv[i], "--jitter-rev-ms=", 16)) cfg.jitter_rev_ms = atof(argv[i] + 16);
+        else if (!strncmp(argv[i], "--discovery-ms=", 15)) cfg.discovery_ms = atof(argv[i] + 15);
+        else if (!strcmp(argv[i], "--cache=hit")) cfg.cache_hit = 1;
+        else if (!strcmp(argv[i], "--cache=miss")) cfg.cache_hit = 0;
         else if (!strncmp(argv[i], "--mode=", 7)) {
             const char *m = argv[i] + 7;
             cfg.mode = !strcmp(m, "baseline") ? 0 : !strcmp(m, "multipath") ? 2 : 1;
@@ -418,6 +454,42 @@ int main(int argc, char **argv) {
     }
     RAND_bytes(key, 32);
     int total = (int)((cfg.bytes + cfg.frame - 1) / cfg.frame);
+    if (cfg.cache_hit) {
+        /* D cache-hit: discovery (control only) then local AEAD open of
+           cached sealed frames; NO bulk bytes on the wire. Labelled
+           local serve, never averaged with miss. */
+        double cpu0 = cpu_s(), t0 = now_s();
+        if (cfg.discovery_ms > 0) { struct timespec ts = {0, (long)(cfg.discovery_ms * 1e6)}; nanosleep(&ts, NULL); }
+        unsigned char *plain = malloc(cfg.frame + 64), *sealed = malloc(cfg.frame + 64), *out = malloc(cfg.frame + 64);
+        double *lat = calloc(total, sizeof(double)); long vfail = 0;
+        for (int seq = 0; seq < total; seq++) {
+            int plen = (seq == total - 1 && cfg.bytes % cfg.frame) ? (int)(cfg.bytes % cfg.frame) : cfg.frame;
+            memset(plain, seq & 0xff, plen);
+            unsigned char aad[16]; make_aad(aad, seq, total, plen, cfg.hops > 0 ? cfg.hops : 1);
+            int n = aead(1, 0, seq, aad, 16, plain, plen, sealed);
+            double ts0 = now_s();
+            int m = n > 0 ? aead(0, 0, seq, aad, 16, sealed, n, out) : -1;
+            lat[seq] = (now_s() - ts0) * 1000.0;
+            if (m != plen || memcmp(out, plain, plen)) vfail++;
+        }
+        double wall = now_s() - t0, cpu = cpu_s() - cpu0;
+        qsort(lat, total, sizeof(double), cmp_double);
+        printf("{\"rate_mbps\":%.1f,\"rtt_ms\":%.1f,\"loss_pct\":%.2f,\"hops\":%d,\"mode\":\"cache-hit-local\","
+               "\"impair\":\"none-local\",\"transport\":\"none\",\"bytes\":%ld,\"frames\":%d,\"complete\":%d,\"wall_s\":%.3f,"
+               "\"goodput_mbps\":%.2f,\"verify_fail\":%ld,\"lat_p50_ms\":%.3f,\"lat_p95_ms\":%.3f,\"lat_p99_ms\":%.3f,"
+               "\"lat_rx_p50_ms\":%.3f,\"lat_rx_p95_ms\":%.3f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu,"
+               "\"loss_model\":\"%s\",\"ge_mean_loss_pct\":%.3f,\"jitter_fwd_ms\":%.2f,\"jitter_rev_ms\":%.2f,\"discovery_ms\":%.2f,\"cache\":\"hit\",\"wire_bulk_bytes\":0}\n",
+               cfg.rate_mbps, cfg.rtt_ms, cfg.loss_pct, cfg.hops, cfg.bytes, total, vfail == 0,
+               wall, cfg.bytes * 8.0 / wall / 1e6, vfail,
+               pct(lat, total, 0.50), pct(lat, total, 0.95), pct(lat, total, 0.99),
+               pct(lat, total, 0.50), pct(lat, total, 0.95),
+               wall > 0 ? cpu / wall * 100.0 : 0, (unsigned long long)cfg.seed,
+               cfg.loss_model ? "ge" : "bernoulli",
+               cfg.loss_model ? 100.0 * (cfg.ge_p / (cfg.ge_p + cfg.ge_r)) * cfg.ge_loss_bad
+                                + 100.0 * (cfg.ge_r / (cfg.ge_p + cfg.ge_r)) * cfg.ge_loss_good : cfg.loss_pct,
+               cfg.jitter_fwd_ms, cfg.jitter_rev_ms, cfg.discovery_ms);
+        return vfail == 0 ? 0 : 1;
+    }
     int npaths = cfg.mode == 2 ? 2 : 1;
     double rate_Bps = cfg.rate_mbps * 1e6 / 8.0;
     double bdp = rate_Bps * cfg.rtt_ms / 1000.0;
@@ -465,6 +537,8 @@ int main(int argc, char **argv) {
         proxies[i].loss = link_loss;
         proxies[i].rng_fwd = cfg.seed * 2654435761ULL + 1 + i * 999983ULL;
         proxies[i].rng_rev = cfg.seed * 40503ULL + 7 + i * 99991ULL;
+        proxies[i].rng_jit_fwd = cfg.seed * 2246822519ULL + 13 + i * 3266489917ULL;
+        proxies[i].rng_jit_rev = cfg.seed * 3266489917ULL + 29 + i * 668265263ULL;
         proxies[i].queue_cap = (long)(bdp * 4 / npaths) + 1024 * 1024;
         pthread_create(&px_th[i], NULL, proxy_thread, &proxies[i]);
     }
@@ -487,6 +561,9 @@ int main(int argc, char **argv) {
     double rto = cfg.mode == 0 ? fmax(4 * cfg.rtt_ms / 1000.0, 0.250)
                                : fmax(2.5 * cfg.rtt_ms / 1000.0, 0.050);
     double cpu0 = cpu_s(), t0 = now_s(), last_new_sent = t0, deadline = t0 + 120;
+    if (cfg.discovery_ms > 0) { /* PIR control/discovery phase, counted in wall/goodput */
+        struct timespec ts = {0, (long)(cfg.discovery_ms * 1e6)}; nanosleep(&ts, NULL);
+        last_new_sent = now_s(); }
     unsigned char plain[MAXPKT], tmp1[MAXPKT], tmp2[MAXPKT];
 
     while (!(acked_count == total && rx.received == total) && now_s() < deadline) {
@@ -606,7 +683,9 @@ int main(int argc, char **argv) {
            "\"per_link_loss_pct\":%.3f,\"relay_retx\":%ld,\"relay_verify_fail\":%ld,"
            "\"relay_buffer_drops\":%ld,\"lat_rx_p50_ms\":%.2f,\"lat_rx_p95_ms\":%.2f,"
            "\"lat_rx_p99_ms\":%.2f,\"lat_p50_ms\":%.2f,\"lat_p95_ms\":%.2f,"
-           "\"lat_p99_ms\":%.2f,\"drain_ms\":%.1f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu}\n",
+           "\"lat_p99_ms\":%.2f,\"drain_ms\":%.1f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu,"
+           "\"loss_model\":\"%s\",\"ge_mean_loss_pct\":%.3f,\"ge_bad_fwd_pkts\":%ld,"
+           "\"jitter_fwd_ms\":%.2f,\"jitter_rev_ms\":%.2f,\"discovery_ms\":%.2f,\"cache\":\"miss\",\"wire_bulk_bytes\":%ld}\n",
            cfg.rate_mbps, cfg.rtt_ms, cfg.loss_pct, cfg.hops, mode_name,
            cfg.impair ? "userspace-proxy" : "off-external-netem", cfg.transport ? "udp-ip" : "unix-dgram", cfg.bytes, total, complete,
            wall, cfg.bytes * 8.0 / wall / 1e6, window, bdp, retx, sent_pkts,
@@ -617,7 +696,13 @@ int main(int argc, char **argv) {
            pct(rx.rx_lat, rx.n_rx_lat, 0.99),
            pct(lat, nlat, 0.50), pct(lat, nlat, 0.95), pct(lat, nlat, 0.99),
            (t0 + wall - last_new_sent) * 1000.0, wall > 0 ? cpu / wall * 100.0 : 0,
-           (unsigned long long)cfg.seed);
+           (unsigned long long)cfg.seed,
+           cfg.loss_model ? "ge" : "bernoulli",
+           cfg.loss_model ? 100.0 * (cfg.ge_p / (cfg.ge_p + cfg.ge_r)) * cfg.ge_loss_bad
+                            + 100.0 * (cfg.ge_r / (cfg.ge_p + cfg.ge_r)) * cfg.ge_loss_good
+                          : cfg.loss_pct,
+           proxies[0].ge_bad_fwd_pkts,
+           cfg.jitter_fwd_ms, cfg.jitter_rev_ms, cfg.discovery_ms, cfg.bytes);
     for (int i = 0; i < n_unix_paths; i++) unlink(unix_paths[i]);
     return complete && rx.verify_fail == 0 && relay_vfail == 0 ? 0 : 1;
 }

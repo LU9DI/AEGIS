@@ -20,7 +20,6 @@ HALF=$(awk "BEGIN{print $RTT/2}")
 NS="aegis-netem-$$"
 BIN="${WAN_HARNESS:-./wan_harness}"
 BYTES=$(awk "BEGIN{b=$RATE*1000000/8*2; if(b<2097152)b=2097152; if(b>67108864)b=67108864; printf \"%d\", b}")
-FRAME=$(awk "BEGIN{print ($RATE>=500)?32768:16384}")  # match wan_matrix.py
 
 run() { echo "+ $*"; if [ "$APPLY" = 1 ]; then "$@"; fi; }
 
@@ -32,9 +31,18 @@ fi
 run ip netns add "$NS"
 run ip netns exec "$NS" ip link set lo up
 run ip netns exec "$NS" tc qdisc add dev lo root handle 1: tbf rate "${RATE}mbit" burst 64kb latency 400ms
-run ip netns exec "$NS" tc qdisc add dev lo parent 1:1 handle 10: netem delay "${HALF}ms" loss "${LOSS}%"
+if [ "${LOSS_MODEL:-bernoulli}" = "ge" ]; then
+  # Gilbert-Elliott burst loss: gemodel p r 1-h 1-k (percent)
+  run ip netns exec "$NS" tc qdisc add dev lo parent 1:1 handle 10: netem \
+    delay "${HALF}ms" "${JIT_MS:-0}ms" \
+    loss gemodel "${GE_P:-2}%" "${GE_R:-20}%" 90% 0.1%
+else
+  run ip netns exec "$NS" tc qdisc add dev lo parent 1:1 handle 10: netem \
+    delay "${HALF}ms" "${JIT_MS:-0}ms" loss "${LOSS}%"
+fi
 run ip netns exec "$NS" tc qdisc show dev lo
 run ip netns exec "$NS" "$BIN" --impair=off --transport=udp \
   --rate-mbps="$RATE" --rtt-ms="$RTT" --loss-pct="$LOSS" \
-  --hops="$HOPS" --mode="$MODE" --bytes="$BYTES" --frame="$FRAME"
+  --hops="$HOPS" --mode="$MODE" --bytes="$BYTES" \
+  --discovery-ms="${DISCOVERY_MS:-0}"
 if [ "$APPLY" = 0 ]; then echo "dry-run only; re-run with --apply on an operator host"; fi
