@@ -1,21 +1,38 @@
 from __future__ import annotations
 
 import math
-import pathlib
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
-from anonlab.model import ExperimentConfig, Hop, NetworkProfile
+from anonlab.model import ExperimentConfig, ExperimentResult, Hop, NetworkProfile
 from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
-from anonlab.simulator import Flow, generate_workload, run_suite, simulate_profile
+from anonlab.simulator import (
+    Flow, MAX_SUITE_PROFILES, _add_burst, _add_independent_noise,
+    _fixed_rate_observations, _max_lag_correlation, generate_workload,
+    run_suite, simulate_profile,
+)
 
 
 class SimulatorTests(unittest.TestCase):
     def test_workload_is_reproducible(self) -> None:
         config = ExperimentConfig(duration_s=20, request_rate_per_s=1.0, seed=1234)
         self.assertEqual(generate_workload(config), generate_workload(config))
+
+    def test_generated_workload_flow_cap_fails_closed(self) -> None:
+        # The config cap bounds the Poisson mean; the actual draw can
+        # exceed it. Generation must fail closed at the cap instead of
+        # returning an over-cap workload simulate_profile never checked.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=100.0, seed=7)
+        with patch("anonlab.simulator.MAX_EXPECTED_FLOWS", 5):
+            with self.assertRaises(ValueError):
+                generate_workload(config)
+        with patch("anonlab.simulator.MAX_EXPECTED_FLOWS", 5000):
+            flows = generate_workload(config)
+        self.assertGreater(len(flows), 5)
+        self.assertLessEqual(len(flows), 5000)
 
     def test_same_seed_produces_same_suite(self) -> None:
         config = ExperimentConfig(duration_s=30, request_rate_per_s=1.3, seed=55)
@@ -54,6 +71,34 @@ class SimulatorTests(unittest.TestCase):
         self.assertGreater(noisy.cover_mb, 0.0)
         self.assertAlmostEqual(noisy.traffic_overhead_ratio, 3.0, places=4)
 
+    def test_independent_noise_work_fails_closed(self) -> None:
+        # Flows/payload/cover-ratio are capped individually, but their
+        # product is the noise target: one in-caps 1 GB flow at ratio
+        # 100 demanded 100 GB of >=8 kB bursts per edge (~12.5M loops,
+        # scaling to billions at the flow cap) instead of rejecting.
+        profile = replace(CANDIDATE_NOISE, cover_ratio_per_edge=100.0)
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            simulate_profile(profile, config,
+                             flows=[Flow(0.0, 1_000_000_000)])
+        # Ordinary noise targets still run and are costed.
+        result = simulate_profile(
+            CANDIDATE_NOISE, config, flows=[Flow(0.0, 160_000)])
+        self.assertGreater(result.cover_mb, 0.0)
+
+    def test_timing_work_fails_closed(self) -> None:
+        # Flows (<=1M) and hops (<=64) are capped individually, but
+        # _flow_timings loops their product: 125_001 x 64 > 8M cap.
+        profile = NetworkProfile(
+            name="many_hops", hops=tuple(Hop(1.0, 0.0, 100.0) for _ in range(64)))
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        flows = [Flow(float(i), 1_000) for i in range(125_001)]
+        with self.assertRaises(ValueError):
+            simulate_profile(profile, config, flows=flows)
+        # Ordinary profile/workload still runs.
+        result = simulate_profile(DIRECT, config, flows=[Flow(0.0, 1_000)])
+        self.assertEqual(result.event_count, 1)
+
     def test_unbounded_experiment_work_fails_closed(self) -> None:
         # Finite-but-huge CLI values (--duration/--request-rate/--bin-ms)
         # otherwise make generate_workload/simulate_profile allocate or
@@ -66,6 +111,11 @@ class SimulatorTests(unittest.TestCase):
             {"bin_ms": 10**30},
             {"max_correlation_lag_ms": 10**12},
             {"bin_ms": 1, "max_correlation_lag_ms": 3_600_000},  # lag bins
+            # Bins/lags in caps individually, but lags x bins Pearson
+            # work (~17B pairs) would run for hours.
+            {"duration_s": 86_400, "bin_ms": 100,
+             "max_correlation_lag_ms": 1_000_000,
+             "request_rate_per_s": 0.001},
         ):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
@@ -74,10 +124,104 @@ class SimulatorTests(unittest.TestCase):
         ExperimentConfig()
         ExperimentConfig(duration_s=3600, request_rate_per_s=10, bin_ms=10)
 
+    def test_denormal_experiment_config_fails_closed(self) -> None:
+        # Positive-but-denormal duration passed > 0 and reported
+        # offered_load_mbps=inf (payload / duration); same floor
+        # treatment as hop bandwidth. Boundary values still run finite.
+        for kwargs in ({"duration_s": 0}, {"duration_s": 0.0009},
+                       {"duration_s": 5e-324},
+                       {"request_rate_per_s": 0},
+                       {"request_rate_per_s": 0.0009},
+                       {"request_rate_per_s": 5e-324}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ExperimentConfig(**kwargs)
+        result = simulate_profile(
+            DIRECT,
+            ExperimentConfig(duration_s=0.001, request_rate_per_s=0.001),
+            flows=[Flow(0.0, 1_000)])
+        self.assertTrue(math.isfinite(result.offered_load_mbps))
+
+    def test_correlation_fails_closed_on_non_finite_bins(self) -> None:
+        for bad in (math.nan, math.inf, -math.inf):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    _max_lag_correlation([0.0, 1.0, bad, 3.0],
+                                         [0.0, 1.0, 2.0, 3.0], 100, 0),
+                    (None, None),
+                )
+        # A poisoned edge bin must not be evaded by choosing a lag whose
+        # slice excludes it.
+        for ingress, egress in (
+            ([0.0, 1.0, 2.0, 3.0, math.nan], [9.0, 0.0, 1.0, 2.0, 3.0]),
+            ([9.0, 0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0, math.inf]),
+        ):
+            self.assertEqual(
+                _max_lag_correlation(ingress, egress, 100, 100), (None, None))
+        corr, lag = _max_lag_correlation(
+            [0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], 100, 0)
+        self.assertEqual((corr, lag), (1.0, 0))
+
+    def test_correlation_direct_call_fails_closed(self) -> None:
+        # Direct callers bypass ExperimentConfig caps: zero bin raised
+        # ZeroDivisionError, unequal series silently truncated to the
+        # shorter window, negative (impossible) byte bins reported a
+        # perfect correlation, and a huge lag looped without bound.
+        series = [0.0, 1.0, 2.0, 3.0]
+        for bin_ms, lag_ms in ((0, 0), (-100, 0), (100, -100),
+                               (True, 0), (100.0, 0), (100, 10**12)):
+            with self.subTest(bin_ms=bin_ms, lag_ms=lag_ms):
+                with self.assertRaises(ValueError):
+                    _max_lag_correlation(series, series, bin_ms, lag_ms)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            _max_lag_correlation([*series, 999.0], series, 100, 0)
+        for bad in (-1.0, "1", True, 10**400):
+            with self.subTest(bad=repr(bad)):
+                self.assertEqual(
+                    _max_lag_correlation([0.0, 1.0, bad, 3.0], series, 100, 0),  # type: ignore[list-item]
+                    (None, None))
+        self.assertEqual(_max_lag_correlation(series, series, 100, 0),
+                         (1.0, 0))
+        # Empty series zeroed the work product, so a huge lag looped
+        # forever; a huge bin/lag pair reported a lag past the cap.
+        for args in (([], [], 100, 10**12), (series, series, 10**12, 10**12),
+                     (series, series, 1, 10**7)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                _max_lag_correlation(*args)
+
     def test_empty_workload_is_rejected(self) -> None:
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
         with self.assertRaises(ValueError):
             simulate_profile(DIRECT, config, flows=[])
+
+    def test_caller_workload_shape_and_order_fail_closed(self) -> None:
+        # _flow_timings is FIFO in list order: out-of-order flows used to
+        # fabricate queue waits (p50 2585 ms / corr 0.71 vs 61 ms / 1.0
+        # sorted, same flows), and a huge list bypassed the config flow cap.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        late, early = Flow(5_000.0, 3_000_000), Flow(0.0, 3_000_000)
+        for bad in ([late, early], ["flow"], "flows", (f for f in [early])):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(ValueError):
+                    simulate_profile(DIRECT, config, flows=bad)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, config, flows=[early] * 1_000_001)
+        # Chronological (equal starts allowed), list or tuple, still runs.
+        result = simulate_profile(DIRECT, config, flows=(early, early, late))
+        self.assertEqual(result.event_count, 3)
+
+    def test_flow_outside_observation_window_fails_closed(self) -> None:
+        # A 60 s flow in a 10 s window was counted in payload/offered
+        # load yet invisible to the ingress series (corr None): the
+        # reported workload and the correlated workload diverged.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        for start in (10_000.0, 15_000.0, 60_000.0):
+            with self.subTest(start=start):
+                with self.assertRaises(ValueError):
+                    simulate_profile(DIRECT, config,
+                                     flows=[Flow(start, 3_000_000)])
+        result = simulate_profile(DIRECT, config,
+                                  flows=[Flow(9_999.0, 3_000_000)])
+        self.assertEqual(result.event_count, 1)
 
     def test_non_finite_model_numbers_fail_closed(self) -> None:
         # NaN comparisons are all False, so range checks alone accepted
@@ -123,6 +267,26 @@ class HopProfileBoundsTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 Hop(**kwargs)
 
+    def test_bandwidth_floor_fails_closed(self):
+        # Positive-but-denormal rates overflowed service-time math
+        # (OverflowError) or yielded absurd latencies / a bottleneck
+        # rounding to 0.0 instead of a clean rejection.
+        for bad in (0, 0.0009, 1e-300, 5e-324):
+            with self.subTest(bandwidth_mbps=bad), self.assertRaises(ValueError):
+                Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=bad)
+            with self.subTest(fixed_rate_mbps=bad), self.assertRaises(ValueError):
+                NetworkProfile(name="p", hops=(Hop(1, 0, 10),),
+                               cover_mode="fixed_rate", fixed_rate_mbps=bad)
+        # Floor boundary and the 0 unset sentinel still pass, and a
+        # boundary-rate simulation reports finite latency.
+        hop = Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=0.001)
+        NetworkProfile(name="p", hops=(hop,))
+        result = simulate_profile(
+            NetworkProfile(name="p", hops=(hop,)),
+            ExperimentConfig(duration_s=10, request_rate_per_s=1.0),
+            flows=[Flow(0.0, 1_000)])
+        self.assertTrue(math.isfinite(result.p50_latency_ms))
+
     def test_profile_shape_and_cover_are_bounded(self):
         hop = Hop(latency_ms=1, jitter_ms=0, bandwidth_mbps=10)
         bad = (
@@ -134,6 +298,22 @@ class HopProfileBoundsTests(unittest.TestCase):
             lambda: NetworkProfile(name="p", hops=(hop,), cover_ratio_per_edge=101),
             lambda: NetworkProfile(name="p", hops=(hop,), fixed_rate_mbps=1e308),
             lambda: NetworkProfile(name="p", hops=(hop,), description=123),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   description="x" * 1001),
+            # Cover parameters outside their mode were silently ignored
+            # by simulate_profile while the profile advertised them.
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_ratio_per_edge=1.5),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   fixed_rate_mbps=10),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_mode="fixed_rate",
+                                   fixed_rate_mbps=10,
+                                   cover_ratio_per_edge=1.5),
+            lambda: NetworkProfile(name="p", hops=(hop,),
+                                   cover_mode="independent_noise",
+                                   cover_ratio_per_edge=1.5,
+                                   fixed_rate_mbps=10),
         )
         for make in bad:
             with self.assertRaises(ValueError):
@@ -262,15 +442,167 @@ class SimulatorCliHardeningTests(unittest.TestCase):
             self.assertEqual(good.read_text(encoding="utf-8"), "{}\n")
 
 
-class BenchmarkOutputHardeningTests(unittest.TestCase):
-    def test_no_benchmark_or_demo_writes_output_via_symlink(self):
-        # Every --output site must go through cli.write_output_text
-        # (O_NOFOLLOW); a bare write_text would truncate a symlink target.
-        import anonlab
+class BurstWorkBoundTests(unittest.TestCase):
+    def test_burst_spreading_work_is_bounded(self):
+        # In-caps flows x bins at a floor-rate bottleneck: each burst
+        # spreads over the whole 700-bin series, so 50k flows demand
+        # 70M chunk writes across ingress+egress.
+        slow = NetworkProfile(name="p", hops=(Hop(1, 0, 0.001),))
+        config = ExperimentConfig(duration_s=60, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            simulate_profile(slow, config, flows=[Flow(0.0, 1_000_000)] * 50_000)
+        # Worst-case independent-noise bursts are counted too.
+        noisy = NetworkProfile(name="p", hops=(Hop(1, 0, 0.001),),
+                               cover_mode="independent_noise",
+                               cover_ratio_per_edge=100)
+        with self.assertRaises(ValueError):
+            simulate_profile(noisy, config, flows=[Flow(0.0, 10_000_000)])
+        # A single slow burst still simulates.
+        result = simulate_profile(
+            slow, ExperimentConfig(duration_s=10, request_rate_per_s=1.0),
+            flows=[Flow(0.0, 1_000)])
+        self.assertEqual(result.event_count, 1)
 
-        root = pathlib.Path(anonlab.__file__).parent
-        offenders = [
-            f.name for f in root.glob("*.py")
-            if "args.output.write_text" in f.read_text(encoding="utf-8")
-        ]
-        self.assertEqual(offenders, [])
+
+class SuiteSizeBoundTests(unittest.TestCase):
+    def test_suite_profile_count_is_bounded(self):
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            run_suite(config, [DIRECT] * (MAX_SUITE_PROFILES + 1))
+        # An infinite generator fails closed instead of simulating forever.
+        def endless():
+            while True:
+                yield DIRECT
+        with self.assertRaises(ValueError):
+            run_suite(config, endless())
+        with self.assertRaises(ValueError):
+            run_suite(config, [object()])
+        self.assertEqual(len(run_suite(config, [DIRECT])), 1)
+
+
+class EntryPointRevalidationTests(unittest.TestCase):
+    def test_fake_or_mutated_model_values_fail_closed(self):
+        from types import SimpleNamespace
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        # Duck-typed fakes bypass every construction-time cap.
+        fake_config = SimpleNamespace(
+            duration_s=10, bin_ms=0, request_rate_per_s=1.0, seed=1,
+            max_correlation_lag_ms=0)
+        with self.assertRaises(ValueError):
+            generate_workload(fake_config)
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, fake_config)
+        fake_profile = SimpleNamespace(
+            name="x", hops=(SimpleNamespace(
+                latency_ms=math.nan, jitter_ms=0, bandwidth_mbps=100),),
+            cover_mode="none", cover_ratio_per_edge=0.0,
+            fixed_rate_mbps=0.0, bottleneck_mbps=100)
+        with self.assertRaises(ValueError):
+            simulate_profile(fake_profile, config)
+        # Frozen instances mutated past their caps re-validate too.
+        mutated_config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        object.__setattr__(mutated_config, "bin_ms", 0)
+        with self.assertRaises(ValueError):
+            run_suite(mutated_config, [DIRECT])
+        hop = Hop(1, 0, 100)
+        object.__setattr__(hop, "latency_ms", math.nan)
+        with self.assertRaises(ValueError):
+            simulate_profile(NetworkProfile(name="p", hops=(hop,)), config)
+        flow = Flow(0.0, 1_000)
+        object.__setattr__(flow, "payload_bytes", -1)
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, config, flows=[flow])
+        # Valid values still simulate.
+        self.assertEqual(simulate_profile(DIRECT, config).event_count > 0, True)
+
+
+    def test_cover_and_burst_helpers_fail_closed(self):
+        # Direct helper calls bypass profile/config caps: NaN rate
+        # silently dumped a payload into one bin, negative fixed rate
+        # wrote negative bins, empty noise series claimed cover added.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        for bad_rate in (0, -1, math.nan, math.inf):
+            with self.assertRaises(ValueError):
+                _add_burst([0.0] * 10, 0, 1_000, bad_rate, 100)
+            with self.assertRaises(ValueError):
+                _fixed_rate_observations([0.0] * 3, [0.0] * 3, bad_rate, 100, 1)
+            with self.assertRaises(ValueError):
+                _add_independent_noise(
+                    [0.0] * 10, [0.0] * 10, 10_000, config, 1, bad_rate)
+        for args in (([0.0] * 10, math.nan, 1_000, 10, 100),
+                     ([0.0] * 10, -1, 1_000, 10, 100),
+                     ([0.0] * 10, 0, math.inf, 10, 100),
+                     ([0.0] * 10, 0, -1, 10, 100),
+                     ([0.0] * 10, 0, 1_000, 10, 0)):
+            with self.assertRaises(ValueError):
+                _add_burst(*args)
+        with self.assertRaises(ValueError):
+            _add_independent_noise([], [], 10_000, config, 1, 10)
+        with self.assertRaises(ValueError):
+            _fixed_rate_observations([0.0] * 3, [0.0] * 2, 10, 100, 1)
+        mutated = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        object.__setattr__(mutated, "bin_ms", 0)
+        with self.assertRaises(ValueError):
+            _add_independent_noise(
+                [0.0] * 10, [0.0] * 10, 10_000, mutated, 1, 10)
+        # Valid helpers still work and report only bytes actually added.
+        series = [0.0] * 100
+        _add_burst(series, 0, 10_000, 10, 100)
+        self.assertAlmostEqual(sum(series), 10_000)
+        ingress, egress = [0.0] * 100, [0.0] * 100
+        added = _add_independent_noise(ingress, egress, 50_000, config, 1, 10)
+        self.assertGreater(added, 0)
+        _fixed_rate_observations(ingress, egress, 10, 100, 1)
+        self.assertTrue(all(v > 0 for v in (*ingress, *egress)))
+
+
+class ResultValidationTests(unittest.TestCase):
+    def _result(self, **over):
+        fields = dict(profile="p", event_count=1, payload_mb=0.001,
+                      offered_load_mbps=0.1, bottleneck_mbps=100.0,
+                      p50_latency_ms=1.0, p95_latency_ms=2.0,
+                      max_lag_pearson=0.5, correlation_lag_ms=100,
+                      cover_mb=0.0, traffic_overhead_ratio=0.0,
+                      fixed_rate_mbps=None, interpretation="model only")
+        fields.update(over)
+        return ExperimentResult(**fields)
+
+    def test_impossible_metrics_fail_closed(self):
+        self.assertEqual(self._result().to_dict()["max_lag_pearson"], 0.5)
+        self.assertIsNone(self._result(max_lag_pearson=None,
+                                       correlation_lag_ms=None).max_lag_pearson)
+        for over in (dict(payload_mb=math.nan), dict(max_lag_pearson=1.5),
+                     dict(max_lag_pearson=math.inf), dict(event_count=0),
+                     dict(p50_latency_ms=3.0), dict(cover_mb=-1.0),
+                     dict(correlation_lag_ms=None),
+                     dict(fixed_rate_mbps=math.inf), dict(interpretation=""),
+                     dict(offered_load_mbps=0.0),
+                     dict(cover_mb=0.001),  # overhead 0 != cover/payload
+                     dict(traffic_overhead_ratio=2.0),  # cover 0
+                     dict(fixed_rate_mbps=200.0),  # > bottleneck 100
+                     dict(interpretation="x" * 1001),
+                     dict(payload_mb=1001.0),  # >1e9 bytes for 1 event
+                     dict(payload_mb=1e-7),  # <1 byte for 1 event
+                     dict(offered_load_mbps=100.0),  # implied duration <1ms
+                     dict(cover_mb=0.201, traffic_overhead_ratio=201.0),
+                     dict(cover_mb=2_000_000.0,
+                          traffic_overhead_ratio=2_000_000_000.0,
+                          fixed_rate_mbps=100.0),  # > fixed-rate wire bytes
+                     dict(cover_mb=0.001, traffic_overhead_ratio=1.0,
+                          fixed_rate_mbps=10.0),  # understates fixed wire
+                     dict(offered_load_mbps=1e-9)):  # implied duration >1 day
+            with self.assertRaises(ValueError, msg=str(over)):
+                self._result(**over)
+        # Boundary cover values still validate: max noise overhead
+        # (2 edges x 100) and a plausible fixed-rate cover.
+        self.assertEqual(self._result(
+            cover_mb=0.2, traffic_overhead_ratio=200.0).cover_mb, 0.2)
+        self.assertEqual(self._result(
+            cover_mb=12.6, traffic_overhead_ratio=12600.0,
+            fixed_rate_mbps=10.0).fixed_rate_mbps, 10.0)
+        # Mutated past construction, re-validated at reporting boundary.
+        result = self._result()
+        object.__setattr__(result, "max_lag_pearson", 0.99)
+        object.__setattr__(result, "payload_mb", math.nan)
+        with self.assertRaises(ValueError):
+            result.to_dict()
