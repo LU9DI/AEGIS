@@ -10,11 +10,13 @@ Arms, same seed/cell, interleaved with rotating order, AEAD on:
           NOT run here, see B)
   D-hit   discovery + cache hit: local AEAD open, wire_bulk_bytes=0,
           reported separately, never averaged with miss
-  B       Rust current (experiments/native-dataplane/rust): TCP loopback,
-          no loss/retransmission, no impairment interface. Run only if
-          --rust-binary is given (operator host with cargo); otherwise
-          reported NOT_RUN with the exact blocker. Its numbers are never
-          paired against the impaired arms.
+  B       Rust current (experiments/native-dataplane/rust): now speaks
+          the wan-v1 pairable interface (wan_arm_contract.py): same JSON
+          row, --selftest probe, exit-3 NOT_RUN refusal. It still cannot
+          reproduce userspace GE/jitter, so in THIS emulation it stays
+          NOT_RUN (probed if --rust-binary given); it pairs for real
+          under external impairment via wan_two_host_operator.sh /
+          netem (--impair=off). Never paired against impaired arms here.
 
 Impairment: Gilbert-Elliott burst loss (fwd+rev) + asymmetric uniform
 jitter (fwd != rev). Gates per cell (median of per-rep paired ratios):
@@ -105,13 +107,22 @@ def main():
                   f"{p50:.3f} | {p95:.3f} | {vf} | {'PASS' if gate_a else 'FAIL'} | "
                   f"{'PASS' if gate_b else 'FAIL'} |", flush=True)
     if a.rust_binary:
-        out = subprocess.run([a.rust_binary], capture_output=True, text=True, timeout=300)
-        print("B rust-current (TCP loopback, unpaired, no impairment):\n" + out.stdout)
+        sys.path.insert(0, __file__.rsplit("/", 1)[0])
+        from wan_arm_contract import probe_rust, run_b_arm
+        probe = probe_rust(a.rust_binary)
+        print(f"B rust-current: interface probe {probe['status']} "
+              f"({probe.get('reason', 'wan-v1 selftest PASS')}); NOT_RUN in "
+              "userspace GE cells by design -- pair under external netem/WAN "
+              "with wan_two_host_operator.sh (--impair=off).")
+        if probe["status"] == "READY":
+            refusal = run_b_arm(a.rust_binary, "probe", 0, 100, 50, 1 << 20,
+                                16384, impair="userspace")
+            print(f"B userspace-impairment refusal check: {refusal.get('status')} "
+                  "(expected NOT_RUN, no unpaired row emitted)")
     else:
-        print("B rust-current: NOT_RUN (no cargo/rustc in this VM; Rust arm is TCP "
-              "loopback without loss/retransmission or impairment interface, so it "
-              "cannot be paired under GE loss until ported to the datagram harness "
-              "or run on an operator host -- see wan_ablation_operator.sh).")
+        print("B rust-current: NOT_RUN (no --rust-binary; no cargo/rustc in "
+              "this VM. Interface is wan-v1 pairable under external "
+              "impairment -- see wan_two_host_operator.sh).")
     gate_c = all(s["verify_fail"] == 0 for s in summary) and \
         all(s["wire_bulk_bytes"] == 0 for s in summary if s["arm"] == "D-hit")
     print(f"Gate C privacy/integrity: {'PASS' if gate_c else 'FAIL'} "
