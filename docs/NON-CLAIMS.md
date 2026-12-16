@@ -84,7 +84,7 @@ cells), top-1/top-k and false-pairing rates with intervals against the
 | NC-1 | 95% privacy/anonymity | not met (reprovada), not claimed | evaluation below target | pre-registered eval meeting target, independent review |
 | NC-2 | joint/composed privacy | not proven | component results only; collusion/metadata open | composition argument + end-to-end eval |
 | NC-3 | real ZK/STARK | not implemented | `uses_zero_knowledge_proofs: False`; statement-only code | selected construction + DB-free verifier + abort model |
-| NC-4 | durable replay protection | default process-local, resets on restart; opt-in RelayNode replay_state_dir durable (ntor+link peer), mode-0 process-local, rollback reopens window | guard docstrings; test_branding + test_relay_durable_state | default wiring + reviewed window/rollback model |
+| NC-4 | durable replay protection | default process-local, resets on restart; opt-in RelayNode replay_state_dir durable (ntor+link peer), mode-0 process-local, rollback reopens window | guard docstrings; test_branding + test_telescoping | default wiring + reviewed window/rollback model |
 | NC-5 | production readiness | not ready, not audited | README security caveats | protocol/network/independent gates |
 | NC-6 | correlation ≈ 1/N baseline | not claimed | synthetic harness only | full pre-registered grid vs 1/N, independent review |
 
