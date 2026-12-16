@@ -38,6 +38,16 @@ def main():
         rec = run(binary, *common, "--loss-pct=20", "--hops=1", "--mode=recovery")
         assert rec["goodput_mbps"] > base["goodput_mbps"], (base, rec)
         assert rec["drain_ms"] < base["drain_ms"], (base, rec)
+        hop_c = run(binary, *common, "--loss-pct=20", "--hops=1", "--ack=hop")
+        hop_b = run(binary, *common, "--loss-pct=20", "--hops=3", "--ack=hop")
+        for r, links in ((hop_c, 2), (hop_b, 4)):
+            assert r["complete"] == 1 and r["verify_fail"] == 0, r
+            assert r["ack_scope"] == "hop" and r["links"] == links, r
+            assert r["relay_retx"] > 0 and r["relay_verify_fail"] == 0, r
+            assert r["lat_rx_p95_ms"] > 0, r
+        print(f"PASS hop-ack C/B at 20% loss (relay_retx {hop_c['relay_retx']}/"
+              f"{hop_b['relay_retx']}, rx p95 {hop_c['lat_rx_p95_ms']:.0f}/"
+              f"{hop_b['lat_rx_p95_ms']:.0f} ms)")
         print(f"PASS selftest + paired arms (C {c_arm['goodput_mbps']:.1f} vs direct "
               f"{direct['goodput_mbps']:.1f} Mb/s) + recovery>baseline at 20% loss "
               f"({rec['goodput_mbps']:.1f} vs {base['goodput_mbps']:.1f} Mb/s)")

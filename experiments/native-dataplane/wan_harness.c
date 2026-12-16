@@ -59,6 +59,7 @@ static double rng_unit(uint64_t *s) { /* xorshift64* */
 typedef struct {
     double rate_mbps, rtt_ms, loss_pct;
     int hops, mode; /* 0 baseline 1 recovery 2 multipath */
+    int ack_hop; /* 0 end-to-end ACK (default) 1 hop-local ACK via relays */
     long bytes; int frame; uint64_t seed; int impair; int transport; /*0 unix 1 udp*/
 } Cfg;
 static Cfg cfg;
@@ -182,6 +183,7 @@ static void *proxy_thread(void *arg) {
 /* ---- receiver ---- */
 typedef struct {
     int sock, total, hops; unsigned char *seen; long received, dup, verify_fail, bytes_ok;
+    double *rx_lat; int n_rx_lat;
     volatile int stop;
 } Receiver;
 static void *receiver_thread(void *arg) {
@@ -209,7 +211,9 @@ static void *receiver_thread(void *arg) {
         }
         if (!ok) { r->verify_fail++; continue; }
         if (r->seen[seq]) r->dup++;
-        else { r->seen[seq] = 1; r->received++; r->bytes_ok += plen; }
+        else { r->seen[seq] = 1; r->received++; r->bytes_ok += plen;
+               double ts; memcpy(&ts, buf + 16, 8);
+               if (r->rx_lat && ts > 0) r->rx_lat[r->n_rx_lat++] = (now_s() - ts) * 1000.0; }
         /* ACK: cum (first unseen) + 256-bit SACK from cum */
         uint32_t cum = 0; while (cum < (uint32_t)r->total && r->seen[cum]) cum++;
         unsigned char ack[4 + 4 + 128]; memcpy(ack, "ACK1", 4); memcpy(ack + 4, &cum, 4);
@@ -221,7 +225,118 @@ static void *receiver_thread(void *arg) {
     return NULL;
 }
 
-static char unix_paths[16][108]; static int n_unix_paths;
+
+/* ---- hop-local ACK relay (ack_hop mode) ----
+ * One relay per hop between impairment proxies. Relay i peels AEAD
+ * layer (hops-1-i) with full tag verify, buffers the peeled frame
+ * (bounded), ACKs ONLY its upstream link (cum+SACK of frames it has
+ * buffered), and retransmits downstream from its buffer on the
+ * downstream link's SACK/RTO. Downstream ACKs never travel past the
+ * relay: upstream hops/sender never see the downstream SACK bitmap.
+ * The relay still observes prev/next peer, timing, sizes, count and
+ * its own link loss pattern; for hops=1 it sees plaintext. ACKs here
+ * are unauthenticated (harness only; production needs authenticated
+ * ACKs). No anonymity claim. */
+typedef struct {
+    int up_sock, down_sock; Addr down_proxy_addr;
+    int total, hops, layer, frame; double rate_Bps, link_rtt_s; long window, buf_cap_frames;
+    long verify_fail, retx, buffer_drops, dup, acked_down_count;
+    volatile int stop;
+} Relay;
+static void send_ack(int sock, const Addr *dst, const unsigned char *seen, int total) {
+    uint32_t cum = 0; while (cum < (uint32_t)total && seen[cum]) cum++;
+    unsigned char ack[4 + 4 + 128]; memcpy(ack, "ACK1", 4); memcpy(ack + 4, &cum, 4);
+    memset(ack + 8, 0, 128);
+    for (int i = 0; i < 1024 && cum + i < (uint32_t)total; i++)
+        if (seen[cum + i]) ack[8 + i / 8] |= (1 << (i % 8));
+    sendto(sock, ack, sizeof ack, MSG_DONTWAIT, (struct sockaddr *)&dst->ss, dst->len);
+}
+static void *relay_thread(void *arg) {
+    Relay *r = arg;
+    unsigned char buf[MAXPKT], peeled[MAXPKT];
+    unsigned char *seen = calloc(r->total, 1), *acked_down = calloc(r->total, 1), *sent_down = calloc(r->total, 1);
+    unsigned char **buffer = calloc(r->total, sizeof(char *)); int *buffer_len = calloc(r->total, sizeof(int));
+    double *last_send = calloc(r->total, sizeof(double));
+    Addr up_peer; int have_up = 0;
+    long buffered = 0, inflight = 0; int scan = 0;
+    double pace = 4.0 * r->frame, pace_last = now_s();
+    double rto = fmax(2.5 * r->link_rtt_s, 0.050);
+    while (!r->stop) {
+        struct pollfd pf[2] = {{r->up_sock, POLLIN, 0}, {r->down_sock, POLLIN, 0}};
+        if (poll(pf, 2, 1) > 0) {
+            if (pf[0].revents & POLLIN) { /* data from upstream */
+                Addr src; src.len = sizeof src.ss;
+                int n = recvfrom(r->up_sock, buf, sizeof buf, 0, (struct sockaddr *)&src.ss, &src.len);
+                if (n >= HDR) {
+                    up_peer = src; have_up = 1;
+                    uint32_t seq, total, plen;
+                    memcpy(&seq, buf + 4, 4); memcpy(&total, buf + 8, 4); memcpy(&plen, buf + 12, 4);
+                    if ((int)seq < r->total) {
+                        if (seen[seq]) { r->dup++; }
+                        else if (buffered >= r->buf_cap_frames) { r->buffer_drops++; }
+                        else {
+                            unsigned char aad[16]; make_aad(aad, seq, total, plen, r->hops);
+                            int out = aead(0, r->layer, seq, aad, 16, buf + HDR, n - HDR, peeled);
+                            if (out < 0) { r->verify_fail++; }
+                            else {
+                                buffer[seq] = malloc(HDR + out); buffer_len[seq] = HDR + out;
+                                memcpy(buffer[seq], buf, HDR); memcpy(buffer[seq] + HDR, peeled, out);
+                                seen[seq] = 1; buffered++;
+                            }
+                        }
+                        if (seen[seq]) send_ack(r->up_sock, &up_peer, seen, r->total);
+                    }
+                }
+            }
+            if (pf[1].revents & POLLIN) { /* ACK from downstream link only */
+                unsigned char ack[136]; int n;
+                while ((n = recv(r->down_sock, ack, sizeof ack, MSG_DONTWAIT)) > 0) {
+                    if (n < 136 || memcmp(ack, "ACK1", 4)) continue;
+                    uint32_t cum; memcpy(&cum, ack + 4, 4);
+                    for (uint32_t s2 = 0; s2 < cum && s2 < (uint32_t)r->total; s2++)
+                        if (!acked_down[s2] && seen[s2]) { acked_down[s2] = 1; r->acked_down_count++; inflight -= r->frame; buffered--; free(buffer[s2]); buffer[s2] = NULL; }
+                    for (int b = 0; b < 1024 && cum + b < (uint32_t)r->total; b++)
+                        if ((ack[8 + b / 8] >> (b % 8)) & 1) {
+                            uint32_t s2 = cum + b;
+                            if (!acked_down[s2] && seen[s2]) { acked_down[s2] = 1; r->acked_down_count++; inflight -= r->frame; buffered--; free(buffer[s2]); buffer[s2] = NULL; }
+                        }
+                }
+            }
+        }
+        if (inflight < 0) inflight = 0;
+        double t = now_s();
+        pace += (t - pace_last) * r->rate_Bps; pace_last = t;
+        double cap = fmax(4.0 * r->frame, r->rate_Bps * 0.004); if (pace > cap) pace = cap;
+        int progress = 1;
+        while (progress) {
+            progress = 0; t = now_s();
+            int cand = -1, is_retx = 0;
+            while (scan < r->total && acked_down[scan]) scan++;
+            for (int s2 = scan; s2 < r->total; s2++) {
+                if (acked_down[s2] || !sent_down[s2] || !buffer[s2]) continue;
+                double age = t - last_send[s2]; int later = 0;
+                for (int s3 = s2 + 1; s3 < r->total && s3 < s2 + 64 && later < 3; s3++) if (acked_down[s3]) later++;
+                if (age >= rto || (later >= 3 && age >= r->link_rtt_s * 1.5)) { cand = s2; is_retx = 1; break; }
+            }
+            if (cand < 0 && inflight + r->frame <= r->window)
+                for (int s2 = scan; s2 < r->total; s2++)
+                    if (seen[s2] && buffer[s2] && !sent_down[s2] && !acked_down[s2]) { cand = s2; break; }
+            if (cand < 0) break;
+            if (pace < (is_retx ? r->frame / 2 : r->frame)) break;
+            int rc = sendto(r->down_sock, buffer[cand], buffer_len[cand], MSG_DONTWAIT,
+                            (struct sockaddr *)&r->down_proxy_addr.ss, r->down_proxy_addr.len);
+            if (rc < 0 && errno == EAGAIN) break;
+            if (rc < 0) break;
+            pace -= buffer_len[cand];
+            if (is_retx) r->retx++; else { sent_down[cand] = 1; inflight += r->frame; }
+            last_send[cand] = t; progress = 1;
+        }
+        (void)have_up;
+    }
+    return NULL;
+}
+
+static char unix_paths[32][108]; static int n_unix_paths;
 static int bind_addr(const char *role, Addr *addr) {
     int bufsz = 8 * 1024 * 1024;
     if (cfg.transport == 1) {
@@ -292,6 +407,8 @@ int main(int argc, char **argv) {
         else if (!strncmp(argv[i], "--frame=", 8)) cfg.frame = atoi(argv[i] + 8);
         else if (!strncmp(argv[i], "--seed=", 7)) cfg.seed = strtoull(argv[i] + 7, NULL, 10);
         else if (!strcmp(argv[i], "--impair=off")) cfg.impair = 0;
+        else if (!strcmp(argv[i], "--ack=hop")) cfg.ack_hop = 1;
+        else if (!strcmp(argv[i], "--ack=e2e")) cfg.ack_hop = 0;
         else if (!strcmp(argv[i], "--transport=udp")) cfg.transport = 1;
         else if (!strcmp(argv[i], "--transport=unix")) cfg.transport = 0;
         else if (!strncmp(argv[i], "--mode=", 7)) {
@@ -307,26 +424,55 @@ int main(int argc, char **argv) {
     long window = (long)(bdp * 1.25 > 4.0 * cfg.frame ? bdp * 1.25 : 4.0 * cfg.frame);
     if (window > 16L * 1024 * 1024) window = 16L * 1024 * 1024;
 
+    if (cfg.ack_hop && (cfg.hops < 1 || cfg.hops > 3 || cfg.mode != 1)) {
+        fprintf(stderr, "--ack=hop requires --hops=1..3 and --mode=recovery\n"); return 2;
+    }
+    int nlinks = cfg.ack_hop ? cfg.hops + 1 : npaths;
+    /* Per-link loss compounded to the paired end-to-end loss; per-link
+       delay splits the paired RTT. Each link is shaped at full rate. */
+    double link_loss = cfg.ack_hop ? 1.0 - pow(1.0 - cfg.loss_pct / 100.0, 1.0 / nlinks)
+                                   : cfg.loss_pct / 100.0;
     Addr recv_addr;
-    Receiver rx = {.total = total, .hops = cfg.hops, .seen = calloc(total, 1)};
+    Receiver rx = {.total = total, .hops = cfg.ack_hop ? 0 : cfg.hops, .seen = calloc(total, 1),
+                   .rx_lat = calloc(total, sizeof(double))};
     rx.sock = bind_addr("rx", &recv_addr);
     pthread_t rx_th; pthread_create(&rx_th, NULL, receiver_thread, &rx);
 
-    Proxy proxies[2]; pthread_t px_th[2]; int sender_sock[2]; Addr proxy_addr[2];
-    for (int i = 0; i < npaths; i++) {
+    Relay relays[3]; pthread_t rl_th[3]; Addr relay_up_addr[3];
+    for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) {
+        memset(&relays[i], 0, sizeof(Relay));
+        char role[16]; snprintf(role, sizeof role, "rl%d-up", i);
+        relays[i].up_sock = bind_addr(role, &relay_up_addr[i]);
+        Addr tmp; snprintf(role, sizeof role, "rl%d-dn", i);
+        relays[i].down_sock = bind_addr(role, &tmp);
+        relays[i].total = total; relays[i].hops = cfg.hops;
+        relays[i].layer = cfg.hops - 1 - i; relays[i].frame = cfg.frame;
+        relays[i].rate_Bps = rate_Bps;
+        relays[i].link_rtt_s = cfg.rtt_ms / 1000.0 / nlinks;
+        relays[i].window = window;
+        relays[i].buf_cap_frames = window / cfg.frame + 64;
+    }
+    Proxy proxies[4]; pthread_t px_th[4]; int sender_sock[2]; Addr proxy_addr[4];
+    for (int i = 0; i < nlinks; i++) {
         memset(&proxies[i], 0, sizeof(Proxy));
         char role[16]; snprintf(role, sizeof role, "px%d-in", i);
         proxies[i].in_sock = bind_addr(role, &proxy_addr[i]);
         Addr tmp; snprintf(role, sizeof role, "px%d-out", i);
         proxies[i].out_sock = bind_addr(role, &tmp);
-        proxies[i].recv_addr = recv_addr;
-        proxies[i].rate_Bps = rate_Bps / npaths;
-        proxies[i].delay_s = cfg.rtt_ms / 2000.0;
-        proxies[i].loss = cfg.loss_pct / 100.0;
+        proxies[i].recv_addr = (cfg.ack_hop && i < cfg.hops) ? relay_up_addr[i] : recv_addr;
+        proxies[i].rate_Bps = cfg.ack_hop ? rate_Bps : rate_Bps / npaths;
+        proxies[i].delay_s = cfg.rtt_ms / 2000.0 / (cfg.ack_hop ? nlinks : 1);
+        proxies[i].loss = link_loss;
         proxies[i].rng_fwd = cfg.seed * 2654435761ULL + 1 + i * 999983ULL;
         proxies[i].rng_rev = cfg.seed * 40503ULL + 7 + i * 99991ULL;
         proxies[i].queue_cap = (long)(bdp * 4 / npaths) + 1024 * 1024;
         pthread_create(&px_th[i], NULL, proxy_thread, &proxies[i]);
+    }
+    for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) {
+        relays[i].down_proxy_addr = proxy_addr[i + 1];
+        pthread_create(&rl_th[i], NULL, relay_thread, &relays[i]);
+    }
+    for (int i = 0; i < npaths; i++) {
         Addr sa; char srole[16]; snprintf(srole, sizeof srole, "tx%d", i); sender_sock[i] = bind_addr(srole, &sa);
     }
 
@@ -343,7 +489,7 @@ int main(int argc, char **argv) {
     double cpu0 = cpu_s(), t0 = now_s(), last_new_sent = t0, deadline = t0 + 120;
     unsigned char plain[MAXPKT], tmp1[MAXPKT], tmp2[MAXPKT];
 
-    while (acked_count < total && now_s() < deadline) {
+    while (!(acked_count == total && rx.received == total) && now_s() < deadline) {
         double t = now_s();
         /* pacing refill */
         if (cfg.mode != 0) {
@@ -418,7 +564,7 @@ int main(int argc, char **argv) {
                 memcpy(sealed[cand] + HDR, cur, curlen);
                 sealed_len[cand] = HDR + curlen;
             }
-            double ts = now_s(); memcpy(sealed[cand] + 16, &ts, 8);
+            if (!is_retx) { double ts = now_s(); memcpy(sealed[cand] + 16, &ts, 8); } /* header ts = first send; rx_lat is first-send->arrival */
             int src_rc = sendto(sender_sock[path], sealed[cand], sealed_len[cand], MSG_DONTWAIT,
                    (struct sockaddr *)&proxy_addr[path].ss, proxy_addr[path].len);
             if (src_rc < 0 && errno == EAGAIN) break; /* retry next loop */
@@ -432,14 +578,22 @@ int main(int argc, char **argv) {
         }
     }
     double wall = now_s() - t0, cpu = cpu_s() - cpu0;
-    int complete = acked_count == total;
+    int complete = acked_count == total && rx.received == total;
     { struct timespec ts={0,20000000}; nanosleep(&ts,NULL); }
-    rx.stop = 1; for (int i = 0; i < npaths; i++) proxies[i].stop = 1;
+    rx.stop = 1; for (int i = 0; i < nlinks; i++) proxies[i].stop = 1;
+    for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) relays[i].stop = 1;
     pthread_join(rx_th, NULL);
-    for (int i = 0; i < npaths; i++) pthread_join(px_th[i], NULL);
+    for (int i = 0; i < nlinks; i++) pthread_join(px_th[i], NULL);
+    for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) pthread_join(rl_th[i], NULL);
     qsort(lat, nlat, sizeof(double), cmp_double);
     long drop_loss = 0, drop_tail = 0, ack_drop = 0;
-    for (int i = 0; i < npaths; i++) {
+    long relay_retx = 0, relay_vfail = 0, relay_buf_drops = 0;
+    for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) {
+        relay_retx += relays[i].retx; relay_vfail += relays[i].verify_fail;
+        relay_buf_drops += relays[i].buffer_drops;
+    }
+    qsort(rx.rx_lat, rx.n_rx_lat, sizeof(double), cmp_double);
+    for (int i = 0; i < nlinks; i++) {
         drop_loss += proxies[i].fwd_drop_loss; drop_tail += proxies[i].fwd_drop_tail;
         ack_drop += proxies[i].rev_drop_loss;
     }
@@ -448,15 +602,22 @@ int main(int argc, char **argv) {
            "\"impair\":\"%s\",\"transport\":\"%s\",\"bytes\":%ld,\"frames\":%d,\"complete\":%d,\"wall_s\":%.3f,"
            "\"goodput_mbps\":%.2f,\"window_bytes\":%ld,\"bdp_bytes\":%.0f,\"retx\":%ld,"
            "\"sent_pkts\":%ld,\"drop_loss\":%ld,\"drop_tail\":%ld,\"ack_drop\":%ld,"
-           "\"dup\":%ld,\"verify_fail\":%ld,\"lat_p50_ms\":%.2f,\"lat_p95_ms\":%.2f,"
+           "\"dup\":%ld,\"verify_fail\":%ld,\"ack_scope\":\"%s\",\"links\":%d,"
+           "\"per_link_loss_pct\":%.3f,\"relay_retx\":%ld,\"relay_verify_fail\":%ld,"
+           "\"relay_buffer_drops\":%ld,\"lat_rx_p50_ms\":%.2f,\"lat_rx_p95_ms\":%.2f,"
+           "\"lat_rx_p99_ms\":%.2f,\"lat_p50_ms\":%.2f,\"lat_p95_ms\":%.2f,"
            "\"lat_p99_ms\":%.2f,\"drain_ms\":%.1f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu}\n",
            cfg.rate_mbps, cfg.rtt_ms, cfg.loss_pct, cfg.hops, mode_name,
            cfg.impair ? "userspace-proxy" : "off-external-netem", cfg.transport ? "udp-ip" : "unix-dgram", cfg.bytes, total, complete,
            wall, cfg.bytes * 8.0 / wall / 1e6, window, bdp, retx, sent_pkts,
-           drop_loss, drop_tail, ack_drop, rx.dup, rx.verify_fail,
+           drop_loss, drop_tail, ack_drop, rx.dup, rx.verify_fail + relay_vfail,
+           cfg.ack_hop ? "hop" : "e2e", nlinks, link_loss * 100.0,
+           relay_retx, relay_vfail, relay_buf_drops,
+           pct(rx.rx_lat, rx.n_rx_lat, 0.50), pct(rx.rx_lat, rx.n_rx_lat, 0.95),
+           pct(rx.rx_lat, rx.n_rx_lat, 0.99),
            pct(lat, nlat, 0.50), pct(lat, nlat, 0.95), pct(lat, nlat, 0.99),
            (t0 + wall - last_new_sent) * 1000.0, wall > 0 ? cpu / wall * 100.0 : 0,
            (unsigned long long)cfg.seed);
     for (int i = 0; i < n_unix_paths; i++) unlink(unix_paths[i]);
-    return complete && rx.verify_fail == 0 ? 0 : 1;
+    return complete && rx.verify_fail == 0 && relay_vfail == 0 ? 0 : 1;
 }
