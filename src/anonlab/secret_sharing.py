@@ -22,6 +22,11 @@ from . import __version__
 _DEFAULT_CHUNK_SIZE = 4096
 _MAX_CHUNK_SIZE = 1024 * 1024
 _MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
+# Reorder matching is quadratic in chunk_count (every A chunk is XORed and
+# hashed against every B chunk); bound total candidate-pair bytes so a
+# crafted manifest/share set cannot amplify a small input into unbounded
+# CPU work. Legitimate sets above the budget fail closed, never silently.
+_MAX_REORDER_PAIR_BYTES = 256 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,9 +226,34 @@ def reconstruct_payload_reordered(
                    or not re.fullmatch(r"[0-9a-f]{64}", digest)
                    for digest in manifest.chunk_sha256)):
         raise ValueError("manifest has no valid per-chunk digests for reordering")
+    # Validate every bound reconstruct_payload enforces BEFORE the
+    # quadratic matching loop: otherwise oversized/mismatched chunks are
+    # XORed and hashed pairwise long before the delegate rejects them.
+    for name, value in (("original_length", manifest.original_length),
+                        ("chunk_size", manifest.chunk_size)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"manifest {name} must be an integer")
+    if not 0 <= manifest.original_length <= _MAX_PAYLOAD_BYTES:
+        raise ValueError("manifest original_length is outside the configured research limit")
+    if not 1 <= manifest.chunk_size <= _MAX_CHUNK_SIZE:
+        raise ValueError(f"manifest chunk_size must be within 1..{_MAX_CHUNK_SIZE}")
+    expected_count = (manifest.original_length + manifest.chunk_size - 1) // manifest.chunk_size
+    if expected_count != manifest.chunk_count:
+        raise ValueError("manifest length/chunk-count mismatch")
+    for share in (share_a, share_b):
+        if not isinstance(share.chunk_size, int) or isinstance(share.chunk_size, bool) \
+                or share.chunk_size != manifest.chunk_size:
+            raise ValueError("share chunk sizes do not match manifest")
+        if not isinstance(share.chunks, tuple) or not all(
+                isinstance(chunk, bytes) and len(chunk) == manifest.chunk_size
+                for chunk in share.chunks):
+            raise ValueError("share chunks must be a tuple of chunk_size bytes")
     if len(share_a.chunks) != manifest.chunk_count or \
             len(share_b.chunks) != manifest.chunk_count:
         raise ValueError("share count does not match manifest")
+    if manifest.chunk_count * manifest.chunk_count * manifest.chunk_size \
+            > _MAX_REORDER_PAIR_BYTES:
+        raise ValueError("reordered reconstruction exceeds the candidate-pair work budget")
     used_a: set[int] = set()
     used_b: set[int] = set()
     ordered_a: list[bytes] = []
@@ -239,6 +269,10 @@ def reconstruct_payload_reordered(
                 plain = bytes(x ^ y for x, y in zip(a, b))
                 if hmac.compare_digest(hashlib.sha256(plain).hexdigest(), digest):
                     matches.append((i, j))
+                    if len(matches) > 1:
+                        break
+                if len(matches) > 1:
+                    break
         # A pair is usable only if it is the unique match for this chunk
         # and neither side was already consumed.
         if len(matches) != 1:
