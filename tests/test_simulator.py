@@ -82,6 +82,11 @@ class SimulatorTests(unittest.TestCase):
             {"bin_ms": 10**30},
             {"max_correlation_lag_ms": 10**12},
             {"bin_ms": 1, "max_correlation_lag_ms": 3_600_000},  # lag bins
+            # Bins/lags in caps individually, but lags x bins Pearson
+            # work (~17B pairs) would run for hours.
+            {"duration_s": 86_400, "bin_ms": 100,
+             "max_correlation_lag_ms": 1_000_000,
+             "request_rate_per_s": 0.001},
         ):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):

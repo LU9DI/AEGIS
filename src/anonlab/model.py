@@ -140,6 +140,12 @@ MAX_BIN_MS = 86_400_000
 MAX_OBSERVATION_BINS = 2_000_000
 MAX_CORRELATION_LAG_MS = 3_600_000
 MAX_CORRELATION_LAG_BINS = 100_000
+# Observation bins and lag bins are capped individually, but the
+# correlation scan costs O(lags x bins) Pearson passes: in-caps values
+# (2M bins x 200k lags) would run for days. 250M bin-lag pairs keeps
+# generous research configs (1 h at 10 ms bins, +/-3 s lag = 217M)
+# while bounding the scan to minutes, not days.
+MAX_CORRELATION_WORK = 250_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +188,11 @@ class ExperimentConfig:
                 f"max_correlation_lag_ms must be <= {MAX_CORRELATION_LAG_MS}")
         if self.max_correlation_lag_ms // self.bin_ms > MAX_CORRELATION_LAG_BINS:
             raise ValueError("correlation lag exceeds the configured bin limit")
+        observation_bins = math.ceil(
+            (float(self.duration_s) * 1000.0 + 10_000.0) / self.bin_ms)
+        lag_count = 2 * (self.max_correlation_lag_ms // self.bin_ms) + 1
+        if lag_count * observation_bins > MAX_CORRELATION_WORK:
+            raise ValueError("correlation scan exceeds the configured work limit")
 
 
 @dataclass(frozen=True, slots=True)
