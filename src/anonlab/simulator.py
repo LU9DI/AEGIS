@@ -272,6 +272,13 @@ def simulate_profile(
             raise ValueError("workload exceeds the configured flow limit")
         if any(b.start_ms < a.start_ms for a, b in zip(flows, flows[1:])):
             raise ValueError("flows must be in chronological start_ms order")
+        # A flow starting at/after the observation window is counted in
+        # payload/offered-load/latency but its ingress burst lands past
+        # the series (or in the tail, where no noise is modeled), so the
+        # correlation silently describes a different workload than the
+        # one reported. generate_workload only emits start < duration.
+        if flows and flows[-1].start_ms >= config.duration_s * 1000.0:
+            raise ValueError("flows must start within the observation window")
         flows = list(flows)
     if not flows:
         raise ValueError("workload is empty; increase duration or request_rate_per_s")

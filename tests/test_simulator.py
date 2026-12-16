@@ -167,6 +167,20 @@ class SimulatorTests(unittest.TestCase):
         result = simulate_profile(DIRECT, config, flows=(early, early, late))
         self.assertEqual(result.event_count, 3)
 
+    def test_flow_outside_observation_window_fails_closed(self) -> None:
+        # A 60 s flow in a 10 s window was counted in payload/offered
+        # load yet invisible to the ingress series (corr None): the
+        # reported workload and the correlated workload diverged.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        for start in (10_000.0, 15_000.0, 60_000.0):
+            with self.subTest(start=start):
+                with self.assertRaises(ValueError):
+                    simulate_profile(DIRECT, config,
+                                     flows=[Flow(start, 3_000_000)])
+        result = simulate_profile(DIRECT, config,
+                                  flows=[Flow(9_999.0, 3_000_000)])
+        self.assertEqual(result.event_count, 1)
+
     def test_non_finite_model_numbers_fail_closed(self) -> None:
         # NaN comparisons are all False, so range checks alone accepted
         # NaN/inf: inf duration/rate makes generate_workload loop forever
