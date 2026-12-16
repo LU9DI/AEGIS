@@ -1706,6 +1706,33 @@ class NonLoopbackProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(batched["window_update_commands_approx"],
                         base["window_update_commands_approx"])
 
+    def test_stage_decomposition_bulk_reduces_frames_and_barriers(self) -> None:
+        batched = stage_decomposition(4 * 1024 * 1024, PROFILES["batched"])
+        bulk = stage_decomposition(4 * 1024 * 1024, PROFILES["bulk"])
+        self.assertEqual(bulk["response_events"], 16)
+        self.assertLess(bulk["aead_operations_approx"],
+                        batched["aead_operations_approx"])
+        self.assertEqual(bulk["write_ack_barrier_rounds_sliding"], 1)
+        self.assertGreater(batched["write_ack_barrier_rounds_batch"], 1)
+        # Bulk stays inside the hard protocol caps it relies on.
+        self.assertLessEqual(PROFILES["bulk"]["stream_chunk_bytes"], 256 * 1024)
+        self.assertLessEqual(PROFILES["bulk"]["max_stream_window_bytes"],
+                             4 * 1024 * 1024)
+        self.assertLessEqual(PROFILES["bulk"]["pipeline_depth"], 4)
+
+    async def test_paired_benchmark_bulk_sliding_window_integrity(self) -> None:
+        # 2 MiB at 256 KiB/write and depth 4 forces sliding-window refill;
+        # echo equality proves destination-write order is payload order.
+        report = await run_paired_benchmark(
+            trials=2, payload_bytes=2 * 1024 * 1024, probe_count=2,
+            profiles=("batched", "bulk"))
+        for arm in ("direct", "aegis:batched", "aegis:bulk"):
+            summary = report["summaries"][arm]
+            self.assertEqual(summary["trials_ok"], 2, arm)
+            self.assertTrue(summary["integrity_verified_all"], arm)
+            self.assertGreater(summary["process_cpu_ms"]["median"], 0, arm)
+        self.assertIsNotNone(report["ratios"]["profile_delta_percent"])
+
     async def test_paired_benchmark_loopback_and_non_loopback_bind(self) -> None:
         for kwargs, tier in (
                 ({}, "loopback"),

@@ -2063,16 +2063,45 @@ class DuplexCircuitStream:
 
         written = 0
         async with self._write_lock:
-            for batch_start in range(0, len(data), chunk_bytes * max_in_flight):
-                batch_end = min(len(data), batch_start + chunk_bytes * max_in_flight)
-                payloads = [
-                    data[offset:min(offset + chunk_bytes, batch_end)]
-                    for offset in range(batch_start, batch_end, chunk_bytes)
-                ]
-                replies = await self._client._send_duplex_write_batch(self, payloads)
-                for payload, reply in zip(payloads, replies, strict=True):
-                    self._validate_write_ack(payload, reply)
+            if self._client.fair_write_scheduling:
+                # The fair scheduler owns cross-stream ordering; keep the
+                # batch-barrier submission it was measured with.
+                for batch_start in range(0, len(data), chunk_bytes * max_in_flight):
+                    batch_end = min(len(data), batch_start + chunk_bytes * max_in_flight)
+                    payloads = [
+                        data[offset:min(offset + chunk_bytes, batch_end)]
+                        for offset in range(batch_start, batch_end, chunk_bytes)
+                    ]
+                    replies = await self._client._send_duplex_write_batch(self, payloads)
+                    for payload, reply in zip(payloads, replies, strict=True):
+                        self._validate_write_ack(payload, reply)
+                        written += len(payload)
+                return written
+            # Sliding window: refill one WRITE as each ACK returns instead of
+            # barrier-waiting for a whole batch. Sends happen sequentially
+            # from this coroutine, so command (and destination-write) order
+            # is payload order; at most max_in_flight commands are unacked,
+            # which is exactly the relay-side in-flight cap. ACKs are
+            # validated in submission order.
+            pending: deque[tuple[bytes, Any]] = deque()
+            offset = 0
+            try:
+                while offset < len(data) or pending:
+                    while offset < len(data) and len(pending) < max_in_flight:
+                        payload = data[offset:offset + chunk_bytes]
+                        offset += len(payload)
+                        records = await self._client._dispatch_duplex_writes_direct(
+                            self, [payload])
+                        pending.append((payload, records))
+                    payload, records = pending.popleft()
+                    replies = await self._client._await_duplex_write_acks(records)
+                    self._validate_write_ack(payload, replies[0])
                     written += len(payload)
+            except BaseException:
+                # Unacked commands may still be on the circuit; fail closed
+                # rather than leave replies unmatched for the reader loop.
+                await self._client.close()
+                raise
         return written
 
     async def read_chunk(self) -> bytes:
@@ -2678,6 +2707,21 @@ class TelescopingClient:
         the circuit send lock. The complete batch is queued in order, one drain is
         awaited, and individual authenticated ACKs may then arrive in any order.
         """
+        records, metrics = await self._dispatch_duplex_writes_direct(
+            stream, payloads, collect_metrics=True)
+        return await self._await_duplex_write_acks(
+            records, timeout=timeout, metrics=metrics)
+
+    async def _dispatch_duplex_writes_direct(
+        self, stream: DuplexCircuitStream, payloads: list[bytes],
+        *, collect_metrics: bool = False,
+    ) -> Any:
+        """Queue WRITE frames in order; return ACK-correlation records.
+
+        Split from the ACK wait so write_pipelined can run a sliding window
+        (refill on each ACK) instead of a batch barrier, under the same
+        in-flight bound the relays enforce.
+        """
         if not 1 <= len(payloads) <= MAX_PIPELINE_DEPTH:
             raise ValueError(f"write batch must contain 1..{MAX_PIPELINE_DEPTH} commands")
         for payload in payloads:
@@ -2732,7 +2776,13 @@ class TelescopingClient:
                 self._touch_activity()
                 if self.collect_write_metrics:
                     drain_started_ns = time.perf_counter_ns()
-                await self._writer.drain()
+                # Backpressure only when the transport buffer is actually
+                # large: unacked WRITEs are already bounded by the relay
+                # in-flight cap, so an unconditional drain() per dispatch
+                # just adds a scheduling round-trip per chunk.
+                transport = self._writer.transport
+                if transport is None or transport.get_write_buffer_size() > 1024 * 1024:
+                    await self._writer.drain()
                 if self.collect_write_metrics:
                     drain_finished_ns = time.perf_counter_ns()
             except Exception:
@@ -2743,6 +2793,25 @@ class TelescopingClient:
                 await self._close_unlocked()
                 raise
 
+        metrics = {
+            "batch_started_ns": batch_started_ns,
+            "lock_acquired_ns": lock_acquired_ns,
+            "encode_started_ns": encode_started_ns,
+            "encode_finished_ns": encode_finished_ns,
+            "drain_started_ns": drain_started_ns,
+            "drain_finished_ns": drain_finished_ns,
+            "commands": len(payloads),
+            "bytes": sum(len(payload) for payload in payloads),
+        }
+        if collect_metrics:
+            return records, metrics
+        return records
+
+    async def _await_duplex_write_acks(
+        self, records: list, *, timeout: float = 10.0,
+        metrics: dict[str, int] | None = None,
+    ) -> list[bytes]:
+        """Await and decode authenticated ACKs for dispatched WRITEs."""
         try:
             ack_wait_started_ns = time.perf_counter_ns() if self.collect_write_metrics else 0
             envelopes = await asyncio.wait_for(
@@ -2762,19 +2831,19 @@ class TelescopingClient:
                 responses.append(response)
             await self._check_after_stream_response()
             self._touch_activity()
-            if self.collect_write_metrics:
+            if self.collect_write_metrics and metrics is not None:
                 decode_finished_ns = time.perf_counter_ns()
                 self._record_write_metric({
                     "event": "write_batch",
                     "scheduler": "baseline",
-                    "commands": len(payloads),
-                    "bytes": sum(len(payload) for payload in payloads),
-                    "lock_wait_ms": (lock_acquired_ns - batch_started_ns) / 1_000_000,
-                    "frame_prepare_ms": (encode_finished_ns - encode_started_ns) / 1_000_000,
-                    "socket_drain_ms": (drain_finished_ns - drain_started_ns) / 1_000_000,
+                    "commands": metrics["commands"],
+                    "bytes": metrics["bytes"],
+                    "lock_wait_ms": (metrics["lock_acquired_ns"] - metrics["batch_started_ns"]) / 1_000_000,
+                    "frame_prepare_ms": (metrics["encode_finished_ns"] - metrics["encode_started_ns"]) / 1_000_000,
+                    "socket_drain_ms": (metrics["drain_finished_ns"] - metrics["drain_started_ns"]) / 1_000_000,
                     "response_wait_ms": (ack_wait_finished_ns - ack_wait_started_ns) / 1_000_000,
                     "response_decode_ms": (decode_finished_ns - decode_started_ns) / 1_000_000,
-                    "total_ms": (decode_finished_ns - batch_started_ns) / 1_000_000,
+                    "total_ms": (decode_finished_ns - metrics["batch_started_ns"]) / 1_000_000,
                 })
             return responses
         except Exception:

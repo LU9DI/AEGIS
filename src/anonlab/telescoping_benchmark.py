@@ -10,6 +10,7 @@ from .cli import write_output_text
 
 import argparse
 import asyncio
+import contextlib
 import hashlib
 import json
 import math
@@ -394,6 +395,20 @@ PROFILES: dict[str, dict[str, int]] = {
         "write_chunk_bytes": 256 * 1024,
         "pipeline_depth": 2,
     },
+    # Opt-in bulk-transfer profile: largest permitted stream chunk, the
+    # 4 MiB window cap and a full-depth (relay-capped) write pipeline with
+    # sliding-window ACK refill. Costs up to ~4 MiB of stream window per
+    # stream plus 256 KiB head-of-line granularity, so it is for measured
+    # bulk paths, not the interactive default. All circuit endpoints must
+    # run the same profile (sizes are config, not negotiated).
+    "bulk": {
+        "stream_chunk_bytes": 256 * 1024,
+        "initial_stream_window_bytes": 1024 * 1024,
+        "max_stream_window_bytes": 4 * 1024 * 1024,
+        "window_update_batch_bytes": 1024 * 1024,
+        "write_chunk_bytes": 256 * 1024,
+        "pipeline_depth": 4,
+    },
 }
 
 
@@ -437,6 +452,11 @@ def stage_decomposition(payload_bytes: int, profile: dict[str, int],
         # Each event/write is sealed+opened once per hop (plus client).
         "aead_operations_approx": (events + writes + window_updates) * hops * 2,
         "credit_stall_points_approx": window_updates,
+        # Write ACK rounds: batch-barrier submission waits for a whole
+        # pipeline batch per round; sliding-window refill waits once.
+        "write_ack_barrier_rounds_batch": math.ceil(
+            writes / max(1, profile.get("pipeline_depth", 1))),
+        "write_ack_barrier_rounds_sliding": 1,
         "note": "Counts are deterministic from config; wall-time attribution "
                 "needs the paired measurement, not this table alone.",
     }
@@ -538,6 +558,7 @@ async def _direct_trial(destination: tuple[str, int], payload: bytes,
             assert got == probe
             probes.append((time.perf_counter_ns() - t0) / 1e6)
         t0 = time.perf_counter_ns()
+        cpu0 = time.process_time_ns()
         writer.write(payload)
         await writer.drain()
         writer.write_eof()
@@ -546,6 +567,7 @@ async def _direct_trial(destination: tuple[str, int], payload: bytes,
             received.extend(chunk)
         bulk_ms = (time.perf_counter_ns() - t0) / 1e6
         return {"setup_ms": setup_ms, "bulk_ms": bulk_ms,
+                "process_cpu_ms": (time.process_time_ns() - cpu0) / 1e6,
                 "goodput_mbps": len(payload) * 8 / (bulk_ms / 1000) / 1e6,
                 "probe_rtt_ms": probes,
                 "integrity_verified": bytes(received) == payload,
@@ -586,6 +608,7 @@ async def _aegis_trial(descriptors: list[RelayDescriptor],
             assert bytes(got) == probe
             probes.append((time.perf_counter_ns() - t0) / 1e6)
         t0 = time.perf_counter_ns()
+        cpu0 = time.process_time_ns()
         write_task = asyncio.create_task(stream.write_pipelined(
             payload, chunk_bytes=profile["write_chunk_bytes"],
             max_in_flight=profile["pipeline_depth"]))
@@ -596,15 +619,24 @@ async def _aegis_trial(descriptors: list[RelayDescriptor],
 
         finish = asyncio.create_task(_finish_write())
         received = bytearray()
-        while True:
-            chunk = await asyncio.wait_for(stream.read_chunk(), timeout=60)
-            if not chunk:
-                break
-            received.extend(chunk)
-        await finish
+        try:
+            while True:
+                chunk = await asyncio.wait_for(stream.read_chunk(), timeout=60)
+                if not chunk:
+                    break
+                received.extend(chunk)
+                if finish.done() and finish.exception() is not None:
+                    raise finish.exception()  # type: ignore[misc]
+            await finish
+        except BaseException:
+            finish.cancel()
+            with contextlib.suppress(BaseException):
+                await finish
+            raise
         bulk_ms = (time.perf_counter_ns() - t0) / 1e6
         await stream.close()
         return {"setup_ms": setup_ms, "bulk_ms": bulk_ms,
+                "process_cpu_ms": (time.process_time_ns() - cpu0) / 1e6,
                 "goodput_mbps": len(payload) * 8 / (bulk_ms / 1000) / 1e6,
                 "probe_rtt_ms": probes,
                 "integrity_verified": bytes(received) == payload,
@@ -721,6 +753,8 @@ async def run_paired_benchmark(
                 r["integrity_verified"] for r in ok_rows),
             "goodput_mbps": _summary([r["goodput_mbps"] for r in ok_rows]),
             "bulk_ms": _summary([r["bulk_ms"] for r in ok_rows]),
+            "process_cpu_ms": _summary(
+                [r["process_cpu_ms"] for r in ok_rows if "process_cpu_ms" in r]),
             "setup_ms": _summary([r["setup_ms"] for r in ok_rows]),
             "probe_rtt_ms": _summary(probes),
         }
@@ -779,6 +813,8 @@ def wan_benchmark_main() -> None:
     parser.add_argument("--profile", choices=sorted(PROFILES), default="batched")
     parser.add_argument("--compare-profiles", action="store_true",
                         help="run baseline and batched AEGIS arms plus direct")
+    parser.add_argument("--compare-bulk", action="store_true",
+                        help="run batched and bulk AEGIS arms plus direct")
     parser.add_argument("--tcp-congestion", default=None,
                         help="e.g. bbr (attempted; reported if kernel lacks it)")
     parser.add_argument("--descriptors", type=Path,
@@ -805,7 +841,11 @@ def wan_benchmark_main() -> None:
         raw = json.loads(args.descriptors.read_text(encoding="utf-8"))
         descriptors = [descriptor_from_public_dict(
             item, allow_non_loopback=args.allow_non_loopback) for item in raw]
-    profiles = ("baseline", "batched") if args.compare_profiles else (args.profile,)
+    if args.compare_profiles and args.compare_bulk:
+        parser.error("--compare-profiles and --compare-bulk are exclusive")
+    profiles = (("baseline", "batched") if args.compare_profiles
+                else ("batched", "bulk") if args.compare_bulk
+                else (args.profile,))
     try:
         report = asyncio.run(run_paired_benchmark(
             bind_host=args.bind_host, trials=args.trials,
