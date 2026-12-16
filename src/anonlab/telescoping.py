@@ -39,7 +39,9 @@ from .ntor_experiment import (
     relay_respond,
 )
 from .directory import _validate_ed25519_public_key
-from .onion_protocol import MAX_FRAME_BYTES, frame, open_sealed, seal
+from pathlib import Path
+
+from .onion_protocol import MAX_FRAME_BYTES, _DurableReplayLog, frame, open_sealed, seal
 
 BOOTSTRAP_CREATE = b"C"
 BOOTSTRAP_CREATED = b"c"
@@ -301,7 +303,15 @@ class LinkReplayGuard:
     for why that is safe for mode 0 and would not be for mode 1); peer
     tokens are never evicted or expired in-process. Both quotas fail
     closed when full: no live token is ever evicted to admit a new hello.
-    State is process-local and resets on restart.
+    Default state is process-local and resets on restart (NC-4). With
+    opt-in ``state_path`` peer (mode-1/2) tokens persist as
+    domain-separated hashes and survive restart/overlap, fail-closed at
+    capacity with no expiry/eviction (mode-2 retention therefore does
+    not shrink durable state; size capacity for process lifetime).
+    Anonymous mode-0 tokens stay process-local with expiry by design:
+    they are unsigned and free to mint, so persisting them would let an
+    unauthenticated flood fill durable state and lock out peers, while
+    replaying one after restart gains nothing a fresh hello would not.
     """
 
     def __init__(
@@ -311,6 +321,7 @@ class LinkReplayGuard:
         max_anonymous_authentications: int = LINK_MAX_AUTHENTICATIONS,
         anonymous_retention_seconds: float = LINK_ANONYMOUS_RETENTION_SECONDS,
         clock: Any = time.monotonic,
+        state_path: str | Path | None = None,
     ) -> None:
         for name, value in (
             ("max_authentications", max_authentications),
@@ -338,14 +349,27 @@ class LinkReplayGuard:
         self._peer_expiry: dict[tuple[bytes, bytes], float] = {}
         # nonce -> monotonic expiry, insertion-ordered for amortized pruning
         self._anonymous_seen: OrderedDict[bytes, float] = OrderedDict()
+        self._closed = False
+        self._durable = (
+            _DurableReplayLog(state_path, b"link", max_authentications)
+            if state_path is not None else None
+        )
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            if self._durable is not None:
+                self._durable.close()
 
     def __len__(self) -> int:
-        return len(self._seen) + len(self._anonymous_seen)
+        peer = self._durable.count if self._durable is not None else len(self._seen)
+        return peer + len(self._anonymous_seen)
 
     def stats(self) -> dict[str, int]:
         """Aggregate counters only; no peer identity or nonce is exposed."""
         return {
-            "peer_tokens": len(self._seen),
+            "peer_tokens": (
+                self._durable.count if self._durable is not None else len(self._seen)),
             "anonymous_tokens": len(self._anonymous_seen),
         }
 
@@ -385,6 +409,8 @@ class LinkReplayGuard:
 
     def claim(self, peer_identity: bytes, nonce: bytes, *, anonymous: bool = False,
               peer_retention_seconds: float | None = None) -> None:
+        if self._closed:
+            raise ValueError("link authentication replay guard is closed; fail closed")
         if not isinstance(peer_identity, bytes) or len(peer_identity) != 20 \
                 or not isinstance(nonce, bytes) or len(nonce) != LINK_NONCE_BYTES:
             raise ValueError("link authentication replay token has an invalid length")
@@ -411,6 +437,15 @@ class LinkReplayGuard:
                 raise ValueError("link authentication replay guard is full; fail closed")
             self._anonymous_seen[nonce] = self._expiry(
                 now, self._anonymous_retention_seconds)
+            return
+        if self._durable is not None:
+            # Hash-only durable claim; no expiry (see class docstring).
+            # Malformed claims were rejected above, taking no slot.
+            self._durable.claim(
+                peer_identity + nonce,
+                replay_error="replayed link-authentication nonce",
+                full_error="link authentication replay guard is full; fail closed",
+            )
             return
         now = self._now()
         for tok, exp in list(self._peer_expiry.items()):
@@ -541,20 +576,36 @@ class RelayDuplexState:
     credit_condition: asyncio.Condition = field(default_factory=asyncio.Condition)
 
 
+def _validate_replay_state_dir(value: str | Path) -> Path:
+    """Fail-closed validation for the opt-in relay replay state dir."""
+    if not isinstance(value, (str, Path)) or not str(value) or "\x00" in str(value):
+        raise ValueError("replay_state_dir must be a non-empty path")
+    candidate = Path(value)
+    if not candidate.is_absolute() or ".." in candidate.parts:
+        raise ValueError("replay_state_dir must be an absolute path without '..'")
+    if candidate.is_symlink() or not candidate.is_dir() \
+            or candidate.resolve() != candidate:
+        raise ValueError(
+            "replay_state_dir must be an existing non-symlink directory")
+    if candidate.stat().st_mode & 0o077:
+        raise ValueError("replay_state_dir permissions must be 0700 or stricter")
+    return candidate
+
+
 @dataclass(slots=True)
 class RelayNode:
     """A single-circuit local relay that records only parsed command metadata."""
 
     identity_digest: bytes
     onion_private_key: X25519PrivateKey
-    replay_guard: NtorReplayGuard = field(default_factory=NtorReplayGuard)
+    replay_guard: NtorReplayGuard | None = None
     allowed_destinations: set[tuple[str, int]] = field(default_factory=set)
     observations: list[RelayObservation] = field(default_factory=list)
     port: int | None = None
     max_active_connections: int = DEFAULT_MAX_ACTIVE_CONNECTIONS
     max_active_streams: int = MAX_ACTIVE_STREAMS
     identity_private_key: Ed25519PrivateKey | None = None
-    link_replay_guard: LinkReplayGuard = field(default_factory=LinkReplayGuard)
+    link_replay_guard: LinkReplayGuard | None = None
     directory_verifier: Any | None = None
     directory_descriptor_json: bytes | None = field(default=None, repr=False)
     authorized_peer_ids: frozenset[bytes] | None = None
@@ -564,6 +615,10 @@ class RelayNode:
     require_peer_hello_mode2: bool = False
     # Opt-in, bounded relay-side timings for research benchmarks. Default off.
     collect_relay_metrics: bool = False
+    # Opt-in durable replay state (issue #30 / NC-4): absolute private
+    # directory holding ntor/link replay logs. Default None keeps both
+    # guards process-local/reset-on-restart; no durable claim by default.
+    replay_state_dir: str | Path | None = field(default=None, repr=False)
     bound_host: str | None = field(default=None, init=False, repr=False)
     _active_connections: int = field(default=0, init=False, repr=False)
     _descriptor_cache_key: tuple[Any, ...] | None = field(default=None, init=False, repr=False)
@@ -575,6 +630,29 @@ class RelayNode:
 
     def __post_init__(self) -> None:
         relay_id_for(self.identity_digest)
+        if self.replay_state_dir is not None:
+            if self.replay_guard is not None or self.link_replay_guard is not None:
+                raise ValueError(
+                    "replay_state_dir conflicts with explicit replay guards; "
+                    "choose one state source")
+            state_dir = _validate_replay_state_dir(self.replay_state_dir)
+            ntor_guard = NtorReplayGuard(state_path=state_dir / "ntor-replay.log")
+            try:
+                link_guard = LinkReplayGuard(state_path=state_dir / "link-replay.log")
+            except BaseException:
+                ntor_guard.close()
+                raise
+            self.replay_guard = ntor_guard
+            self.link_replay_guard = link_guard
+        else:
+            if self.replay_guard is None:
+                self.replay_guard = NtorReplayGuard()
+            if self.link_replay_guard is None:
+                self.link_replay_guard = LinkReplayGuard()
+        if not isinstance(self.replay_guard, NtorReplayGuard):
+            raise ValueError("replay_guard must be an NtorReplayGuard")
+        if not isinstance(self.link_replay_guard, LinkReplayGuard):
+            raise ValueError("link_replay_guard must be a LinkReplayGuard")
         if not isinstance(self.collect_relay_metrics, bool):
             raise ValueError("collect_relay_metrics must be a boolean")
         if not isinstance(self.require_peer_hello_mode2, bool):
@@ -604,6 +682,13 @@ class RelayNode:
             if any(not isinstance(peer, bytes) or len(peer) != 20 for peer in peers):
                 raise ValueError("authorized peer IDs must be 20-byte relay identity digests")
             self.authorized_peer_ids = peers
+
+    def close(self) -> None:
+        """Release durable replay-state fds (idempotent)."""
+        if self.replay_guard is not None:
+            self.replay_guard.close()
+        if self.link_replay_guard is not None:
+            self.link_replay_guard.close()
 
     @property
     def active_connections(self) -> int:
