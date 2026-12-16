@@ -20,6 +20,7 @@ HALF=$(awk "BEGIN{print $RTT/2}")
 NS="aegis-netem-$$"
 BIN="${WAN_HARNESS:-./wan_harness}"
 BYTES=$(awk "BEGIN{b=$RATE*1000000/8*2; if(b<2097152)b=2097152; if(b>67108864)b=67108864; printf \"%d\", b}")
+FRAME=$(awk "BEGIN{print ($RATE>=500)?32768:16384}")  # match wan_matrix.py
 
 run() { echo "+ $*"; if [ "$APPLY" = 1 ]; then "$@"; fi; }
 
@@ -35,5 +36,5 @@ run ip netns exec "$NS" tc qdisc add dev lo parent 1:1 handle 10: netem delay "$
 run ip netns exec "$NS" tc qdisc show dev lo
 run ip netns exec "$NS" "$BIN" --impair=off --transport=udp \
   --rate-mbps="$RATE" --rtt-ms="$RTT" --loss-pct="$LOSS" \
-  --hops="$HOPS" --mode="$MODE" --bytes="$BYTES"
+  --hops="$HOPS" --mode="$MODE" --bytes="$BYTES" --frame="$FRAME"
 if [ "$APPLY" = 0 ]; then echo "dry-run only; re-run with --apply on an operator host"; fi
