@@ -48,6 +48,17 @@ def main():
         print(f"PASS hop-ack C/B at 20% loss (relay_retx {hop_c['relay_retx']}/"
               f"{hop_b['relay_retx']}, rx p95 {hop_c['lat_rx_p95_ms']:.0f}/"
               f"{hop_b['lat_rx_p95_ms']:.0f} ms)")
+        ge = run(binary, *common, "--hops=1", "--loss-model=ge",
+                 "--jitter-fwd-ms=8", "--jitter-rev-ms=2", "--discovery-ms=25")
+        assert ge["complete"] == 1 and ge["verify_fail"] == 0, ge
+        assert ge["loss_model"] == "ge" and 8.0 < ge["ge_mean_loss_pct"] < 8.6, ge
+        assert ge["jitter_fwd_ms"] == 8 and ge["jitter_rev_ms"] == 2, ge
+        assert ge["drop_loss"] > 0 and ge["ge_bad_fwd_pkts"] > 0, ge
+        hit = run(binary, *common, "--hops=1", "--cache=hit", "--discovery-ms=25")
+        assert hit["complete"] == 1 and hit["verify_fail"] == 0, hit
+        assert hit["cache"] == "hit" and hit["wire_bulk_bytes"] == 0, hit
+        print(f"PASS GE burst+jitter asym (mean {ge['ge_mean_loss_pct']:.2f}% loss, "
+              f"drop {ge['drop_loss']}) + cache-hit local (wire_bulk_bytes=0)")
         print(f"PASS selftest + paired arms (C {c_arm['goodput_mbps']:.1f} vs direct "
               f"{direct['goodput_mbps']:.1f} Mb/s) + recovery>baseline at 20% loss "
               f"({rec['goodput_mbps']:.1f} vs {base['goodput_mbps']:.1f} Mb/s)")

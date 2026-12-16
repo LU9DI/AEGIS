@@ -258,3 +258,201 @@ hosts with UDP reachability (Lucas decision: which hosts/cost), and
 receiver are one process bound to loopback, so pointing it at a
 remote host is not yet possible). Until then every number here is
 userspace emulation and the external 95% WAN gate stays open.
+
+## Etapa 3 (2026-12-16): Recovery 403 fix + GE burst/asymmetric-jitter ablation A-D
+
+### Recovery archive validation 403 (verified live, fixed in-repo, no secrets)
+PR-event runs pass (e.g. #191/#192/#193 recovered-source success); the
+403 is on push-to-main, where the workflow's last step
+(peter-evans/create-pull-request, opening the recovered-artifacts PR)
+needs a write token. The YAML asked for contents/pull-requests: write,
+but the repository Actions setting caps GITHUB_TOKEN read-only and a
+workflow cannot raise its own token above that cap, so the write is
+403 "Resource not accessible by integration". The recovered source
+already lives in this tree (42 src modules / 26 test files, validated
+by the workflow itself), so that publishing automation is obsolete.
+Fix: workflow is now read-only (permissions: contents: read), the
+prepare/publish steps are removed, and the checked-out-tree validation
+runs on every event. No PAT/secret, no repo-setting change needed.
+Alternative (not taken): Lucas flips Settings > Actions > Workflow
+permissions to read/write -- unnecessary once nothing writes.
+
+### Ablation (LABELLED userspace emulation, NOT WAN)
+wan_harness gained Gilbert-Elliott burst loss (--loss-model=ge,
+p/r/loss-good/loss-bad, stationary mean reported), asymmetric uniform
+jitter (--jitter-fwd-ms != --jitter-rev-ms), simulated PIR discovery
+phase counted in wall (--discovery-ms), and cache-hit local serve
+(--cache=hit, AEAD open locally, wire_bulk_bytes=0). wan_ablation.py:
+arms direct / A current (3-hop nested AEAD) / C discovery+1-hop /
+D-miss discovery+miss+1-hop / D-hit discovery+hit, interleaved rotating
+order, seed paired per rep, 3 reps, AEAD on, verify every arrival.
+B Rust-current NOT_RUN: no cargo/rustc in this VM and the Rust arm is
+TCP loopback with no loss/retransmission/impairment interface, so it
+cannot be paired under GE loss until ported to the datagram harness
+or run on an operator host (wan_ablation_operator.sh builds it there).
+D-miss wire path equals C in the C engine; the Rust-engine delta is
+exactly what B/D on an operator host must measure. D-hit goodput is
+local-serve speed, not network throughput; hit/miss never averaged.
+Gates: A throughput median >=95% paired direct (miss), B rx p50/p95
+ratio <=1.05, C privacy/integrity 100% (verify_fail=0, tamper
+selftest, D-hit wire_bulk_bytes=0; 1-hop not anonymous, PIR
+control-only). Median gates pass in all 4 cells below, but per-rep
+min ratios reach 77.0%/84.1% (C, shared-VM contention/drain variance,
+same confound as the outlier correction) -- medians, not every rep.
+
+| Mb/s | RTT | GE mean% | jit f/r | arm | goodput med | %direct med (min-max) | rx p50 ratio | rx p95 ratio | verify_fail | GateA>=95 | GateB<=1.05 |
+|---:|---:|---:|---|---|---:|---|---:|---:|---:|---|---|
+| 100 | 50 | 8.27 | 8/2 | A | 87.7 | 100.7 (100.0-103.1) | 0.998 | 1.000 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | C | 87.3 | 99.6 (77.0-103.7) | 0.997 | 1.000 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | D-miss | 87.6 | 99.9 (97.0-103.9) | 1.001 | 0.999 | 0 | PASS | PASS |
+| 100 | 50 | 8.27 | 8/2 | D-hit | 5618.8 | 6602.5 (5488.0-6976.9) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | A | 81.3 | 99.8 (99.7-113.8) | 0.999 | 0.999 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | C | 79.1 | 99.1 (96.6-112.1) | 1.000 | 0.998 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | D-miss | 80.7 | 99.2 (98.9-112.9) | 1.000 | 0.999 | 0 | PASS | PASS |
+| 100 | 150 | 8.27 | 15/5 | D-hit | 5421.4 | 7284.0 (6474.3-7589.8) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | A | 441.6 | 100.7 (100.5-100.9) | 1.010 | 1.000 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | C | 428.6 | 97.9 (84.1-98.1) | 1.008 | 0.999 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | D-miss | 436.1 | 98.9 (97.1-99.8) | 1.004 | 1.001 | 0 | PASS | PASS |
+| 500 | 50 | 2.68 | 5/20 | D-hit | 11473.0 | 2615.5 (2541.6-2634.0) | 0.000 | 0.000 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | A | 6.0 | 100.0 (99.5-104.7) | 0.989 | 0.997 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | C | 6.0 | 99.5 (99.5-100.0) | 0.997 | 0.996 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | D-miss | 6.0 | 99.6 (99.3-100.5) | 0.979 | 1.000 | 0 | PASS | PASS |
+| 10 | 50 | 15.92 | 10/3 | D-hit | 758.7 | 12315.9 (7308.6-13871.1) | 0.000 | 0.000 | 0 | PASS | PASS |
+B rust-current: NOT_RUN (no cargo/rustc in this VM; Rust arm is TCP loopback without loss/retransmission or impairment interface, so it cannot be paired under GE loss until ported to the datagram harness or run on an operator host -- see wan_ablation_operator.sh).
+Gate C privacy/integrity: PASS (verify_fail=0 all arms, tamper selftest PASS, D-hit wire_bulk_bytes=0; 1-hop not anonymous, PIR control-only)
+
+### Real WAN: exact blocker (no hosts/cost/public deploy authorized)
+No two operator hosts with mutual UDP reachability are authorized or
+available; this VM blocks IP UDP sendto (EPERM) and has no sch_netem;
+GitHub Actions runners are NATed/ephemeral (no inbound WAN path, and
+using them as public relays would be an unauthorized public deploy);
+Lucas's PC has no specific authorization for this and the VM cannot
+emit UDP to it anyway. wan_ablation_operator.sh is the paired
+real-netem campaign (gemodel + jitter, dry-run default, --apply on an
+operator host) and documents the two-host variant + the split
+sender/receiver harness mode it still needs. No WAN number is claimed.
+
+### Recovery fix delivery note (verified 2026-12-16)
+The Muse GitHub App installation cannot write workflow files:
+pushing this exact change via the connector returned 403 "Resource
+not accessible by integration" on git/trees, while the same snapshot
+without the workflow file pushed cleanly. So the fix is delivered as
+the exact patch below for Lucas/GPT to apply in the GitHub web UI
+(edit .github/workflows/recovery-validation.yml) or any checkout with
+workflows permission; after it lands, push-to-main runs are read-only
+and the 403 step no longer exists. Granting the App workflows
+permission is the alternative; no secret is involved either way.
+
+```diff
+--- a/.github/workflows/recovery-validation.yml
++++ b/.github/workflows/recovery-validation.yml
+@@ -6,9 +6,16 @@
+   pull_request:
+   workflow_dispatch:
+ 
++# Read-only by design (Etapa 3): the recovered source already lives in
++# this tree (42 modules / 26 test files, validated below), so the old
++# push-to-main automation that opened a PR with peter-evans/create-
++# pull-request is obsolete. It also failed with 403 "Resource not
++# accessible by integration": the repository Actions setting caps
++# GITHUB_TOKEN at read-only, and a workflow cannot raise its own token
++# above that cap (contents/pull-requests: write here was silently
++# downgraded). No secret/PAT is needed once nothing writes.
+ permissions:
+-  contents: write
+-  pull-requests: write
++  contents: read
+ 
+ jobs:
+   recovered-source:
+@@ -140,8 +147,9 @@
+           cd "$ROOT"
+           python -m pytest -q
+ 
+-      - name: Validate the checked-out Git source tree on source-sync PRs
+-        if: github.event_name == 'pull_request'
++      - name: Validate the checked-out Git source tree
++        # Runs on every event (push/PR/dispatch): identical read-only
++        # validation, no write token required anywhere in this workflow.
+         shell: bash
+         run: |
+           set -euo pipefail
+@@ -151,77 +159,3 @@
+           python -m pip check
+           python -m compileall -q src tests
+           python -m pytest -q
+-
+-      - name: Prepare missing recovered source, tests, docs, and research artifacts
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          ROOT="$(cat recovered-source-root.txt)"
+-          python - "$ROOT" <<'PY'
+-          from pathlib import Path
+-          import shutil
+-          import sys
+-          root = Path(sys.argv[1])
+-          workspace = Path.cwd()
+-          excluded = {Path("README.md"), Path("pyproject.toml"), Path(".gitignore")}
+-          copied = []
+-          conflicts = []
+-          for source in sorted(root.rglob("*")):
+-              if not source.is_file():
+-                  continue
+-              relative = source.relative_to(root)
+-              if relative in excluded or any(part.startswith(".") for part in relative.parts):
+-                  continue
+-              target = workspace / relative
+-              if target.exists():
+-                  if target.read_bytes() != source.read_bytes():
+-                      conflicts.append(relative.as_posix())
+-                  continue
+-              target.parent.mkdir(parents=True, exist_ok=True)
+-              shutil.copy2(source, target)
+-              copied.append(relative.as_posix())
+-          print(f"Prepared {len(copied)} missing snapshot files; preserved {len(conflicts)} existing files with different content.")
+-          print("Existing differences are not overwritten:")
+-          for path in conflicts:
+-              print(f"DIFF {path}")
+-          print("Added files:")
+-          for path in copied:
+-              print(path)
+-          PY
+-
+-      - name: Validate the completed checkout before publishing the PR
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          test "$(find src/anonlab -maxdepth 1 -name '*.py' -type f | wc -l)" -eq 42
+-          test "$(find tests -maxdepth 1 -name 'test_*.py' -type f | wc -l)" -eq 26
+-          python -m pip install -e ".[onion-lab]" pytest
+-          python -m pip check
+-          python -m compileall -q src tests
+-          python -m pytest -q
+-
+-      - name: Remove temporary extraction before staging recovery artifacts
+-        if: github.event_name != 'pull_request'
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          rm -rf recovered-source recovered-source-root.txt
+-
+-      - name: Open PR for missing recovered source files
+-        if: github.event_name != 'pull_request'
+-        uses: peter-evans/create-pull-request@v7
+-        with:
+-          token: ${{ secrets.GITHUB_TOKEN }}
+-          branch: automation/recovered-artifact-completion-v3
+-          delete-branch: true
+-          commit-message: "recovery: publish remaining snapshot artifacts"
+-          title: "Recovery: publish remaining recovered source and research artifacts"
+-          body: |
+-            This PR adds missing files from the verified v0.27.4 source snapshot, including code, tests, docs, examples, experiment artifacts, reports, and changelog.
+-
+-            - Adds only files absent from the current tree; existing files are not overwritten.
+-            - The archive validation workflow verified the embedded snapshot checksum and ZIP integrity.
+-            - The PR workflow must install the checkout itself, validate console entry points, compile the source, and pass the full test suite before merge.
+-            - This does not resolve the separately tracked cryptographic PIR-verifiability research blocker.
+```
