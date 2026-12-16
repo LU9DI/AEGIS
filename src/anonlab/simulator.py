@@ -15,7 +15,8 @@ from typing import Iterable
 
 from .model import (
     MAX_BIN_MS, MAX_CORRELATION_LAG_BINS, MAX_CORRELATION_LAG_MS,
-    MAX_CORRELATION_WORK, MAX_EXPECTED_FLOWS, ExperimentConfig,
+    MAX_CORRELATION_WORK, MAX_EXPECTED_FLOWS, MAX_FIXED_RATE_MBPS,
+    MAX_HOP_BANDWIDTH_MBPS, MIN_BANDWIDTH_MBPS, ExperimentConfig,
     ExperimentResult, Hop, NetworkProfile,
 )
 
@@ -135,10 +136,40 @@ def generate_workload(config: ExperimentConfig) -> list[Flow]:
     return flows
 
 
+def _validated_rate(rate_mbps: float, cap: float, label: str) -> float:
+    if (isinstance(rate_mbps, bool)
+            or not isinstance(rate_mbps, (int, float))
+            or not math.isfinite(float(rate_mbps))
+            or not MIN_BANDWIDTH_MBPS <= rate_mbps <= cap):
+        raise ValueError(
+            f"{label} must be within [{MIN_BANDWIDTH_MBPS:g}, {cap:g}] Mbps")
+    return float(rate_mbps)
+
+
+def _validated_bin_ms(bin_ms: int) -> int:
+    if (isinstance(bin_ms, bool) or not isinstance(bin_ms, int)
+            or not 1 <= bin_ms <= MAX_BIN_MS):
+        raise ValueError(f"bin_ms must be within 1..{MAX_BIN_MS}")
+    return bin_ms
+
+
 def _add_burst(series: list[float], start_ms: float, payload_bytes: float,
                rate_mbps: float, bin_ms: int) -> None:
     """Spread a flow's bytes over bins at a modeled link rate."""
-    if payload_bytes <= 0 or not series:
+    # Fail closed for direct callers too: a NaN rate silently dumped the
+    # whole payload into one bin (max(bin, NaN) keeps the bin), a zero
+    # rate/bin crashed, and inf payload overflowed, each distorting or
+    # aborting the correlation series instead of rejecting the input.
+    rate_mbps = _validated_rate(rate_mbps, MAX_HOP_BANDWIDTH_MBPS, "burst rate")
+    bin_ms = _validated_bin_ms(bin_ms)
+    if (isinstance(start_ms, bool) or not isinstance(start_ms, (int, float))
+            or not math.isfinite(float(start_ms)) or start_ms < 0):
+        raise ValueError("burst start_ms must be finite and >= 0")
+    if (isinstance(payload_bytes, bool)
+            or not isinstance(payload_bytes, (int, float))
+            or not math.isfinite(float(payload_bytes)) or payload_bytes < 0):
+        raise ValueError("burst payload_bytes must be finite and >= 0")
+    if payload_bytes == 0 or not series:
         return
     duration_ms = max(float(bin_ms), payload_bytes * 8.0 / (rate_mbps * 1000.0))
     chunks = max(1, math.ceil(duration_ms / bin_ms))
@@ -196,7 +227,11 @@ def _pearson(x: list[float], y: list[float]) -> float | None:
     y = y[:n]
     # Fail closed: a NaN/inf bin would otherwise poison the reported
     # correlation (NaN wins as "best" and blocks every later lag).
-    if not all(math.isfinite(v) for v in (*x, *y)):
+    try:
+        finite = all(math.isfinite(v) for v in (*x, *y))
+    except (OverflowError, TypeError):
+        return None
+    if not finite:
         return None
     mean_x = sum(x) / n
     mean_y = sum(y) / n
@@ -285,9 +320,16 @@ def _add_independent_noise(
         raise ValueError(
             f"independent-noise target must be within "
             f"0..{MAX_COVER_BYTES_PER_EDGE} bytes per edge")
+    # Direct callers bypass simulate_profile's revalidation: a mutated
+    # config (bin_ms=0) or zero/NaN rate crashed or silently compressed
+    # bursts, and empty/unequal series still reported cover as added.
+    config = _validated_config(config)
+    rate_mbps = _validated_rate(rate_mbps, MAX_HOP_BANDWIDTH_MBPS, "noise rate")
+    if (not isinstance(ingress, list) or not isinstance(egress, list)
+            or not ingress or len(ingress) != len(egress)):
+        raise ValueError("noise series must be non-empty lists of equal length")
     rng = random.Random(seed)
     total_added = 0.0
-    n_bins = min(len(ingress), len(egress))
     active_ms = config.duration_s * 1000.0
     for series in (ingress, egress):
         added = 0.0
@@ -313,6 +355,14 @@ def _fixed_rate_observations(
     This is a deliberately idealized abstraction. Real implementations can leak
     through direction, packet sizes, connection lifecycle, congestion, and drops.
     """
+    # A negative/NaN fixed rate otherwise wrote negative/NaN bins into
+    # both series, poisoning the correlation instead of failing closed.
+    fixed_rate_mbps = _validated_rate(
+        fixed_rate_mbps, MAX_FIXED_RATE_MBPS, "fixed rate")
+    bin_ms = _validated_bin_ms(bin_ms)
+    if (not isinstance(ingress, list) or not isinstance(egress, list)
+            or not ingress or len(ingress) != len(egress)):
+        raise ValueError("fixed-rate series must be non-empty lists of equal length")
     rng = random.Random(seed)
     bytes_per_bin = fixed_rate_mbps * 1_000_000.0 * (bin_ms / 1000.0) / 8.0
     # The padded stream stays established for the whole observation window,

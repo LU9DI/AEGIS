@@ -10,7 +10,8 @@ from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
 from anonlab.simulator import (
-    Flow, MAX_SUITE_PROFILES, _max_lag_correlation, generate_workload,
+    Flow, MAX_SUITE_PROFILES, _add_burst, _add_independent_noise,
+    _fixed_rate_observations, _max_lag_correlation, generate_workload,
     run_suite, simulate_profile,
 )
 
@@ -513,6 +514,46 @@ class EntryPointRevalidationTests(unittest.TestCase):
             simulate_profile(DIRECT, config, flows=[flow])
         # Valid values still simulate.
         self.assertEqual(simulate_profile(DIRECT, config).event_count > 0, True)
+
+
+    def test_cover_and_burst_helpers_fail_closed(self):
+        # Direct helper calls bypass profile/config caps: NaN rate
+        # silently dumped a payload into one bin, negative fixed rate
+        # wrote negative bins, empty noise series claimed cover added.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        for bad_rate in (0, -1, math.nan, math.inf):
+            with self.assertRaises(ValueError):
+                _add_burst([0.0] * 10, 0, 1_000, bad_rate, 100)
+            with self.assertRaises(ValueError):
+                _fixed_rate_observations([0.0] * 3, [0.0] * 3, bad_rate, 100, 1)
+            with self.assertRaises(ValueError):
+                _add_independent_noise(
+                    [0.0] * 10, [0.0] * 10, 10_000, config, 1, bad_rate)
+        for args in (([0.0] * 10, math.nan, 1_000, 10, 100),
+                     ([0.0] * 10, -1, 1_000, 10, 100),
+                     ([0.0] * 10, 0, math.inf, 10, 100),
+                     ([0.0] * 10, 0, -1, 10, 100),
+                     ([0.0] * 10, 0, 1_000, 10, 0)):
+            with self.assertRaises(ValueError):
+                _add_burst(*args)
+        with self.assertRaises(ValueError):
+            _add_independent_noise([], [], 10_000, config, 1, 10)
+        with self.assertRaises(ValueError):
+            _fixed_rate_observations([0.0] * 3, [0.0] * 2, 10, 100, 1)
+        mutated = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        object.__setattr__(mutated, "bin_ms", 0)
+        with self.assertRaises(ValueError):
+            _add_independent_noise(
+                [0.0] * 10, [0.0] * 10, 10_000, mutated, 1, 10)
+        # Valid helpers still work and report only bytes actually added.
+        series = [0.0] * 100
+        _add_burst(series, 0, 10_000, 10, 100)
+        self.assertAlmostEqual(sum(series), 10_000)
+        ingress, egress = [0.0] * 100, [0.0] * 100
+        added = _add_independent_noise(ingress, egress, 50_000, config, 1, 10)
+        self.assertGreater(added, 0)
+        _fixed_rate_observations(ingress, egress, 10, 100, 1)
+        self.assertTrue(all(v > 0 for v in (*ingress, *egress)))
 
 
 class ResultValidationTests(unittest.TestCase):
