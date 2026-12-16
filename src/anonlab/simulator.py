@@ -119,6 +119,13 @@ def generate_workload(config: ExperimentConfig) -> list[Flow]:
     flows: list[Flow] = []
     t_s = rng.expovariate(config.request_rate_per_s)
     while t_s < config.duration_s:
+        # The config cap bounds the Poisson mean, not the draw: at the
+        # cap the actual count exceeds MAX_EXPECTED_FLOWS about half
+        # the time, and simulate_profile only checked caller-supplied
+        # flows, so a generated workload ran unbounded past the cap and
+        # failed only at ExperimentResult construction, after all work.
+        if len(flows) >= MAX_EXPECTED_FLOWS:
+            raise ValueError("generated workload exceeds the configured flow limit")
         # Log-normal page sizes create a long-tailed workload. Clamp extremes to
         # keep a single event from dominating every run.
         payload = int(rng.lognormvariate(math.log(160_000), 0.9))

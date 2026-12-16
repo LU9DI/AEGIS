@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 from anonlab.model import ExperimentConfig, ExperimentResult, Hop, NetworkProfile
 from anonlab.profiles import (
@@ -18,6 +19,19 @@ class SimulatorTests(unittest.TestCase):
     def test_workload_is_reproducible(self) -> None:
         config = ExperimentConfig(duration_s=20, request_rate_per_s=1.0, seed=1234)
         self.assertEqual(generate_workload(config), generate_workload(config))
+
+    def test_generated_workload_flow_cap_fails_closed(self) -> None:
+        # The config cap bounds the Poisson mean; the actual draw can
+        # exceed it. Generation must fail closed at the cap instead of
+        # returning an over-cap workload simulate_profile never checked.
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=100.0, seed=7)
+        with patch("anonlab.simulator.MAX_EXPECTED_FLOWS", 5):
+            with self.assertRaises(ValueError):
+                generate_workload(config)
+        with patch("anonlab.simulator.MAX_EXPECTED_FLOWS", 5000):
+            flows = generate_workload(config)
+        self.assertGreater(len(flows), 5)
+        self.assertLessEqual(len(flows), 5000)
 
     def test_same_seed_produces_same_suite(self) -> None:
         config = ExperimentConfig(duration_s=30, request_rate_per_s=1.3, seed=55)
