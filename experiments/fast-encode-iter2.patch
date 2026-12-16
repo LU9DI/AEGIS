@@ -1,0 +1,97 @@
+diff --git a/src/anonlab/pir_hint_backup_swap.py b/src/anonlab/pir_hint_backup_swap.py
+index c84c6ba..42b0544 100644
+--- a/src/anonlab/pir_hint_backup_swap.py
++++ b/src/anonlab/pir_hint_backup_swap.py
+@@ -394,6 +394,31 @@ class BackupSwapHintClient:
+                        else (real, junk))
+         return out
+ 
++    def encode_server_coords(self, pending: PendingQuery):
++        """Opt-in fast wire encode: per server (coords bytes,
++        bucket-1 bitmap), byte-identical to deriving both from
++        server_buckets(pending) (coords in chunk order within
++        the server's group; bitmap bit j set iff group chunk j
++        is in bucket 1 as sent, flip applied). Representation
++        only: same bytes, download and distributions; caller
++        opts in by calling this instead of server_buckets.
++        Needs chunk_size<=256 so coords fit one byte. See
++        experiments/AEGIS-PIR-E2E-FAST-TRANSPORT-2026-12-15.md
++        iter2."""
++        if self.chunk_size > 256:
++            raise ValueError(
++                "encode_server_coords needs chunk_size<=256")
++        per = self.chunks // self.servers
++        bitmaps = [0] * self.servers
++        for ch in pending.real:
++            bitmaps[ch // per] |= 1 << (ch % per)
++        full = (1 << per) - 1
++        vector = pending.vector
++        return [(bytes(vector[s * per:(s + 1) * per]),
++                 bitmaps[s] if pending.bucket_flip[s]
++                 else bitmaps[s] ^ full)
++                for s in range(self.servers)]
++
+     def finish_query(self, pending: PendingQuery,
+                      answers: Sequence[Sequence[bytes]]) -> bytes:
+         """answers[s] = (bucket0, bucket1) XORs as sent order."""
+diff --git a/tests/test_pir_hint_fast_client_layout.py b/tests/test_pir_hint_fast_client_layout.py
+index 8152647..9c9eb93 100644
+--- a/tests/test_pir_hint_fast_client_layout.py
++++ b/tests/test_pir_hint_fast_client_layout.py
+@@ -141,6 +141,56 @@ class FastClientLayoutTest(unittest.TestCase):
+                 allow_insecure_rng_for_testing=True,
+                 fast_client_layout=True)
+ 
++    def test_encode_server_coords_equivalent(self):
++        # Byte-identical to server_buckets-derived encoding,
++        # both layouts; exact retrieval from encoded form.
++        per = C // 4
++        for fast in (True, False):
++            records, c = make(fast=fast)
++            done = 0
++            for x in range(N):
++                if done >= 100:
++                    break
++                try:
++                    p = c.begin_query(x)
++                except HintMiss:
++                    continue
++                encoded = c.encode_server_coords(p)
++                self.assertEqual(len(encoded), 4)
++                answers = []
++                for s, pair in enumerate(c.server_buckets(p)):
++                    coords = bytearray(per); bitmap = 0
++                    for b, bucket in enumerate(pair):
++                        for ch, local in bucket:
++                            coords[ch % per] = local
++                            if b == 1:
++                                bitmap |= 1 << (ch % per)
++                    self.assertEqual(encoded[s],
++                                     (bytes(coords), bitmap))
++                    acc = [0, 0]
++                    for j in range(per):
++                        acc[(bitmap >> j) & 1] ^= int.from_bytes(
++                            records[(s * per + j) * M + coords[j]],
++                            "little")
++                    answers.append(tuple(
++                        a.to_bytes(REC, "little") for a in acc))
++                self.assertEqual(c.finish_query(p, answers),
++                                 records[x])
++                done += 1
++            self.assertEqual(done, 100)
++
++    def test_encode_server_coords_guard(self):
++        rng = random.Random(3)
++        records = [rng.randbytes(8) for _ in range(4 * 300)]
++        c = BackupSwapHintClient(
++            records, chunks=4, hints=50, backups=10, servers=4,
++            rng=random.Random(4),
++            allow_insecure_rng_for_testing=True, single_sided=True)
++        x = next(i for i in range(len(records)) if c.pos[i])
++        p = c.begin_query(x)
++        with self.assertRaises(ValueError):
++            c.encode_server_coords(p)
++
+     def test_batched_randbelow_uniform(self):
+         rng = random.Random(20261215)
+         vals = _batched_randbelow(rng, 100, 20_000)

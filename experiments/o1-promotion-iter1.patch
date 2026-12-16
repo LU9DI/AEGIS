@@ -1,0 +1,295 @@
+diff --git a/src/anonlab/pir_hint_backup_swap.py b/src/anonlab/pir_hint_backup_swap.py
+index c84c6ba..7b927b8 100644
+--- a/src/anonlab/pir_hint_backup_swap.py
++++ b/src/anonlab/pir_hint_backup_swap.py
+@@ -121,13 +121,17 @@ class BackupSwapHintClient:
+                  rng=None, allow_insecure_rng_for_testing: bool = False,
+                  single_sided: bool = False,
+                  authenticate_answers: bool = False,
+-                 fast_client_layout: bool = False):
++                 fast_client_layout: bool = False,
++                 o1_promotion: bool = False):
+         if rng is not None and type(rng) is not random.SystemRandom \
+                 and not allow_insecure_rng_for_testing:
+             raise ValueError("rng must be exact SystemRandom")
+         if fast_client_layout and chunks > 256:
+             raise ValueError("fast_client_layout needs chunks<=256")
++        if o1_promotion and not fast_client_layout:
++            raise ValueError("o1_promotion needs fast_client_layout")
+         self.fast_client_layout = fast_client_layout
++        self.o1_promotion = o1_promotion
+         n = len(records)
+         if chunks % 2 or chunks < servers or chunks % servers \
+                 or n % chunks:
+@@ -200,6 +204,8 @@ class BackupSwapHintClient:
+                     self._eligible[ch] += 1
+         self._backup_sides = self._make_sides() \
+             if fast_client_layout else None
++        if o1_promotion:
++            self._make_o1()
+ 
+     def _make_sides(self):
+         # (A-side bytes, complement bytes) per backup, aligned
+@@ -210,6 +216,31 @@ class BackupSwapHintClient:
+                        if not (a >> ch) & 1))
+                 for a, *_ in self.backups]
+ 
++    def _make_o1(self):
++        # Flat slot array + per-chunk eligible stacks
++        # (representation only, opt-in; see experiments/
++        # AEGIS-PIR-CLIENT-O1-PROMOTION-2026-12-15.md).
++        c, m = self.chunks, self.chunk_size
++        self._pos_slot = array.array(
++            "i", [-1]) * (len(self.parity) * c)
++        for h, coord in enumerate(self.hint_coord):
++            for ch, co in coord.items():
++                self._pos_slot[h * c + ch] = \
++                    self.pos[ch * m + co].index(h)
++        if not self.single_sided:
++            self._backup_ids = self._backup_pos = \
++                self._eligible_stacks = None
++            return
++        nb = len(self.backups)
++        self._backup_ids = list(range(nb))
++        self._backup_pos = array.array("i", range(nb))
++        self._eligible_stacks = [array.array("i")
++                                 for _ in range(c)]
++        for bid, (a, *_) in enumerate(self.backups):
++            for ch in range(c):
++                if not (a >> ch) & 1:
++                    self._eligible_stacks[ch].append(bid)
++
+     @classmethod
+     def from_stream(cls, record_iter, *, n: int, rec_len: int,
+                     chunks: int, hints: int, backups: int,
+@@ -217,7 +248,8 @@ class BackupSwapHintClient:
+                     allow_insecure_rng_for_testing: bool = False,
+                     single_sided: bool = False,
+                     authenticate_answers: bool = False,
+-                    fast_client_layout: bool = False):
++                    fast_client_layout: bool = False,
++                    o1_promotion: bool = False):
+         """Streaming epoch build: one pass over the DB, coords
+         chosen client-side first (never sent), parities and
+         record hashes accumulated per streamed record. Same
+@@ -235,8 +267,11 @@ class BackupSwapHintClient:
+             raise ValueError("hints>=1, backups>=0, rec_len>=1")
+         if fast_client_layout and chunks > 256:
+             raise ValueError("fast_client_layout needs chunks<=256")
++        if o1_promotion and not fast_client_layout:
++            raise ValueError("o1_promotion needs fast_client_layout")
+         self = cls.__new__(cls)
+         self.fast_client_layout = fast_client_layout
++        self.o1_promotion = o1_promotion
+         self.n, self.chunks, self.servers = n, chunks, servers
+         self.single_sided = single_sided
+         self.chunk_size = n // chunks
+@@ -309,6 +344,8 @@ class BackupSwapHintClient:
+                     self._eligible[ch] += 1
+         self._backup_sides = self._make_sides() \
+             if fast_client_layout else None
++        if o1_promotion:
++            self._make_o1()
+         return self
+ 
+     def state_bytes(self) -> int:
+@@ -418,7 +455,18 @@ class BackupSwapHintClient:
+         cx = pending.target // self.chunk_size
+         m = self.chunk_size
+         fast = self.fast_client_layout
+-        if fast:
++        if fast and self.o1_promotion:
++            pos, slot, c = self.pos, self._pos_slot, self.chunks
++            hid = pending.hint_id
++            for ch, co in self.hint_coord[hid].items():
++                lst = pos[ch * m + co]
++                i = slot[hid * c + ch]
++                last_h = lst[-1]
++                lst[i] = last_h
++                lst.pop()
++                if last_h != hid:
++                    slot[last_h * c + ch] = i
++        elif fast:
+             pos = self.pos
+             for ch, co in self.hint_coord[pending.hint_id].items():
+                 pos[ch * m + co].remove(pending.hint_id)
+@@ -427,7 +475,25 @@ class BackupSwapHintClient:
+                 self.pos[ch * m
+                          + self.hint_coord[pending.hint_id][ch]] \
+                     .discard(pending.hint_id)
+-        if self.single_sided:
++        if self.single_sided and self.o1_promotion:
++            # Amortized O(1): pop ids until alive, swap-remove.
++            stack = self._eligible_stacks[cx]
++            while True:
++                bid = stack.pop()
++                idx = self._backup_pos[bid]
++                if idx >= 0:
++                    break
++            a, coords, pa, pac = self.backups[idx]
++            last = len(self.backups) - 1
++            if idx != last:
++                self.backups[idx] = self.backups[last]
++                moved = self._backup_ids[last]
++                self._backup_ids[idx] = moved
++                self._backup_pos[moved] = idx
++            self.backups.pop()
++            self._backup_ids.pop()
++            self._backup_pos[bid] = -1
++        elif self.single_sided:
+             idx = next(i for i in range(len(self.backups) - 1, -1, -1)
+                        if not (self.backups[i][0] >> cx) & 1)
+             a, coords, pa, pac = self.backups.pop(idx)
+@@ -436,7 +502,13 @@ class BackupSwapHintClient:
+             a, coords, pa, pac = self.backups.pop()
+         cx_in_a = bool((a >> cx) & 1)
+         if fast:
+-            side_a, side_c = self._backup_sides.pop(idx)
++            if self.o1_promotion and self.single_sided \
++                    and idx != len(self._backup_sides) - 1:
++                side_a, side_c = self._backup_sides[idx]
++                self._backup_sides[idx] = self._backup_sides[-1]
++                self._backup_sides.pop()
++            else:
++                side_a, side_c = self._backup_sides.pop(idx)
+             for ch in side_c:
+                 self._eligible[ch] -= 1
+             side = side_c if cx_in_a else side_a
+@@ -461,7 +533,14 @@ class BackupSwapHintClient:
+                 if d:
+                     side_parity ^= d
+         self.parity[pending.hint_id] = side_parity ^ record_int
+-        if fast:
++        if fast and self.o1_promotion:
++            slot, c, hid = self._pos_slot, self.chunks, \
++                pending.hint_id
++            for ch, co in new_coord.items():
++                lst = pos[ch * m + co]
++                slot[hid * c + ch] = len(lst)
++                lst.append(hid)
++        elif fast:
+             for ch, co in new_coord.items():
+                 pos[ch * m + co].append(pending.hint_id)
+         else:
+diff --git a/tests/test_pir_hint_fast_client_layout.py b/tests/test_pir_hint_fast_client_layout.py
+index 8152647..5f97b85 100644
+--- a/tests/test_pir_hint_fast_client_layout.py
++++ b/tests/test_pir_hint_fast_client_layout.py
+@@ -154,5 +154,117 @@ class FastClientLayoutTest(unittest.TestCase):
+         self.assertTrue(all(0 <= v < 64 for v in vals))
+ 
+ 
++class O1PromotionTest(unittest.TestCase):
++    """o1_promotion: representation only; see experiments/
++    AEGIS-PIR-CLIENT-O1-PROMOTION-2026-12-15.md."""
++
++    def make_o1(self, backups=400, single_sided=True, auth=True):
++        rng = random.Random(7)
++        records = [rng.randbytes(REC) for _ in range(N)]
++        client = BackupSwapHintClient(
++            records, chunks=C, hints=300, backups=backups,
++            servers=4, rng=random.Random(8),
++            allow_insecure_rng_for_testing=True,
++            single_sided=single_sided,
++            authenticate_answers=auth,
++            fast_client_layout=True, o1_promotion=True)
++        return records, client
++
++    def check_invariants(self, c):
++        # pos sets == recomputation from hint_coord; slots exact.
++        expect = [set() for _ in range(N)]
++        for h, coord in enumerate(c.hint_coord):
++            for ch, co in coord.items():
++                expect[ch * M + co].add(h)
++                self.assertEqual(
++                    c.pos[ch * M + co][c._pos_slot[h * C + ch]], h)
++        self.assertEqual([set(x) for x in c.pos], expect)
++        self.assertEqual(len(c._backup_sides), len(c.backups))
++        if c.single_sided:
++            alive = [i for i, x in enumerate(c._backup_pos)
++                     if x >= 0]
++            self.assertEqual(len(alive), len(c.backups))
++            for idx, bid in enumerate(c._backup_ids):
++                self.assertEqual(c._backup_pos[bid], idx)
++            for ch in range(C):
++                self.assertEqual(c._eligible[ch], sum(
++                    1 for a, *_ in c.backups
++                    if not (a >> ch) & 1))
++
++    def test_exact_single_and_double_with_invariants(self):
++        for single in (True, False):
++            records, c = self.make_o1(single_sided=single)
++            done = 0
++            for x in range(N):
++                if done >= 200:
++                    break
++                try:
++                    p = c.begin_query(x)
++                except HintMiss:
++                    continue
++                self.assertEqual(
++                    c.finish_query(p, answer(records, c, p)),
++                    records[x])
++                done += 1
++            self.assertEqual(done, 200)
++            self.check_invariants(c)
++
++    def test_auth_fail_closed_no_mutation(self):
++        records, c = self.make_o1()
++        x = next(i for i in range(N) if c.pos[i])
++        p = c.begin_query(x)
++        before = (len(c.backups), list(c._backup_ids),
++                  list(c._backup_pos), copy.deepcopy(c.pos),
++                  list(c._pos_slot), list(c.parity), c.queries)
++        bad = [list(a) for a in answer(records, c, p)]
++        for b in (0, 1):
++            bad[0][b] = bytes([bad[0][b][0] ^ 1]) + bad[0][b][1:]
++        with self.assertRaises(AnswerAuthenticityError):
++            c.finish_query(p, [tuple(a) for a in bad])
++        after = (len(c.backups), list(c._backup_ids),
++                 list(c._backup_pos), c.pos, list(c._pos_slot),
++                 list(c.parity), c.queries)
++        self.assertEqual(before, after)
++
++    def test_exhaustion_state_parity_and_guard(self):
++        _, fast = make(backups=5)
++        _, o1 = self.make_o1(backups=5)
++        self.assertEqual(fast.state_bytes(), o1.state_bytes())
++        records, c = self.make_o1(backups=2, single_sided=False)
++        for _ in range(2):
++            x = next(i for i in range(N) if c.pos[i])
++            p = c.begin_query(x)
++            c.finish_query(p, answer(records, c, p))
++        x = next(i for i in range(N) if c.pos[i])
++        with self.assertRaises(EpochExhausted):
++            c.begin_query(x)
++        with self.assertRaises(ValueError):
++            BackupSwapHintClient(
++                records, chunks=C, hints=10, backups=10,
++                servers=4, rng=random.Random(1),
++                allow_insecure_rng_for_testing=True,
++                o1_promotion=True)
++
++    def test_from_stream_and_update(self):
++        records, c = self.make_o1()
++        streamed = BackupSwapHintClient.from_stream(
++            iter(records), n=N, rec_len=REC, chunks=C, hints=300,
++            backups=400, servers=4, rng=random.Random(8),
++            allow_insecure_rng_for_testing=True,
++            single_sided=True, authenticate_answers=True,
++            fast_client_layout=True, o1_promotion=True)
++        self.assertEqual(streamed.parity, c.parity)
++        self.assertEqual(streamed.backups, c.backups)
++        self.check_invariants(streamed)
++        x = next(i for i in range(N) if c.pos[i])
++        new = bytes([records[x][0] ^ 0xFF]) + records[x][1:]
++        c.apply_update(x, records[x], new)
++        records[x] = new
++        p = c.begin_query(x)
++        self.assertEqual(c.finish_query(p, answer(records, c, p)),
++                         new)
++        self.check_invariants(c)
++
++
+ if __name__ == "__main__":
+     unittest.main()
