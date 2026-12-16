@@ -5,13 +5,16 @@ Synthetic only; no test asserts any arm is resistant to correlation.
 import pytest
 
 from anonlab.correlation_harness import (
-    PREREGISTERED, CoverArm, HarnessConfig, run_experiment, run_preregistered,
+    PREREGISTERED, TEMPERATURE_GRID, CoverArm, HarnessConfig,
+    run_experiment, run_preregistered,
 )
 
 
 def small(**kw):
-    return HarnessConfig(n_clients=6, n_calibration_clients=4,
-                         n_open_world=2, events_per_client=8, top_k=3, **kw)
+    cfg = dict(n_clients=6, n_calibration_clients=4, n_open_world=2,
+               events_per_client=8, top_k=3)
+    cfg.update(kw)
+    return HarnessConfig(**cfg)
 
 
 def test_same_seed_config_same_digest():
@@ -34,7 +37,7 @@ def test_client_level_metrics_and_open_world():
     r = run_experiment(small())
     assert len(r["metrics_per_client"]) == 6
     assert r["groups"] == {"calibration_clients": 4, "evaluation_clients": 6,
-                           "open_world_distractors": 2, "group_disjoint": True}
+                           "open_world_distractors": 2, "group_disjoint": True, "temperature_fitted_on": "calibration_only"}
     for c in r["metrics_per_client"]:
         assert 1 <= c["rank"] <= 8  # 6 clients + 2 open-world candidates
         assert c["false_pairing"] is (not c["top1"])
@@ -80,3 +83,12 @@ def test_invalid_config_rejected():
         run_experiment(small(top_k=99))
     with pytest.raises(ValueError):
         run_experiment(small(mean_delay=0))
+
+
+
+def test_temperature_fitted_on_calibration_only():
+    r = run_experiment(small())
+    assert r["aggregate"]["calibration_temperature"] in TEMPERATURE_GRID
+    assert r["groups"]["temperature_fitted_on"] == "calibration_only"
+    assert 0.0 <= r["aggregate"]["ece_uncalibrated"] <= 1.0
+    assert run_experiment(small())["aggregate"] == r["aggregate"]
