@@ -144,3 +144,65 @@ reports, per #167. Synthetic payloads only; no browsing history.
   revocation and multi-operator trust are still open decisions.
 - This slice does not prove anonymity, correlation resistance, or
   production readiness.
+
+## Bulk profile + sliding-window writes (follow-up slice)
+
+Next measurable data-plane step after `batched`, still opt-in and with
+defaults/`batched` unchanged:
+
+- **`bulk` profile**: 256 KiB stream chunk (protocol cap), 1 MiB initial /
+  4 MiB max stream window (window cap), 1 MiB credit batch, 256 KiB write
+  chunk, pipeline depth 4 (the relay in-flight cap). Trade-offs: up to
+  ~4 MiB of window per stream, 256 KiB head-of-line granularity, and a
+  distinguishable traffic profile — bulk paths only, and every circuit
+  endpoint must run the same profile (sizes are config, not negotiated).
+- **Sliding-window `write_pipelined`** (direct scheduler): refill one WRITE
+  as each ACK returns instead of barrier-waiting for a whole batch; sends
+  stay sequential from one coroutine, so destination-write order is payload
+  order, and unacked commands never exceed the relay cap. The fair
+  scheduler keeps its measured batch submission. Transport `drain()` is
+  now backpressure-only (write buffer > 1 MiB).
+- **Paired CPU metric**: every trial now records `process_cpu_ms`
+  (client+relays+echo share the benchmark process), which separates
+  data-plane cost from host contention that moves wall-clock goodput.
+  A write failure also fails its trial immediately instead of after the
+  60 s read timeout.
+
+Deterministic stage counts per 4 MiB echo (`stage_decomposition`):
+response events 64 (`batched`) → 16 (`bulk`), AEAD operations ≈570 → ≈210,
+write-ACK barrier rounds 8 → 1.
+
+Measured 2026-12-16, loopback, 9 trials/arm interleaved, integrity 100%,
+on a heavily contended shared host (load average 6–11 on 1.5 shared CPUs;
+absolute wall numbers are depressed and move between campaigns, so the
+paired CPU delta is the load-resistant result). Three campaigns, medians:
+
+| Payload | Direct | `batched` | `bulk` | Bulk % of direct | CPU ms `batched` → `bulk` |
+|---|---:|---:|---:|---:|---:|
+| 1 MiB | 3,141–5,595 Mb/s | 96–103 Mb/s | 103–116 Mb/s | 2.1–3.3% | 21.5–24.4 → 18.5–19.8 (−14–19%) |
+| 4 MiB | 2,745–4,565 Mb/s | 116–152 Mb/s | 110–173 Mb/s | 3.8–4.8% | 80.0–90.5 → 70.8–81.4 |
+
+`bulk` beat `batched` on wall goodput in 5 of 6 campaign cells and on CPU
+in all 6. Earlier same-day campaigns on a quieter host measured `batched`
+at 450 Mb/s (6.7% of direct, above); no new absolute ceiling is claimed
+from the contended runs. Reproduce:
+
+```bash
+PYTHONPATH=src aegis-wan-bench --compare-bulk \
+  --trials 9 --payload-bytes 4194304
+```
+
+WAN relevance is the window, not loopback wall time: window-capped
+throughput at 50 ms RTT rises from ≈42 Mb/s (baseline 256 KiB) and
+≈168 Mb/s (`batched` 1 MiB) to ≈671 Mb/s (`bulk` 4 MiB), so on a
+≤100 Mb/s metro link the window stops binding below ~335 ms RTT and the
+external paired campaign (gate ≥50% of direct, see recommendation above)
+becomes a CPU/link test instead of a credit test.
+
+Next bottleneck, by CPU attribution: per-byte AEAD plus asyncio buffer
+copies in one Python process (~71–90 ms process CPU per 4 MiB across
+client+3 relays+echo). The next falsifiable steps are (1) the external
+metro campaign with one `aegis-relay-node` process per relay (removes the
+shared-process CPU ceiling from the measurement), then (2) a native or
+zero-copy data plane if the external gate still fails on CPU. No 95%
+velocity, anonymity or ZK claim is made.
