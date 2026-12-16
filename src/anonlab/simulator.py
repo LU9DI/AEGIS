@@ -6,6 +6,7 @@ cryptographic or anonymity proof. Assumptions are documented in README.md.
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 import statistics
@@ -43,6 +44,11 @@ MAX_TIMING_WORK = 8_000_000
 # demands billions of chunk iterations. 64M chunk writes is far above
 # modeled profiles while bounding the spreading loops to seconds.
 MAX_BURST_WORK = 64_000_000
+# Suite size bound: each profile repeats the capped timing/burst/
+# correlation work, so an unbounded (or infinite) profiles iterable
+# multiplies every per-profile cap without limit. 32 is far above the
+# modeled profile sets (CLI default: single digits).
+MAX_SUITE_PROFILES = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,5 +407,13 @@ def run_suite(
     profiles: Iterable[NetworkProfile],
 ) -> list[ExperimentResult]:
     """Run profiles over the same deterministic workload for fair comparison."""
+    # Materialize at most cap+1 so an infinite generator fails closed
+    # instead of looping (and simulating) forever.
+    bounded = list(itertools.islice(profiles, MAX_SUITE_PROFILES + 1))
+    if len(bounded) > MAX_SUITE_PROFILES:
+        raise ValueError(
+            f"suite exceeds the profile limit {MAX_SUITE_PROFILES}")
+    if not all(isinstance(profile, NetworkProfile) for profile in bounded):
+        raise ValueError("profiles must be NetworkProfile values")
     flows = generate_workload(config)
-    return [simulate_profile(profile, config, flows) for profile in profiles]
+    return [simulate_profile(profile, config, flows) for profile in bounded]

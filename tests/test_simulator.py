@@ -9,7 +9,8 @@ from anonlab.profiles import (
     CANDIDATE_FAST, CANDIDATE_FIXED_RATE, CANDIDATE_NOISE, DIRECT, TOR_LIKE
 )
 from anonlab.simulator import (
-    Flow, _max_lag_correlation, generate_workload, run_suite, simulate_profile,
+    Flow, MAX_SUITE_PROFILES, _max_lag_correlation, generate_workload,
+    run_suite, simulate_profile,
 )
 
 
@@ -389,3 +390,19 @@ class BurstWorkBoundTests(unittest.TestCase):
             slow, ExperimentConfig(duration_s=10, request_rate_per_s=1.0),
             flows=[Flow(0.0, 1_000)])
         self.assertEqual(result.event_count, 1)
+
+
+class SuiteSizeBoundTests(unittest.TestCase):
+    def test_suite_profile_count_is_bounded(self):
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        with self.assertRaises(ValueError):
+            run_suite(config, [DIRECT] * (MAX_SUITE_PROFILES + 1))
+        # An infinite generator fails closed instead of simulating forever.
+        def endless():
+            while True:
+                yield DIRECT
+        with self.assertRaises(ValueError):
+            run_suite(config, endless())
+        with self.assertRaises(ValueError):
+            run_suite(config, [object()])
+        self.assertEqual(len(run_suite(config, [DIRECT])), 1)
