@@ -72,5 +72,75 @@ class AegisBrandingTests(unittest.TestCase):
         self.assertIn("domain-separation strings", transition)
 
 
+class NonClaimsAndReplayTests(unittest.TestCase):
+    """Pin docs/NON-CLAIMS.md and anti-replay scope outside telescoping.
+
+    Relay/telescoping link replay is covered by tests/test_telescoping.py
+    and intentionally not duplicated here. Kept in this existing file to
+    preserve the CI test-file inventory (26).
+    """
+
+    def _read(self, rel: str) -> str:
+        return (ROOT / rel).read_text(encoding="utf-8")
+
+    def test_non_claims_spec_and_ledger(self) -> None:
+        doc = self._read("docs/NON-CLAIMS.md")
+        for phrase in (
+            "95% target was **not met (reprovada)**",
+            "Joint privacy is not proven",
+            "no implemented zero-knowledge proof, STARK or otherwise",
+            "process-local and reset on restart",
+            "Not production-ready",
+            "random-guessing baseline of 1/N",
+            "## Claims ledger",
+            "| NC-3 | real ZK/STARK | not implemented |",
+            "a claim absent from the ledger is not made",
+        ):
+            self.assertIn(phrase, doc)
+
+    def test_code_still_disclaims_zk(self) -> None:
+        self.assertIn('"uses_zero_knowledge_proofs": False', self._read("src/anonlab/pir.py"))
+        self.assertIn('"uses_zero_knowledge_proofs": False', self._read("src/anonlab/route_selection.py"))
+        self.assertIn("NOT a zero-knowledge proof, STARK or otherwise", self._read("src/anonlab/pir_commitment.py"))
+        self.assertIn("not yet production-ready or independently audited", self._read("README.md"))
+
+    def test_onion_guard_never_evicts_and_malformed_claims_take_no_slot(self) -> None:
+        from anonlab.onion_protocol import CircuitReplayGuard
+        guard = CircuitReplayGuard(max_circuits=2)
+        for bad in (bytearray(16), "a" * 16, b"short", None):
+            with self.assertRaises(ValueError):
+                guard.claim(bad)  # type: ignore[arg-type]
+        self.assertEqual(guard.count, 0)
+        guard.claim(b"a" * 16)
+        guard.claim(b"b" * 16)
+        with self.assertRaisesRegex(ValueError, "fail closed"):
+            guard.claim(b"c" * 16)
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"a" * 16)
+        self.assertEqual(guard.count, 2)
+
+    def test_guards_reset_on_restart_is_the_documented_non_claim(self) -> None:
+        from anonlab.onion_protocol import CircuitReplayGuard
+        CircuitReplayGuard().claim(b"d" * 16)
+        CircuitReplayGuard().claim(b"d" * 16)  # restart: no memory of it
+        ntor_experiment.NtorReplayGuard().claim(b"i" * 20, bytes(32))
+        ntor_experiment.NtorReplayGuard().claim(b"i" * 20, bytes(32))
+
+    def test_ntor_guard_scope_without_eviction(self) -> None:
+        guard = ntor_experiment.NtorReplayGuard(max_handshakes=2)
+        guard.claim(b"i" * 20, bytes(32))
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"i" * 20, bytes(32))
+        guard.claim(b"j" * 20, bytes(32))  # distinct relay identity
+        with self.assertRaisesRegex(ValueError, "fail closed"):
+            guard.claim(b"k" * 20, bytes(32))
+        with self.assertRaisesRegex(ValueError, "replayed"):
+            guard.claim(b"i" * 20, bytes(32))
+        fresh = ntor_experiment.NtorReplayGuard(max_handshakes=1)
+        with self.assertRaises(ValueError):
+            fresh.claim(bytearray(20), bytes(32))  # type: ignore[arg-type]
+        self.assertEqual(fresh.count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
