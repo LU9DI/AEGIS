@@ -61,3 +61,29 @@ that work.)
 AEGIS is under construction, not independently audited, and must not be
 used for sensitive or production communications until the protocol,
 network and independent security validation gates have passed.
+
+## NC-6 — No correlation-resistance claim vs the 1/N baseline
+
+No claim is made that an observer's pairing success is at (or near) the
+random-guessing baseline of 1/N for N candidates. Synthetic correlation
+harness cells are fixed/pre-registered and labelled synthetic; they are
+not a live-network measurement and do not establish resistance against
+single-side, two-sided, colluding or open-world adversaries. Lifting
+this requires the pre-registered grid reported in full (no dropped
+cells), top-1/top-k and false-pairing rates with intervals against the
+1/N baseline, and independent review.
+
+## Claims ledger
+
+| ID | Claim | Status | Evidence today | To lift |
+|---|---|---|---|---|
+| NC-1 | 95% privacy/anonymity | not met (reprovada), not claimed | evaluation below target | pre-registered eval meeting target, independent review |
+| NC-2 | joint/composed privacy | not proven | component results only; collusion/metadata open | composition argument + end-to-end eval |
+| NC-3 | real ZK/STARK | not implemented | `uses_zero_knowledge_proofs: False`; statement-only code | selected construction + DB-free verifier + abort model |
+| NC-4 | durable replay protection | process-local only, resets on restart, no boot-id binding | guard docstrings; characterization tests | durable state or boot-id-bound replay window |
+| NC-5 | production readiness | not ready, not audited | README security caveats | protocol/network/independent gates |
+| NC-6 | correlation ≈ 1/N baseline | not claimed | synthetic harness only | full pre-registered grid vs 1/N, independent review |
+
+Any new claim must enter this ledger as `not claimed` first and move
+only with cited evidence; a claim absent from the ledger is not made.
+

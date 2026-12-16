@@ -30,6 +30,10 @@ def test_non_claims_spec_states_what_is_not_claimed() -> None:
         "no implemented zero-knowledge proof, STARK or otherwise",
         "process-local and reset on restart",
         "Not production-ready",
+        "random-guessing baseline of 1/N",
+        "## Claims ledger",
+        "| NC-3 | real ZK/STARK | not implemented |",
+        "a claim absent from the ledger is not made",
     ):
         assert phrase in doc, phrase
 
