@@ -15,7 +15,7 @@ from typing import Iterable
 
 from .model import (
     MAX_CORRELATION_WORK, MAX_EXPECTED_FLOWS, ExperimentConfig,
-    ExperimentResult, NetworkProfile,
+    ExperimentResult, Hop, NetworkProfile,
 )
 
 
@@ -73,8 +73,47 @@ class Flow:
                 f"flow payload_bytes must be within 1..{MAX_FLOW_PAYLOAD_BYTES}")
 
 
+def _validated_config(config: ExperimentConfig) -> ExperimentConfig:
+    """Re-run ExperimentConfig caps at the public entry points.
+
+    Construction-time validation alone is bypassable: a duck-typed fake
+    or a frozen instance mutated via object.__setattr__ otherwise skips
+    every duration/bin/lag/work cap (bin_ms=0 crashes, huge bins/lags
+    allocate and scan without bound). Reconstructing re-checks all caps.
+    """
+    if not isinstance(config, ExperimentConfig):
+        raise ValueError("config must be an ExperimentConfig value")
+    return ExperimentConfig(
+        duration_s=config.duration_s, bin_ms=config.bin_ms,
+        request_rate_per_s=config.request_rate_per_s, seed=config.seed,
+        max_correlation_lag_ms=config.max_correlation_lag_ms)
+
+
+def _validated_profile(profile: NetworkProfile) -> NetworkProfile:
+    """Re-run NetworkProfile/Hop caps; see _validated_config.
+
+    A fake/mutated profile otherwise injects NaN hop latency (silently
+    sampled as zero delay), sub-floor bandwidth, or unbounded cover
+    past every model cap.
+    """
+    if not isinstance(profile, NetworkProfile):
+        raise ValueError("profile must be a NetworkProfile value")
+    hops = profile.hops
+    if isinstance(hops, tuple):
+        hops = tuple(
+            Hop(hop.latency_ms, hop.jitter_ms, hop.bandwidth_mbps)
+            if isinstance(hop, Hop) else hop
+            for hop in hops)
+    return NetworkProfile(
+        name=profile.name, hops=hops, cover_mode=profile.cover_mode,
+        cover_ratio_per_edge=profile.cover_ratio_per_edge,
+        fixed_rate_mbps=profile.fixed_rate_mbps,
+        description=profile.description)
+
+
 def generate_workload(config: ExperimentConfig) -> list[Flow]:
     """Generate a deterministic, bursty workload from a Poisson arrival model."""
+    config = _validated_config(config)
     rng = random.Random(config.seed)
     flows: list[Flow] = []
     t_s = rng.expovariate(config.request_rate_per_s)
@@ -277,6 +316,8 @@ def simulate_profile(
     config: ExperimentConfig,
     flows: list[Flow] | None = None,
 ) -> ExperimentResult:
+    profile = _validated_profile(profile)
+    config = _validated_config(config)
     if flows is None:
         flows = generate_workload(config)
     else:
@@ -291,6 +332,8 @@ def simulate_profile(
             raise ValueError("flows must be a list or tuple of Flow values")
         if len(flows) > MAX_EXPECTED_FLOWS:
             raise ValueError("workload exceeds the configured flow limit")
+        # Reconstruct so a Flow mutated past its caps fails closed too.
+        flows = [Flow(flow.start_ms, flow.payload_bytes) for flow in flows]
         if any(b.start_ms < a.start_ms for a, b in zip(flows, flows[1:])):
             raise ValueError("flows must be in chronological start_ms order")
         # A flow starting at/after the observation window is counted in
@@ -300,7 +343,6 @@ def simulate_profile(
         # one reported. generate_workload only emits start < duration.
         if flows and flows[-1].start_ms >= config.duration_s * 1000.0:
             raise ValueError("flows must start within the observation window")
-        flows = list(flows)
     if not flows:
         raise ValueError("workload is empty; increase duration or request_rate_per_s")
     if len(flows) * len(profile.hops) > MAX_TIMING_WORK:
@@ -435,6 +477,7 @@ def run_suite(
     profiles: Iterable[NetworkProfile],
 ) -> list[ExperimentResult]:
     """Run profiles over the same deterministic workload for fair comparison."""
+    config = _validated_config(config)
     # Materialize at most cap+1 so an infinite generator fails closed
     # instead of looping (and simulating) forever.
     bounded = list(itertools.islice(profiles, MAX_SUITE_PROFILES + 1))

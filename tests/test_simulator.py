@@ -441,3 +441,39 @@ class SuiteSizeBoundTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_suite(config, [object()])
         self.assertEqual(len(run_suite(config, [DIRECT])), 1)
+
+
+class EntryPointRevalidationTests(unittest.TestCase):
+    def test_fake_or_mutated_model_values_fail_closed(self):
+        from types import SimpleNamespace
+        config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        # Duck-typed fakes bypass every construction-time cap.
+        fake_config = SimpleNamespace(
+            duration_s=10, bin_ms=0, request_rate_per_s=1.0, seed=1,
+            max_correlation_lag_ms=0)
+        with self.assertRaises(ValueError):
+            generate_workload(fake_config)
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, fake_config)
+        fake_profile = SimpleNamespace(
+            name="x", hops=(SimpleNamespace(
+                latency_ms=math.nan, jitter_ms=0, bandwidth_mbps=100),),
+            cover_mode="none", cover_ratio_per_edge=0.0,
+            fixed_rate_mbps=0.0, bottleneck_mbps=100)
+        with self.assertRaises(ValueError):
+            simulate_profile(fake_profile, config)
+        # Frozen instances mutated past their caps re-validate too.
+        mutated_config = ExperimentConfig(duration_s=10, request_rate_per_s=1.0)
+        object.__setattr__(mutated_config, "bin_ms", 0)
+        with self.assertRaises(ValueError):
+            run_suite(mutated_config, [DIRECT])
+        hop = Hop(1, 0, 100)
+        object.__setattr__(hop, "latency_ms", math.nan)
+        with self.assertRaises(ValueError):
+            simulate_profile(NetworkProfile(name="p", hops=(hop,)), config)
+        flow = Flow(0.0, 1_000)
+        object.__setattr__(flow, "payload_bytes", -1)
+        with self.assertRaises(ValueError):
+            simulate_profile(DIRECT, config, flows=[flow])
+        # Valid values still simulate.
+        self.assertEqual(simulate_profile(DIRECT, config).event_count > 0, True)
