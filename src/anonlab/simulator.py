@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .model import (
+    MAX_BIN_MS, MAX_CORRELATION_LAG_BINS, MAX_CORRELATION_LAG_MS,
     MAX_CORRELATION_WORK, MAX_EXPECTED_FLOWS, ExperimentConfig,
     ExperimentResult, Hop, NetworkProfile,
 )
@@ -220,7 +221,14 @@ def _max_lag_correlation(
         raise ValueError("correlation bin_ms must be > 0 and max_lag_ms >= 0")
     if len(ingress) != len(egress):
         raise ValueError("correlation series must have equal length")
+    # The work product below is 0 for an empty series, so a huge lag
+    # looped forever there; and a huge bin/lag pair with a small ratio
+    # reported a lag past the model cap. Bound both to the model caps.
+    if bin_ms > MAX_BIN_MS or max_lag_ms > MAX_CORRELATION_LAG_MS:
+        raise ValueError("correlation bin/lag exceeds the configured limit")
     max_bins = max_lag_ms // bin_ms
+    if max_bins > MAX_CORRELATION_LAG_BINS:
+        raise ValueError("correlation lag exceeds the configured bin limit")
     if (2 * max_bins + 1) * len(ingress) > MAX_CORRELATION_WORK:
         raise ValueError("correlation scan exceeds the configured work limit")
     best: tuple[float, int] | None = None

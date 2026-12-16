@@ -166,6 +166,12 @@ class SimulatorTests(unittest.TestCase):
                     (None, None))
         self.assertEqual(_max_lag_correlation(series, series, 100, 0),
                          (1.0, 0))
+        # Empty series zeroed the work product, so a huge lag looped
+        # forever; a huge bin/lag pair reported a lag past the cap.
+        for args in (([], [], 100, 10**12), (series, series, 10**12, 10**12),
+                     (series, series, 1, 10**7)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                _max_lag_correlation(*args)
 
     def test_empty_workload_is_rejected(self) -> None:
         config = ExperimentConfig(duration_s=0.01, request_rate_per_s=0.01, seed=1)
