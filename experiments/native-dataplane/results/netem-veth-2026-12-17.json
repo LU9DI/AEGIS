@@ -1,0 +1,165 @@
+{
+  "source_run": "https://github.com/LU9DI/AEGIS/actions/runs/50156435966",
+  "source_commit": "9c8f030",
+  "campaign": "5 ABBA blocks x 4MiB (4194304 bytes, 3496 frames por bloco)",
+  "note": "Valores extraidos dos JSONs de artefato do run 50156435966, conferidos nos logs dos jobs (o download do zip nao foi capturado pela ferramenta do navegador). Emulacao em CI, nao evidencia WAN.",
+  "profiles": {
+    "burst-jitter-reorder": {
+      "artifact": "netem-veth-burst-jitter-reorder-50156435966",
+      "artifact_sha256": "446b3223a3a337cb5bb5fa866d9ac8d6ff43fcc327d344e9e3c0d94ab5dcc319",
+      "artifact_size": "2.39 KB",
+      "efficacy_pass": true,
+      "goodput_ratio": 1.595,
+      "lat_p99_ratio": 0.482,
+      "validity_pass": true
+    },
+    "lossy-mobile": {
+      "artifact": "netem-veth-lossy-mobile-50156435966",
+      "artifact_sha256": "11be129b125d163040e582344f138ec4f4c57167c5dbb0a8e10a49539add29ac",
+      "artifact_size": "2.32 KB",
+      "cause": "block 0 direct rx complete=0 dup=10 received=3496/3496 frames; all_runs_complete exige tx.complete==1 e rx.complete==1 em todos os 10 runs",
+      "efficacy_pass": true,
+      "goodput_ratio": 1.162,
+      "lat_p99_ratio": 0.438,
+      "validity": {
+        "all_runs_complete": false,
+        "asymmetry_verified": true,
+        "paired_design": true,
+        "ping_pass": true,
+        "qdisc_verified": true,
+        "zero_verify_errors": true
+      },
+      "validity_pass": false
+    },
+    "reorder-heavy": {
+      "artifact": "netem-veth-reorder-heavy-50156435966",
+      "artifact_sha256": "2dabc4ac6597246ae1d12949bd03057224014a1bcf13a6e0dc94187620187237",
+      "artifact_size": "2.28 KB",
+      "efficacy_pass": true,
+      "goodput_ratio": 1.209,
+      "lat_p99_ratio": 0.529,
+      "validity_pass": true
+    }
+  },
+  "asymmetric_campaign": {
+    "profiles": {
+      "asym-ack-throttled": {
+        "artifact": "netem-veth-asym-ack-throttled-50159288925",
+        "artifact_sha256": "1386042f04ae6089b9a7c9d27023de1bb53f8ba14d202bf86e6046feb8b46b12",
+        "artifact_size": "2.37 KB",
+        "efficacy_pass": true,
+        "goodput_ratio": 1.001,
+        "lat_p99_ratio": 1.0,
+        "validity_pass": true
+      },
+      "asym-rev-loss-jitter": {
+        "artifact": "netem-veth-asym-rev-loss-jitter-50159288925",
+        "artifact_sha256": "249e948a6103a39b8616fd7aae382b4be03d0d19e48ab60a84f078ec1a8ba91b",
+        "artifact_size": "2.3 KB",
+        "efficacy_pass": true,
+        "goodput_ratio": 1.106,
+        "lat_p99_ratio": 0.672,
+        "validity_pass": true
+      }
+    },
+    "source_commit": "f13fc49",
+    "source_run": "https://github.com/LU9DI/AEGIS/actions/runs/50159288925",
+    "workflow_patch": "ci(netem): add asymmetric profiles to paired workflow (asym-ack-throttled, asym-rev-loss-jitter nas options de dispatch e na matriz de PR)"
+  },
+  "green_campaign": {
+    "campaign": "matriz completa 5 perfis, defaults do script: 5 ABBA blocks x 4MiB (NETEM_REPS=5, NETEM_BYTES=4194304; REPS/BYTES genericos do workflow nao reduzem a evidencia)",
+    "merge_commit": "1075e1e467abd40d44635c68765cf8da18eebeba",
+    "note": "Jobs verdes conferidos via check-runs do PR #219. validity_pass=true e derivado do gate: netem_veth_gate.py sai 0 somente se validity_pass, e os 5 jobs concluiram success (incl. lossy-mobile, invalido na campanha anterior). Logs e artefatos do run exigem sign-in e nao foram lidos neste arquivamento; efficacy e reportada e nao bloqueia o job, entao job verde nao prova efficacy_pass. Valores nao lidos ficam null, nunca inventados: efficacy_pass, goodput_ratio, lat_p99_ratio, lat_p99_ms, retx, drops, artifact_size e artifact_sha256. Preencher somente a partir dos JSONs de artefato reais (retencao de 14 dias). Emulacao netem num runner, nao evidencia WAN; sem claim 95%/ZK.",
+    "profiles": {
+      "burst-jitter-reorder": {
+        "artifact": "netem-veth-burst-jitter-reorder-50171190698",
+        "artifact_sha256": null,
+        "artifact_size": null,
+        "completed_at": "2026-12-17T22:18:26Z",
+        "conclusion": "success",
+        "drops": null,
+        "efficacy_pass": null,
+        "goodput_ratio": null,
+        "job": "netem-veth (burst-jitter-reorder)",
+        "job_id": 154719366069,
+        "lat_p99_ms": null,
+        "lat_p99_ratio": null,
+        "retx": null,
+        "started_at": "2026-12-17T22:17:50Z",
+        "validity_pass": true
+      },
+      "reorder-heavy": {
+        "artifact": "netem-veth-reorder-heavy-50171190698",
+        "artifact_sha256": null,
+        "artifact_size": null,
+        "completed_at": "2026-12-17T22:18:18Z",
+        "conclusion": "success",
+        "drops": null,
+        "efficacy_pass": null,
+        "goodput_ratio": null,
+        "job": "netem-veth (reorder-heavy)",
+        "job_id": 154719366098,
+        "lat_p99_ms": null,
+        "lat_p99_ratio": null,
+        "retx": null,
+        "started_at": "2026-12-17T22:17:50Z",
+        "validity_pass": true
+      },
+      "lossy-mobile": {
+        "artifact": "netem-veth-lossy-mobile-50171190698",
+        "artifact_sha256": null,
+        "artifact_size": null,
+        "completed_at": "2026-12-17T22:19:02Z",
+        "conclusion": "success",
+        "drops": null,
+        "efficacy_pass": null,
+        "goodput_ratio": null,
+        "job": "netem-veth (lossy-mobile)",
+        "job_id": 154719366316,
+        "lat_p99_ms": null,
+        "lat_p99_ratio": null,
+        "retx": null,
+        "started_at": "2026-12-17T22:17:54Z",
+        "validity_pass": true
+      },
+      "asym-ack-throttled": {
+        "artifact": "netem-veth-asym-ack-throttled-50171190698",
+        "artifact_sha256": null,
+        "artifact_size": null,
+        "completed_at": "2026-12-17T22:18:49Z",
+        "conclusion": "success",
+        "drops": null,
+        "efficacy_pass": null,
+        "goodput_ratio": null,
+        "job": "netem-veth (asym-ack-throttled)",
+        "job_id": 154719366153,
+        "lat_p99_ms": null,
+        "lat_p99_ratio": null,
+        "retx": null,
+        "started_at": "2026-12-17T22:17:50Z",
+        "validity_pass": true
+      },
+      "asym-rev-loss-jitter": {
+        "artifact": "netem-veth-asym-rev-loss-jitter-50171190698",
+        "artifact_sha256": null,
+        "artifact_size": null,
+        "completed_at": "2026-12-17T22:18:23Z",
+        "conclusion": "success",
+        "drops": null,
+        "efficacy_pass": null,
+        "goodput_ratio": null,
+        "job": "netem-veth (asym-rev-loss-jitter)",
+        "job_id": 154719365654,
+        "lat_p99_ms": null,
+        "lat_p99_ratio": null,
+        "retx": null,
+        "started_at": "2026-12-17T22:17:50Z",
+        "validity_pass": true
+      }
+    },
+    "source_head_commit": "f73dcb633d8138e9b1c910a679415175ed97df05",
+    "source_pr": 219,
+    "source_run": "https://github.com/LU9DI/AEGIS/actions/runs/50171190698"
+  },
+  "non_claims": "netem emulation on one runner != WAN; no 95% claim; no ZK/privacy claim"
+}
