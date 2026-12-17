@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {publish_recovery_pr: {description: "Publish recovered-source PR after validation (manual dispatch only)", required: false, default: false, type: boolean}}}
 
 permissions:
   contents: write
@@ -153,7 +153,7 @@ jobs:
           python -m pytest -q
 
       - name: Prepare missing recovered source, tests, docs, and research artifacts
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_recovery_pr == true
         shell: bash
         run: |
           set -euo pipefail
@@ -191,7 +191,7 @@ jobs:
           PY
 
       - name: Validate the completed checkout before publishing the PR
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_recovery_pr == true
         shell: bash
         run: |
           set -euo pipefail
@@ -203,14 +203,14 @@ jobs:
           python -m pytest -q
 
       - name: Remove temporary extraction before staging recovery artifacts
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_recovery_pr == true
         shell: bash
         run: |
           set -euo pipefail
           rm -rf recovered-source recovered-source-root.txt
 
       - name: Open PR for missing recovered source files
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_recovery_pr == true
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
