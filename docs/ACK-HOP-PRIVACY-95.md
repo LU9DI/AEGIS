@@ -191,6 +191,7 @@ Evidence (userspace emulation, not WAN; no 95%/ZK claim):
     cc -O2 -Wall -Werror -o wan_harness experiments/native-dataplane/wan_harness.c -lcrypto -lpthread -lm
     ./wan_harness --selftest
     ./wan_harness --rate-mbps=100 --rtt-ms=150 --loss-pct=20 --hops=1 --ack=hop
+    ./wan_harness --rate-mbps=100 --rtt-ms=50 --loss-pct=20 --hops=3 --ack=hop --ack-auth=hmac
     python3 experiments/native-dataplane/ack_hop_matrix.py --binary ./wan_harness --reps 3
     python3 experiments/native-dataplane/test_wan_harness.py
 
