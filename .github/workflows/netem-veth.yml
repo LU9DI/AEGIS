@@ -1,0 +1,64 @@
+# Manual/opt-in only (pre-registered in docs/NETEM-VETH-GHA-GATE.md):
+# workflow_dispatch with a profile choice, or a same-repo PR touching the
+# harness paths. Fork PRs are skipped; contents: read; no secrets.
+# Not WAN evidence and no GO claim.
+name: Netem veth paired
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Paired profile (direct vs AEGIS)
+        required: true
+        default: burst-jitter-reorder
+        type: choice
+        options:
+          - burst-jitter-reorder
+          - reorder-heavy
+          - lossy-mobile
+  pull_request:
+    paths:
+      - ".github/workflows/netem-veth.yml"
+      - "experiments/native-dataplane/netem_veth_pair.sh"
+      - "experiments/native-dataplane/netem_veth_gate.py"
+      - "experiments/native-dataplane/wan_harness.c"
+      - "docs/NETEM-VETH-GHA-GATE.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netem-veth-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  netem-veth:
+    # Same-repo PRs only: fork PRs are skipped by this guard.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.profile)) || fromJSON('["burst-jitter-reorder", "reorder-heavy", "lossy-mobile"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build wan_harness
+        working-directory: experiments/native-dataplane
+        run: cc -O2 -o wan_harness wan_harness.c -lcrypto -lpthread -lm
+      - name: Run paired direct-vs-AEGIS harness (${{ matrix.profile }})
+        run: >-
+          sudo WAN_HARNESS="$PWD/experiments/native-dataplane/wan_harness"
+          bash experiments/native-dataplane/netem_veth_pair.sh
+          "${{ matrix.profile }}"
+          "netem-veth-${{ matrix.profile }}.json"
+      - name: Upload paired JSON artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: netem-veth-${{ matrix.profile }}-${{ github.run_id }}
+          path: netem-veth-${{ matrix.profile }}.json
+          if-no-files-found: error
+          retention-days: 14
