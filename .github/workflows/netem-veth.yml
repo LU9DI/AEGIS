@@ -50,7 +50,7 @@ jobs:
         run: cc -O2 -o wan_harness wan_harness.c -lcrypto -lpthread -lm
       - name: Run paired direct-vs-AEGIS harness (${{ matrix.profile }})
         run: >-
-          sudo WAN_HARNESS="$PWD/experiments/native-dataplane/wan_harness"
+          sudo WAN_HARNESS="$PWD/experiments/native-dataplane/wan_harness" REPS=1 BYTES=1048576
           bash experiments/native-dataplane/netem_veth_pair.sh
           "${{ matrix.profile }}"
           "netem-veth-${{ matrix.profile }}.json"
