@@ -1,0 +1,44 @@
+{
+  "source_run": "https://github.com/LU9DI/AEGIS/actions/runs/50156435966",
+  "source_commit": "9c8f030",
+  "campaign": "5 ABBA blocks x 4MiB (4194304 bytes, 3496 frames por bloco)",
+  "note": "Valores extraidos dos JSONs de artefato do run 50156435966, conferidos nos logs dos jobs (o download do zip nao foi capturado pela ferramenta do navegador). Emulacao em CI, nao evidencia WAN.",
+  "profiles": {
+    "burst-jitter-reorder": {
+      "validity_pass": true,
+      "efficacy_pass": true,
+      "goodput_ratio": 1.595,
+      "lat_p99_ratio": 0.482,
+      "artifact": "netem-veth-burst-jitter-reorder-50156435966",
+      "artifact_size": "2.39 KB",
+      "artifact_sha256": "446b3223a3a337cb5bb5fa866d9ac8d6ff43fcc327d344e9e3c0d94ab5dcc319"
+    },
+    "reorder-heavy": {
+      "validity_pass": true,
+      "efficacy_pass": true,
+      "goodput_ratio": 1.209,
+      "lat_p99_ratio": 0.529,
+      "artifact": "netem-veth-reorder-heavy-50156435966",
+      "artifact_size": "2.28 KB",
+      "artifact_sha256": "2dabc4ac6597246ae1d12949bd03057224014a1bcf13a6e0dc94187620187237"
+    },
+    "lossy-mobile": {
+      "validity_pass": false,
+      "efficacy_pass": true,
+      "goodput_ratio": 1.162,
+      "lat_p99_ratio": 0.438,
+      "validity": {
+        "ping_pass": true,
+        "qdisc_verified": true,
+        "all_runs_complete": false,
+        "zero_verify_errors": true,
+        "paired_design": true,
+        "asymmetry_verified": true
+      },
+      "cause": "block 0 direct rx complete=0 dup=10 received=3496/3496 frames; all_runs_complete exige tx.complete==1 e rx.complete==1 em todos os 10 runs",
+      "artifact": "netem-veth-lossy-mobile-50156435966",
+      "artifact_size": "2.32 KB",
+      "artifact_sha256": "11be129b125d163040e582344f138ec4f4c57167c5dbb0a8e10a49539add29ac"
+    }
+  }
+}
