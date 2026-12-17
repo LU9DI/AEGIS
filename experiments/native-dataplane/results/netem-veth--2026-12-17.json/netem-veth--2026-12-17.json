@@ -40,5 +40,30 @@
       "artifact_size": "2.32 KB",
       "artifact_sha256": "11be129b125d163040e582344f138ec4f4c57167c5dbb0a8e10a49539add29ac"
     }
+  },
+  "asymmetric_campaign": {
+    "source_run": "https://github.com/LU9DI/AEGIS/actions/runs/50159288925",
+    "source_commit": "f13fc49",
+    "workflow_patch": "ci(netem): add asymmetric profiles to paired workflow (asym-ack-throttled, asym-rev-loss-jitter nas options de dispatch e na matriz de PR)",
+    "profiles": {
+      "asym-ack-throttled": {
+        "validity_pass": true,
+        "efficacy_pass": true,
+        "goodput_ratio": 1.001,
+        "lat_p99_ratio": 1.0,
+        "artifact": "netem-veth-asym-ack-throttled-50159288925",
+        "artifact_size": "2.37 KB",
+        "artifact_sha256": "1386042f04ae6089b9a7c9d27023de1bb53f8ba14d202bf86e6046feb8b46b12"
+      },
+      "asym-rev-loss-jitter": {
+        "validity_pass": true,
+        "efficacy_pass": true,
+        "goodput_ratio": 1.106,
+        "lat_p99_ratio": 0.672,
+        "artifact": "netem-veth-asym-rev-loss-jitter-50159288925",
+        "artifact_size": "2.3 KB",
+        "artifact_sha256": "249e948a6103a39b8616fd7aae382b4be03d0d19e48ab60a84f078ec1a8ba91b"
+      }
+    }
   }
 }
