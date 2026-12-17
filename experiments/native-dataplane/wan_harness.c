@@ -13,6 +13,14 @@
  * EMULATION, not netem and not WAN. For real netem on an operator host
  * see netem_operator.sh (runs this binary with --impair=off inside a
  * netns where tc netem/tbf shape lo).
+ * Split roles for two-netns/veth netem (netem_veth_pair.sh, GitHub
+ * Actions ubuntu-latest): --role=rx --bind-ip=A --port=N in the rx
+ * netns, --role=tx --peer-ip=A --peer-port=N in the tx netns, both
+ * --impair=off --transport=udp; tc netem/tbf on each veth egress is
+ * the only impairment. Split mode derives the bench AEAD key from
+ * --seed (both sides must match; bench-only, never production).
+ * AF_UNIX split (--bind-path/--peer-path) exists so the tx/rx logic
+ * is testable where IP UDP is blocked; it is not netem evidence.
  *
  * Arms: hops=0 direct (plain, paired denominator), hops=1 config C
  * (1-hop bulk), hops=3 config B (nested AES-256-GCM, full tag verify
@@ -69,6 +77,8 @@ typedef struct {
     double discovery_ms; /* simulated PIR control/discovery phase, in wall */
     int cache_hit; /* 1: serve locally after discovery, no bulk on wire */
     long bytes; int frame; uint64_t seed; int impair; int transport; /*0 unix 1 udp*/
+    int role; /*0 combined 1 tx 2 rx*/ int port, peer_port;
+    char bind_ip[64], peer_ip[64], bind_path[108], peer_path[108];
 } Cfg;
 static Cfg cfg;
 static unsigned char key[32];
@@ -369,7 +379,9 @@ static int bind_addr(const char *role, Addr *addr) {
         setsockopt(s, SOL_SOCKET, SO_SNDBUF, &bufsz, sizeof bufsz);
         struct sockaddr_in *a = (struct sockaddr_in *)&addr->ss;
         memset(a, 0, sizeof *a);
-        a->sin_family = AF_INET; a->sin_addr.s_addr = htonl(INADDR_LOOPBACK); a->sin_port = 0;
+        a->sin_family = AF_INET;
+        a->sin_addr.s_addr = cfg.bind_ip[0] ? inet_addr(cfg.bind_ip) : htonl(INADDR_LOOPBACK);
+        a->sin_port = htons((uint16_t)cfg.port);
         if (bind(s, (struct sockaddr *)a, sizeof *a) < 0) { perror("bind udp"); exit(1); }
         addr->len = sizeof *a; getsockname(s, (struct sockaddr *)a, &addr->len);
         return s;
@@ -381,7 +393,8 @@ static int bind_addr(const char *role, Addr *addr) {
     setsockopt(s, SOL_SOCKET, SO_SNDBUF, &bufsz, sizeof bufsz);
     struct sockaddr_un *a = (struct sockaddr_un *)&addr->ss;
     memset(a, 0, sizeof *a); a->sun_family = AF_UNIX;
-    snprintf(a->sun_path, sizeof a->sun_path, "/tmp/aegis-wan-%ld-%s.sock", (long)getpid(), role);
+    if (cfg.bind_path[0]) snprintf(a->sun_path, sizeof a->sun_path, "%s", cfg.bind_path);
+    else snprintf(a->sun_path, sizeof a->sun_path, "/tmp/aegis-wan-%ld-%s.sock", (long)getpid(), role);
     unlink(a->sun_path);
     if (bind(s, (struct sockaddr *)a, sizeof *a) < 0) { perror("bind unix"); exit(1); }
     addr->len = sizeof *a;
@@ -432,6 +445,14 @@ int main(int argc, char **argv) {
         else if (!strncmp(argv[i], "--frame=", 8)) cfg.frame = atoi(argv[i] + 8);
         else if (!strncmp(argv[i], "--seed=", 7)) cfg.seed = strtoull(argv[i] + 7, NULL, 10);
         else if (!strcmp(argv[i], "--impair=off")) cfg.impair = 0;
+        else if (!strcmp(argv[i], "--role=tx")) cfg.role = 1;
+        else if (!strcmp(argv[i], "--role=rx")) cfg.role = 2;
+        else if (!strncmp(argv[i], "--bind-ip=", 10)) snprintf(cfg.bind_ip, sizeof cfg.bind_ip, "%s", argv[i] + 10);
+        else if (!strncmp(argv[i], "--peer-ip=", 10)) snprintf(cfg.peer_ip, sizeof cfg.peer_ip, "%s", argv[i] + 10);
+        else if (!strncmp(argv[i], "--port=", 7)) cfg.port = atoi(argv[i] + 7);
+        else if (!strncmp(argv[i], "--peer-port=", 12)) cfg.peer_port = atoi(argv[i] + 12);
+        else if (!strncmp(argv[i], "--bind-path=", 12)) snprintf(cfg.bind_path, sizeof cfg.bind_path, "%s", argv[i] + 12);
+        else if (!strncmp(argv[i], "--peer-path=", 12)) snprintf(cfg.peer_path, sizeof cfg.peer_path, "%s", argv[i] + 12);
         else if (!strcmp(argv[i], "--ack=hop")) cfg.ack_hop = 1;
         else if (!strcmp(argv[i], "--ack=e2e")) cfg.ack_hop = 0;
         else if (!strcmp(argv[i], "--transport=udp")) cfg.transport = 1;
@@ -453,7 +474,36 @@ int main(int argc, char **argv) {
         } else { fprintf(stderr, "unknown arg %s\n", argv[i]); return 2; }
     }
     RAND_bytes(key, 32);
+    if (cfg.role) { /* split tx/rx must share the bench key: derive from seed */
+        uint64_t x = cfg.seed * 2654435761ULL + 0x9e3779b97f4a7c15ULL;
+        for (int i = 0; i < 32; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; key[i] = (unsigned char)x; }
+        if (cfg.impair) { fprintf(stderr, "split role requires --impair=off (tc netem is the impairment)\n"); return 2; }
+        if (cfg.ack_hop || cfg.mode == 2) { fprintf(stderr, "split role: no ack=hop/multipath\n"); return 2; }
+    }
     int total = (int)((cfg.bytes + cfg.frame - 1) / cfg.frame);
+    if (cfg.role == 2) { /* receiver process (rx netns) */
+        Addr ra; Receiver rx = {.total = total, .hops = cfg.hops, .seen = calloc(total, 1),
+                               .rx_lat = calloc(total, sizeof(double))};
+        rx.sock = bind_addr("rx", &ra);
+        pthread_t th; pthread_create(&th, NULL, receiver_thread, &rx);
+        double t0 = now_s(), complete_at = 0;
+        while (now_s() - t0 < 120) {
+            if (rx.received == total) { if (!complete_at) complete_at = now_s();
+                if (now_s() - complete_at > 2.0) break; } /* grace: ACK dups so tx finishes */
+            struct timespec ts = {0, 20000000}; nanosleep(&ts, NULL);
+        }
+        rx.stop = 1; pthread_join(th, NULL);
+        qsort(rx.rx_lat, rx.n_rx_lat, sizeof(double), cmp_double);
+        printf("{\"role\":\"rx\",\"hops\":%d,\"bytes\":%ld,\"frames\":%d,\"received\":%ld,"
+               "\"complete\":%d,\"dup\":%ld,\"verify_fail\":%ld,\"bytes_ok\":%ld,"
+               "\"rx_lat_p50_ms\":%.2f,\"rx_lat_p95_ms\":%.2f,\"rx_lat_p99_ms\":%.2f,\"seed\":%llu}\n",
+               cfg.hops, cfg.bytes, total, rx.received, rx.received == total, rx.dup,
+               rx.verify_fail, rx.bytes_ok, pct(rx.rx_lat, rx.n_rx_lat, 0.50),
+               pct(rx.rx_lat, rx.n_rx_lat, 0.95), pct(rx.rx_lat, rx.n_rx_lat, 0.99),
+               (unsigned long long)cfg.seed);
+        for (int i = 0; i < n_unix_paths; i++) unlink(unix_paths[i]);
+        return rx.received == total && rx.verify_fail == 0 ? 0 : 1;
+    }
     if (cfg.cache_hit) {
         /* D cache-hit: discovery (control only) then local AEAD open of
            cached sealed frames; NO bulk bytes on the wire. Labelled
@@ -504,11 +554,11 @@ int main(int argc, char **argv) {
        delay splits the paired RTT. Each link is shaped at full rate. */
     double link_loss = cfg.ack_hop ? 1.0 - pow(1.0 - cfg.loss_pct / 100.0, 1.0 / nlinks)
                                    : cfg.loss_pct / 100.0;
-    Addr recv_addr;
+    Addr recv_addr; memset(&recv_addr, 0, sizeof recv_addr);
     Receiver rx = {.total = total, .hops = cfg.ack_hop ? 0 : cfg.hops, .seen = calloc(total, 1),
                    .rx_lat = calloc(total, sizeof(double))};
-    rx.sock = bind_addr("rx", &recv_addr);
-    pthread_t rx_th; pthread_create(&rx_th, NULL, receiver_thread, &rx);
+    pthread_t rx_th;
+    if (!cfg.role) { rx.sock = bind_addr("rx", &recv_addr); pthread_create(&rx_th, NULL, receiver_thread, &rx); }
 
     Relay relays[3]; pthread_t rl_th[3]; Addr relay_up_addr[3];
     for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) {
@@ -525,7 +575,21 @@ int main(int argc, char **argv) {
         relays[i].buf_cap_frames = window / cfg.frame + 64;
     }
     Proxy proxies[4]; pthread_t px_th[4]; int sender_sock[2]; Addr proxy_addr[4];
-    for (int i = 0; i < nlinks; i++) {
+    if (cfg.role == 1) { /* tx process: send straight to the rx peer across the veth */
+        memset(proxies, 0, sizeof proxies); memset(&proxy_addr[0], 0, sizeof(Addr));
+        if (cfg.transport == 1) {
+            struct sockaddr_in *a = (struct sockaddr_in *)&proxy_addr[0].ss;
+            if (!cfg.peer_ip[0] || !cfg.peer_port) { fprintf(stderr, "tx udp needs --peer-ip/--peer-port\n"); return 2; }
+            a->sin_family = AF_INET; a->sin_addr.s_addr = inet_addr(cfg.peer_ip);
+            a->sin_port = htons((uint16_t)cfg.peer_port); proxy_addr[0].len = sizeof *a;
+        } else {
+            struct sockaddr_un *a = (struct sockaddr_un *)&proxy_addr[0].ss;
+            if (!cfg.peer_path[0] || !cfg.bind_path[0]) { fprintf(stderr, "tx unix needs --peer-path/--bind-path\n"); return 2; }
+            a->sun_family = AF_UNIX; snprintf(a->sun_path, sizeof a->sun_path, "%s", cfg.peer_path);
+            proxy_addr[0].len = sizeof *a;
+        }
+    }
+    for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) {
         memset(&proxies[i], 0, sizeof(Proxy));
         char role[16]; snprintf(role, sizeof role, "px%d-in", i);
         proxies[i].in_sock = bind_addr(role, &proxy_addr[i]);
@@ -566,7 +630,7 @@ int main(int argc, char **argv) {
         last_new_sent = now_s(); }
     unsigned char plain[MAXPKT], tmp1[MAXPKT], tmp2[MAXPKT];
 
-    while (!(acked_count == total && rx.received == total) && now_s() < deadline) {
+    while (!(acked_count == total && (cfg.role || rx.received == total)) && now_s() < deadline) {
         double t = now_s();
         /* pacing refill */
         if (cfg.mode != 0) {
@@ -655,12 +719,12 @@ int main(int argc, char **argv) {
         }
     }
     double wall = now_s() - t0, cpu = cpu_s() - cpu0;
-    int complete = acked_count == total && rx.received == total;
+    int complete = acked_count == total && (cfg.role || rx.received == total);
     { struct timespec ts={0,20000000}; nanosleep(&ts,NULL); }
-    rx.stop = 1; for (int i = 0; i < nlinks; i++) proxies[i].stop = 1;
+    rx.stop = 1; for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) proxies[i].stop = 1;
     for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) relays[i].stop = 1;
-    pthread_join(rx_th, NULL);
-    for (int i = 0; i < nlinks; i++) pthread_join(px_th[i], NULL);
+    if (!cfg.role) pthread_join(rx_th, NULL);
+    for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) pthread_join(px_th[i], NULL);
     for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) pthread_join(rl_th[i], NULL);
     qsort(lat, nlat, sizeof(double), cmp_double);
     long drop_loss = 0, drop_tail = 0, ack_drop = 0;
@@ -670,12 +734,12 @@ int main(int argc, char **argv) {
         relay_buf_drops += relays[i].buffer_drops;
     }
     qsort(rx.rx_lat, rx.n_rx_lat, sizeof(double), cmp_double);
-    for (int i = 0; i < nlinks; i++) {
+    for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) {
         drop_loss += proxies[i].fwd_drop_loss; drop_tail += proxies[i].fwd_drop_tail;
         ack_drop += proxies[i].rev_drop_loss;
     }
     const char *mode_name = cfg.mode == 0 ? "baseline" : cfg.mode == 2 ? "multipath" : "recovery";
-    printf("{\"rate_mbps\":%.1f,\"rtt_ms\":%.1f,\"loss_pct\":%.2f,\"hops\":%d,\"mode\":\"%s\","
+    printf("{\"role\":\"%s\",\"rate_mbps\":%.1f,\"rtt_ms\":%.1f,\"loss_pct\":%.2f,\"hops\":%d,\"mode\":\"%s\","
            "\"impair\":\"%s\",\"transport\":\"%s\",\"bytes\":%ld,\"frames\":%d,\"complete\":%d,\"wall_s\":%.3f,"
            "\"goodput_mbps\":%.2f,\"window_bytes\":%ld,\"bdp_bytes\":%.0f,\"retx\":%ld,"
            "\"sent_pkts\":%ld,\"drop_loss\":%ld,\"drop_tail\":%ld,\"ack_drop\":%ld,"
@@ -686,7 +750,7 @@ int main(int argc, char **argv) {
            "\"lat_p99_ms\":%.2f,\"drain_ms\":%.1f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu,"
            "\"loss_model\":\"%s\",\"ge_mean_loss_pct\":%.3f,\"ge_bad_fwd_pkts\":%ld,"
            "\"jitter_fwd_ms\":%.2f,\"jitter_rev_ms\":%.2f,\"discovery_ms\":%.2f,\"cache\":\"miss\",\"wire_bulk_bytes\":%ld}\n",
-           cfg.rate_mbps, cfg.rtt_ms, cfg.loss_pct, cfg.hops, mode_name,
+           cfg.role == 1 ? "tx" : "combined", cfg.rate_mbps, cfg.rtt_ms, cfg.loss_pct, cfg.hops, mode_name,
            cfg.impair ? "userspace-proxy" : "off-external-netem", cfg.transport ? "udp-ip" : "unix-dgram", cfg.bytes, total, complete,
            wall, cfg.bytes * 8.0 / wall / 1e6, window, bdp, retx, sent_pkts,
            drop_loss, drop_tail, ack_drop, rx.dup, rx.verify_fail + relay_vfail,
