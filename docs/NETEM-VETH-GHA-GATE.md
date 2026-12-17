@@ -59,6 +59,25 @@ mais a evidência. JSONs da campanha devem ser commitados na main em
 `experiments/native-dataplane/results/netem-veth-<perfil>-2026-12-17.json`
 (artefatos do Actions expiram em 14 dias). Emulação netem num runner,
 não WAN; sem claim 95%/ZK.
+**Diagnóstico lossy-mobile `complete=0` (2026-12-17, campanha 5 ABBA
+× 4 MiB; burst/reorder/asym verdes):** bloco 0 direct com rx
+`received=3496/3496 dup=10`, validade falsa e eficácia verdadeira.
+Causa no harness, não no gate: o rx saía após grace fixa de 2 s
+pós-complete; o gemodel do netem transiciona **por pacote** e ACK de
+tail é esparso (1 por RTO baseline de 320 ms), então um burst em
+bad-state come todos os ACKs finais por >2 s (~6 chances), o rx morre
+e o tx retransmite para porta morta até o timeout do script matar o
+tx (JSON ausente → fallback `complete=0`). Correção fail-closed, sem
+afrouxar gate nem resgatar a evidência antiga (segue inválida):
+grace do rx 2 s → 30 s, teardown `FIN1` do tx após `acked==total`
+(só encerra a grace; nunca seta `complete`; FIN antes de rx completo
+é ignorado), espera do script pelo rx 15 s → 40 s. `complete` segue
+exigindo tx `acked==total` **e** rx `received==total`. Regressão:
+`test_wan_harness.py::split_tail_ack_loss` (proxy AF_UNIX derruba
+ACKs `cum==total` por 4 s; antes: tx nunca completa; depois: ambos
+completam) + assert sintético tx0/rx1 inválido em
+`test_netem_veth_gate.py`. Evidência lossy-mobile válida exige
+rerun da campanha com o harness corrigido. Sem claim WAN/95%/ZK.
 Token `contents: read`, sem secrets, fork PR pulado (job usa sudo
 p/ netns/tc no runner efêmero), timeout 10 min, artefato JSON por
 perfil. Local: `sudo ./netem_veth_pair.sh burst-jitter-reorder`

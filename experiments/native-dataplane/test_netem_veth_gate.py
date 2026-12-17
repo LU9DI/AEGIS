@@ -17,6 +17,10 @@ assert evaluate(ev())["gates"]["validity_pass"]
 assert evaluate(ev())["gates"]["efficacy_pass"]
 assert not evaluate(ev(ping=120.0))["gates"]["validity_pass"]      # calibration off
 assert not evaluate(ev(complete=0))["gates"]["validity_pass"]      # incomplete run
+mixed = ev(); mixed["runs"][0]["tx"]["complete"] = 0               # lossy-mobile
+mixed["runs"][0]["rx"].update(complete=1, received=3496, dup=10)   # block0 signature
+assert not evaluate(mixed)["gates"]["validity"]["all_runs_complete"]
+assert not evaluate(mixed)["gates"]["validity_pass"]  # gate NOT loosened post-hoc
 assert not evaluate(ev(vfail=1))["gates"]["validity_pass"]         # integrity
 neg = evaluate(ev(aegis_g=10.0))["gates"]                          # negative result
 assert neg["validity_pass"] and not neg["efficacy_pass"]           # publishable, not hidden

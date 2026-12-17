@@ -218,7 +218,7 @@ static void *proxy_thread(void *arg) {
 typedef struct {
     int sock, total, hops; unsigned char *seen; long received, dup, verify_fail, bytes_ok;
     double *rx_lat; int n_rx_lat;
-    volatile int stop;
+    volatile int stop, fin; /* fin: tx confirmed acked==total (teardown) */
 } Receiver;
 static void *receiver_thread(void *arg) {
     Receiver *r = arg;
@@ -228,6 +228,13 @@ static void *receiver_thread(void *arg) {
         if (poll(&pf, 1, 5) <= 0) continue;
         Addr src; src.len = sizeof src.ss;
         int n = recvfrom(r->sock, buf, sizeof buf, 0, (struct sockaddr *)&src.ss, &src.len);
+        if (n >= 8 && !memcmp(buf, "FIN1", 4)) { /* tx teardown: only
+            honoured once rx already has every frame (fail-closed: FIN
+            never sets complete, it only ends the post-complete grace) */
+            uint32_t ft; memcpy(&ft, buf + 4, 4);
+            if ((int)ft == r->total && r->received == r->total) r->fin = 1;
+            continue;
+        }
         if (n < HDR) continue;
         uint32_t seq, total, plen; memcpy(&seq, buf + 4, 4); memcpy(&total, buf + 8, 4); memcpy(&plen, buf + 12, 4);
         if ((int)seq >= r->total) continue;
@@ -504,8 +511,17 @@ int main(int argc, char **argv) {
         pthread_t th; pthread_create(&th, NULL, receiver_thread, &rx);
         double t0 = now_s(), complete_at = 0;
         while (now_s() - t0 < 120) {
+            if (rx.fin) break; /* tx acked everything: teardown done */
             if (rx.received == total) { if (!complete_at) complete_at = now_s();
-                if (now_s() - complete_at > 2.0) break; } /* grace: ACK dups so tx finishes */
+                /* Grace must outlast a final-ACK loss burst: netem
+                   gemodel transitions per packet and tail ACKs are
+                   sparse (one per tx RTO), so a bad-state burst can
+                   eat every ACK for seconds (lossy-mobile block0:
+                   rx 3496/3496 dup10, tx never acked, validity
+                   false). 2s was ~6 ACK chances; 30s is ~90 at the
+                   baseline RTO. FIN normally ends this immediately,
+                   so the long grace costs nothing on healthy runs. */
+                if (now_s() - complete_at > 30.0) break; }
             struct timespec ts = {0, 20000000}; nanosleep(&ts, NULL);
         }
         rx.stop = 1; pthread_join(th, NULL);
@@ -736,6 +752,17 @@ int main(int argc, char **argv) {
     }
     double wall = now_s() - t0, cpu = cpu_s() - cpu0;
     int complete = acked_count == total && (cfg.role || rx.received == total);
+    if (cfg.role == 1 && acked_count == total) { /* split tx teardown:
+        tell rx it may stop ACKing dups. Sent after wall is measured
+        (wall = until acked complete, unchanged), identical for both
+        arms; copies because FIN itself crosses the lossy path -- if
+        every copy is lost rx falls back to its bounded grace. */
+        unsigned char fin[8]; memcpy(fin, "FIN1", 4);
+        uint32_t ft = (uint32_t)total; memcpy(fin + 4, &ft, 4);
+        for (int i = 0; i < 16; i++)
+            sendto(sender_sock[0], fin, sizeof fin, MSG_DONTWAIT,
+                   (struct sockaddr *)&proxy_addr[0].ss, proxy_addr[0].len);
+    }
     { struct timespec ts={0,20000000}; nanosleep(&ts,NULL); }
     rx.stop = 1; for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) proxies[i].stop = 1;
     for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) relays[i].stop = 1;

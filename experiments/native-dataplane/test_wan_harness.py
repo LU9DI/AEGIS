@@ -7,7 +7,7 @@ verify failures under loss, and recovery beats baseline goodput at
 20% loss. Requires cc + OpenSSL headers; skips cleanly if absent.
 Run: python3 experiments/native-dataplane/test_wan_harness.py
 """
-import json, shutil, subprocess, sys, tempfile
+import json, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -16,6 +16,59 @@ def run(binary, *args):
     out = subprocess.run([str(binary), *args], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, (args, out.stdout, out.stderr)
     return json.loads(out.stdout.strip().splitlines()[-1])
+
+def split_tail_ack_loss(binary, td):
+    """Regression (lossy-mobile block0): rx received 3496/3496 dup10 but
+    tx complete=0/validity false -- every final ACK was eaten by a
+    gemodel bad-state burst longer than the rx 2s post-complete grace,
+    rx exited, tx retransmitted to a dead port until the script killed
+    it. Here an AF_UNIX proxy drops ACKs with cum==total for 4s (> old
+    grace); both sides must still complete (rx stays ACKing dups, tx
+    FIN teardown ends rx promptly). Fail-closed: complete still means
+    tx acked==total and rx received==total."""
+    total, drop_s = 50, 4.0
+    paths = {k: str(Path(td) / f"tail-{k}.sock") for k in ("rx", "proxy", "tx")}
+    common = ["--impair=off", "--transport=unix", "--rate-mbps=10",
+              "--rtt-ms=80", f"--bytes={total * 1200}", "--frame=1200",
+              "--hops=0", "--mode=baseline", "--seed=20261217"]
+    rx = subprocess.Popen([str(binary), "--role=rx",
+                           f"--bind-path={paths['rx']}", *common],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    proxy = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    proxy.bind(paths["proxy"]); proxy.settimeout(0.2)
+    state = {"first_final": None, "tx_addr": None, "dropped": 0}
+    deadline = time.time() + 30
+    def pump():
+        while time.time() < deadline:
+            try: data, addr = proxy.recvfrom(65536)
+            except socket.timeout: continue
+            except OSError: return
+            if data[:4] == b"ACK1":
+                if struct.unpack("<I", data[4:8])[0] == total:
+                    if state["first_final"] is None:
+                        state["first_final"] = time.time()
+                    if time.time() - state["first_final"] < drop_s:
+                        state["dropped"] += 1; continue
+                if state["tx_addr"]: proxy.sendto(data, state["tx_addr"])
+            else:
+                state["tx_addr"] = addr
+                try: proxy.sendto(data, paths["rx"])
+                except OSError: pass  # rx gone: old-bug signature
+    threading.Thread(target=pump, daemon=True).start()
+    tx = subprocess.run([str(binary), "--role=tx", f"--bind-path={paths['tx']}",
+                         f"--peer-path={paths['proxy']}", *common],
+                        capture_output=True, text=True, timeout=20)
+    rx_out, rx_err = rx.communicate(timeout=40)
+    assert state["dropped"] > 0, state  # burst really happened
+    txj = json.loads(tx.stdout.strip().splitlines()[-1])
+    rxj = json.loads(rx_out.strip().splitlines()[-1])
+    assert tx.returncode == 0 and txj["complete"] == 1, (txj, tx.stderr)
+    assert rx.returncode == 0 and rxj["complete"] == 1, (rxj, rx_err)
+    assert rxj["received"] == total and rxj["dup"] > 0, rxj
+    print(f"PASS split tail final-ACK burst {drop_s:.0f}s "
+          f"(dropped {state['dropped']} final ACKs, rx dup {rxj['dup']}, "
+          f"both complete)")
 
 def main():
     if not shutil.which("cc") or not Path("/usr/include/openssl/evp.h").exists():
@@ -59,6 +112,7 @@ def main():
         assert hit["cache"] == "hit" and hit["wire_bulk_bytes"] == 0, hit
         print(f"PASS GE burst+jitter asym (mean {ge['ge_mean_loss_pct']:.2f}% loss, "
               f"drop {ge['drop_loss']}) + cache-hit local (wire_bulk_bytes=0)")
+        split_tail_ack_loss(binary, td)
         print(f"PASS selftest + paired arms (C {c_arm['goodput_mbps']:.1f} vs direct "
               f"{direct['goodput_mbps']:.1f} Mb/s) + recovery>baseline at 20% loss "
               f"({rec['goodput_mbps']:.1f} vs {base['goodput_mbps']:.1f} Mb/s)")
