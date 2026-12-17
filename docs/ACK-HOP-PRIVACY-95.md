@@ -123,10 +123,11 @@ global passive observer are explicitly not defended here (NC-1/NC-2).
 
 Residual leaks and non-claims:
 
-- ACKs in this harness are unauthenticated plaintext (`ACK1` + cum +
-  bitmap). A spoofed ACK can falsely advance a window or suppress
-  retransmission. Production hop ACK needs per-link authenticated
-  ACKs (AEAD/MAC under the link key) — not implemented, not claimed.
+- ACKs are unauthenticated plaintext by default (`ACK1` + cum +
+  bitmap): a spoofed ACK can falsely advance a window or suppress
+  retransmission. Opt-in `--ack-auth=hmac` (2026-12-17, below)
+  authenticates them in the harness; production per-link keys from
+  the handshake are still not implemented, not claimed.
 - Header seq/total/plen and the first-send timestamp are plaintext;
   frame sizes/count/timing/pacing cadence leak flow shape to every
   hop. No padding/cover is added here.
@@ -150,18 +151,47 @@ to carry into the real-netem/two-host campaign, over end-to-end SACK,
 because it wins or ties p95 and wins drain/p99 under loss while
 removing downstream SACK content from upstream observers, at
 +2-9 ms clean-link latency and higher relay CPU/memory cost.
-Open questions: (1) authenticated per-link ACK construction and
-whether the end-to-end delivery receipt can avoid reintroducing the
-SACK leak; (2) buffer quota/fairness policy per circuit; (3) whether
+Open questions: (1) per-link ACK keys from the handshake (harness
+ACK2 uses one per-run bench key) and whether the end-to-end delivery
+receipt can avoid reintroducing the SACK leak; (2) buffer quota/fairness policy per circuit; (3) whether
 B (3-hop) hop-ACK CPU (up to 64% of one core in-process at
 500 Mb/s) is acceptable per relay host or needs the Rust cache/
 multipath path first.
+
+## Authenticated ACK (ACK2, opt-in, 2026-12-17)
+
+`--ack-auth=hmac`: ACK2 = 152 B (ACK1 body with ACK2 magic + 16 B
+truncated HMAC-SHA256 over the body; +11.8% ACK bytes vs 136 B).
+Key = SHA256(domain || bench AEAD key) — random combined, seed-derived
+split (both sides agree, no new flag); one key per run, **not**
+per-link, bench-only. Verification fail-closed at sender and at each
+relay's downstream link: bad-tag ACK2 and legacy ACK1 downgrade are
+rejected and counted (`ack_auth_fail` in JSON), never applied. Replay
+of a genuine old ACK is idempotent (`acked[]` only grows). `FIN1`
+stays unauthenticated (only ends post-complete rx grace, never sets
+complete). Default remains ACK1, so netem campaign evidence (#218/#219)
+is byte-identical; enabling ACK2 in the netem matrix is a separate
+pre-registration.
+
+Evidence (userspace emulation, not WAN; no 95%/ZK claim):
+- Selftest `ack_auth_ok=1` (genuine verifies; tampered cum and ACK1
+  downgrade rejected).
+- Split spoof regression (`test_wan_harness.py::split_ack_spoof`):
+  proxy injected 111 forged ACKs claiming cum==total (ACK1 + zero-tag
+  ACK2); `ack_auth_fail=100` counted at tx, tx completed only via 50
+  genuine ACK2s, rx received=50/50.
+- Paired cost, 100 Mb/s / RTT 50 / 20% loss / 4 MiB / hops=3 /
+  `--ack=hop`, median seeds 42-44: legacy goodput 76.21 Mb/s, rx p95
+  101.1 ms, CPU 26.0% vs HMAC 76.38 Mb/s, 101.0 ms, 29.4% — cost is
+  CPU (+3.4 pp of one core in-process) and ACK bytes, not goodput/p95
+  at this cell. All runs complete, `ack_auth_fail=0` without spoofing.
 
 ## Reproduce
 
     cc -O2 -Wall -Werror -o wan_harness experiments/native-dataplane/wan_harness.c -lcrypto -lpthread -lm
     ./wan_harness --selftest
     ./wan_harness --rate-mbps=100 --rtt-ms=150 --loss-pct=20 --hops=1 --ack=hop
+    ./wan_harness --rate-mbps=100 --rtt-ms=50 --loss-pct=20 --hops=3 --ack=hop --ack-auth=hmac
     python3 experiments/native-dataplane/ack_hop_matrix.py --binary ./wan_harness --reps 3
     python3 experiments/native-dataplane/test_wan_harness.py
 
