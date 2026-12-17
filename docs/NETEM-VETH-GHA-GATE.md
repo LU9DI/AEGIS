@@ -55,3 +55,36 @@ Token `contents: read`, sem secrets, fork PR pulado (job usa sudo
 p/ netns/tc no runner efêmero), timeout 10 min, artefato JSON por
 perfil. Local: `sudo ./netem_veth_pair.sh burst-jitter-reorder`
 (exige root/CAP_NET_ADMIN + sch_netem; na VM do Muse não roda).
+
+## Perfis assimétricos (pré-registro 2026-12-17, fatia Gemini)
+
+Pergunta: com o caminho de ACK estrangulado (banda/RTT/perda/jitter
+REV ≠ FWD), o braço AEGIS mantém não-inferioridade pareada vs direto?
+FWD = tx→rx (dados), REV = rx→tx (ACKs de 136 B/frame). Harness recebe
+`--rate-mbps`=taxa FWD (pacing/janela) e `--rtt-ms`=delay FWD+REV.
+Mesmos braços ABBA, 5 blocos, 4 MiB, frame 1200, seed idêntica.
+
+| Perfil | FWD rate/delay/jit/perda/reorder | REV rate/delay/jit/perda/reorder | RTT |
+|---|---|---|---|
+| asym-ack-throttled | 50 Mbit/20 ms/2 ms/0,5%/1% | 2 Mbit/60 ms/10 ms/2%/2% | 80 ms |
+| asym-rev-loss-jitter | 25 Mbit/15 ms/2 ms/0,2%/0% | 5 Mbit/45 ms/15 ms/gemodel 3% 15% 85% 0,5%/2% | 60 ms |
+
+Gates: os mesmos de validade/eficácia acima, **mais** validade dura
+`asymmetry_applied_as_registered` — o gate confere rate/delay do qdisc
+aplicado em cada egress (tx=FWD, rx=REV) contra o pré-registro
+(tolerância 5%/0,5), para fallback simétrico não passar como evidência
+assimétrica. Evidência JSON ganha `profile.asymmetric` +
+`profile.directions.{fwd_data_tx_to_rx,rev_ack_rx_to_tx}`; perfis
+simétricos antigos emitem directions iguais e seguem válidos.
+Testes sintéticos do gate: `test_netem_veth_gate.py` (asserts sintéticos, sem
+root/netem). Dry-run do perfil: `NETEM_VETH_DRY_RUN=1 ./netem_veth_pair.sh asym-ack-throttled`.
+
+**Pendente (bloqueio de workflow):** o conector retorna 403 para
+`.github/workflows/*`, então os perfis assimétricos ainda **não** rodam
+no CI — a matriz do PR segue os 3 simétricos. Patch pronto para aplicar
+via web em `.github/workflows/netem-veth.yml`: adicionar
+`asym-ack-throttled` e `asym-rev-loss-jitter` às options do
+workflow_dispatch e à lista da matriz do PR
+(`["burst-jitter-reorder","reorder-heavy","lossy-mobile","asym-ack-throttled","asym-rev-loss-jitter"]`).
+Até lá, rodar local/manual: `sudo ./netem_veth_pair.sh asym-ack-throttled`.
+Sem claim WAN/95%/ZK; resultado negativo é publicável como está.

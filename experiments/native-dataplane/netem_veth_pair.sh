@@ -14,13 +14,28 @@ set -eu
 PROFILE="${1:-burst-jitter-reorder}"; OUT="${2:-netem-veth-evidence.json}"
 REPS="${REPS:-5}"; BYTES="${BYTES:-4194304}"; SEED="${SEED:-20261217}"
 BIN="${WAN_HARNESS:-./wan_harness}"; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# rate_mbit rtt_ms jitter_ms loss_spec reorder_pct
+# Per-direction: FWD = tx->rx data path, REV = rx->tx ACK path.
+# Symmetric profiles set FWD=REV (delay RTT/2 each, as pre-registered).
+# Asymmetric profiles (docs/NETEM-VETH-GHA-GATE.md, 2026-12-17):
+#   asym-ack-throttled: 25:1 rate, REV delay/jitter/loss >> FWD; ACK
+#     clock (136B ACK/frame) caps goodput well below FWD rate.
+#   asym-rev-loss-jitter: REV loss/jitter/delay heavy, rate 5:1.
+# Harness --rate-mbps=FWD rate (pacing/window), --rtt-ms=FWD+REV delay.
+# RATE_FWD RATE_REV DELAY_FWD DELAY_REV JIT_FWD JIT_REV LOSS_FWD LOSS_REV REORDER_FWD REORDER_REV
 case "$PROFILE" in
-  burst-jitter-reorder) RATE=50; RTT=60; JIT=5;  LOSS="gemodel 2% 20% 90% 0.1%"; REORDER=1 ;;
-  reorder-heavy)        RATE=50; RTT=60; JIT=10; LOSS="0.5%";                     REORDER=5 ;;
-  lossy-mobile)         RATE=10; RTT=80; JIT=15; LOSS="gemodel 3% 15% 85% 0.5%"; REORDER=2 ;;
+  burst-jitter-reorder) RATE_FWD=50; RATE_REV=50; DELAY_FWD=30; DELAY_REV=30; JIT_FWD=5;  JIT_REV=5;  LOSS_FWD="gemodel 2% 20% 90% 0.1%"; LOSS_REV="$LOSS_FWD"; REORDER_FWD=1; REORDER_REV=1 ;;
+  reorder-heavy)        RATE_FWD=50; RATE_REV=50; DELAY_FWD=30; DELAY_REV=30; JIT_FWD=10; JIT_REV=10; LOSS_FWD="0.5%";                     LOSS_REV="$LOSS_FWD"; REORDER_FWD=5; REORDER_REV=5 ;;
+  lossy-mobile)         RATE_FWD=10; RATE_REV=10; DELAY_FWD=40; DELAY_REV=40; JIT_FWD=15; JIT_REV=15; LOSS_FWD="gemodel 3% 15% 85% 0.5%"; LOSS_REV="$LOSS_FWD"; REORDER_FWD=2; REORDER_REV=2 ;;
+  asym-ack-throttled)   RATE_FWD=50; RATE_REV=2;  DELAY_FWD=20; DELAY_REV=60; JIT_FWD=2;  JIT_REV=10; LOSS_FWD="0.5%";                     LOSS_REV="2%";        REORDER_FWD=1; REORDER_REV=2 ;;
+  asym-rev-loss-jitter) RATE_FWD=25; RATE_REV=5;  DELAY_FWD=15; DELAY_REV=45; JIT_FWD=2;  JIT_REV=15; LOSS_FWD="0.2%";                     LOSS_REV="gemodel 3% 15% 85% 0.5%"; REORDER_FWD=0; REORDER_REV=2 ;;
   *) echo "unknown profile $PROFILE" >&2; exit 2 ;;
 esac
+RATE=$RATE_FWD; RTT=$((DELAY_FWD + DELAY_REV)); JIT=$JIT_FWD; LOSS=$LOSS_FWD; REORDER=$REORDER_FWD
+if [ "${NETEM_VETH_DRY_RUN:-0}" = 1 ]; then
+  printf '{"profile":"%s","rate_fwd_mbit":%s,"rate_rev_mbit":%s,"delay_fwd_ms":%s,"delay_rev_ms":%s,"rtt_ms":%s,"jit_fwd_ms":%s,"jit_rev_ms":%s,"loss_fwd":"%s","loss_rev":"%s","reorder_fwd_pct":%s,"reorder_rev_pct":%s}\n' \
+    "$PROFILE" "$RATE_FWD" "$RATE_REV" "$DELAY_FWD" "$DELAY_REV" "$RTT" "$JIT_FWD" "$JIT_REV" "$LOSS_FWD" "$LOSS_REV" "$REORDER_FWD" "$REORDER_REV"
+  exit 0
+fi
 [ "$(id -u)" = 0 ] || { echo "need root/CAP_NET_ADMIN" >&2; exit 1; }
 [ -x "$BIN" ] || { echo "build: cc -O2 -o wan_harness wan_harness.c -lcrypto -lpthread -lm" >&2; exit 1; }
 modprobe sch_netem 2>/dev/null || true
@@ -33,13 +48,15 @@ ip link set veth-tx netns "$TXNS"; ip link set veth-rx netns "$RXNS"
 ip -n "$TXNS" addr add 10.99.0.1/30 dev veth-tx; ip -n "$RXNS" addr add 10.99.0.2/30 dev veth-rx
 ip -n "$TXNS" link set lo up; ip -n "$RXNS" link set lo up
 ip -n "$TXNS" link set veth-tx up; ip -n "$RXNS" link set veth-rx up
-HALF=$(awk "BEGIN{print $RTT/2}")
-for spec in "$TXNS veth-tx" "$RXNS veth-rx"; do set -- $spec
-  ip netns exec "$1" tc qdisc add dev "$2" root handle 1: tbf rate "${RATE}mbit" burst 64kb latency 400ms
+# tx egress = FWD (data), rx egress = REV (ACK): apply per-direction.
+apply_dir() { # ns dev rate delay jit loss reorder
+  ip netns exec "$1" tc qdisc add dev "$2" root handle 1: tbf rate "${3}mbit" burst 64kb latency 400ms
   # shellcheck disable=SC2086
   ip netns exec "$1" tc qdisc add dev "$2" parent 1:1 handle 10: netem \
-    delay "${HALF}ms" "${JIT}ms" distribution normal loss $LOSS reorder "${REORDER}%" 25%
-done
+    delay "${4}ms" "${5}ms" distribution normal loss $6 reorder "${7}%" 25%
+}
+apply_dir "$TXNS" veth-tx "$RATE_FWD" "$DELAY_FWD" "$JIT_FWD" "$LOSS_FWD" "$REORDER_FWD"
+apply_dir "$RXNS" veth-rx "$RATE_REV" "$DELAY_REV" "$JIT_REV" "$LOSS_REV" "$REORDER_REV"
 ip netns exec "$TXNS" tc qdisc show dev veth-tx > "$WORK/qdisc-tx.txt"
 ip netns exec "$RXNS" tc qdisc show dev veth-rx > "$WORK/qdisc-rx.txt"
 cat "$WORK/qdisc-tx.txt" "$WORK/qdisc-rx.txt"
@@ -82,6 +99,9 @@ done
 ip netns exec "$TXNS" tc -s qdisc show dev veth-tx > "$WORK/qdisc-tx-stats.txt" || true
 ip netns exec "$RXNS" tc -s qdisc show dev veth-rx > "$WORK/qdisc-rx-stats.txt" || true
 PROFILE="$PROFILE" RATE="$RATE" RTT="$RTT" JIT="$JIT" LOSS="$LOSS" REORDER="$REORDER" \
+RATE_FWD="$RATE_FWD" RATE_REV="$RATE_REV" DELAY_FWD="$DELAY_FWD" DELAY_REV="$DELAY_REV" \
+JIT_FWD="$JIT_FWD" JIT_REV="$JIT_REV" LOSS_FWD="$LOSS_FWD" LOSS_REV="$LOSS_REV" \
+REORDER_FWD="$REORDER_FWD" REORDER_REV="$REORDER_REV" \
 BYTES="$BYTES" SEED="$SEED" WORK="$WORK" python3 - <<'PY'
 import glob, json, os, re
 w = os.environ["WORK"]
@@ -101,7 +121,13 @@ ev = {
   "profile": {"name": os.environ["PROFILE"], "rate_mbit": int(os.environ["RATE"]),
               "rtt_ms": int(os.environ["RTT"]), "jitter_ms": int(os.environ["JIT"]),
               "loss": os.environ["LOSS"], "reorder_pct": int(os.environ["REORDER"]),
-              "bytes": int(os.environ["BYTES"]), "frame": 1200, "seed": int(os.environ["SEED"])},
+              "bytes": int(os.environ["BYTES"]), "frame": 1200, "seed": int(os.environ["SEED"]),
+              "asymmetric": os.environ["RATE_FWD"] != os.environ["RATE_REV"] or os.environ["DELAY_FWD"] != os.environ["DELAY_REV"],
+              "directions": {
+                "fwd_data_tx_to_rx": {"rate_mbit": int(os.environ["RATE_FWD"]), "delay_ms": int(os.environ["DELAY_FWD"]),
+                  "jitter_ms": int(os.environ["JIT_FWD"]), "loss": os.environ["LOSS_FWD"], "reorder_pct": int(os.environ["REORDER_FWD"])},
+                "rev_ack_rx_to_tx": {"rate_mbit": int(os.environ["RATE_REV"]), "delay_ms": int(os.environ["DELAY_REV"]),
+                  "jitter_ms": int(os.environ["JIT_REV"]), "loss": os.environ["LOSS_REV"], "reorder_pct": int(os.environ["REORDER_REV"])}}},
   "calibration": {"ping_rtt_ms_avg": float(m.group(1)) if m else -1,
                   "qdisc_netem_present": all("netem" in open(f"{w}/qdisc-{s}.txt").read() for s in ("tx", "rx")),
                   "qdisc_tx": open(f"{w}/qdisc-tx.txt").read(), "qdisc_rx": open(f"{w}/qdisc-rx.txt").read(),

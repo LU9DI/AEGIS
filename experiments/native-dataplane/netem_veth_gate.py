@@ -3,9 +3,32 @@
 docs/NETEM-VETH-GHA-GATE.md). Validity/integrity are hard gates;
 efficacy is reported PASS/FAIL and a negative result is publishable
 as-is -- it never authorizes a WAN/95%/ZK claim."""
-import json, statistics, sys
+import json, re, statistics, sys
 
 def median(xs): return statistics.median(xs) if xs else 0.0
+
+def _qdisc_rate_mbit(text):
+    m = re.search(r"rate ([\d.]+)([KMG]?)bit", text or "")
+    if not m: return None
+    return float(m.group(1)) * {"": 1e-6, "K": 1e-3, "M": 1.0, "G": 1e3}[m.group(2)]
+
+def _qdisc_delay_ms(text):
+    m = re.search(r"delay ([\d.]+)(us|ms|s)\b", text or "")
+    if not m: return None
+    return float(m.group(1)) * {"us": 1e-3, "ms": 1.0, "s": 1e3}[m.group(2)]
+
+def asymmetry_applied(prof, cal):
+    """Hard validity for asymmetric profiles: applied qdisc on tx egress
+    (FWD data) vs rx egress (REV ACK) must match the pre-registered
+    per-direction rate/delay, so a symmetric fallback cannot pass as
+    asymmetric evidence. Legacy/symmetric evidence: vacuously True."""
+    dirs = prof.get("directions")
+    if not prof.get("asymmetric") or not dirs: return True
+    f, r = dirs["fwd_data_tx_to_rx"], dirs["rev_ack_rx_to_tx"]
+    got = (_qdisc_rate_mbit(cal.get("qdisc_tx")), _qdisc_rate_mbit(cal.get("qdisc_rx")),
+           _qdisc_delay_ms(cal.get("qdisc_tx")), _qdisc_delay_ms(cal.get("qdisc_rx")))
+    want = (f["rate_mbit"], r["rate_mbit"], f["delay_ms"], r["delay_ms"])
+    return all(g is not None and abs(g - w) <= max(0.05 * w, 0.5) for g, w in zip(got, want))
 
 def evaluate(ev):
     prof, cal, runs = ev["profile"], ev["calibration"], ev["runs"]
@@ -27,6 +50,7 @@ def evaluate(ev):
             r["tx"]["complete"] == 1 and r["rx"]["complete"] == 1 for r in runs),
         "zero_verify_fail": all(r["rx"]["verify_fail"] == 0 for r in runs),
         "paired_blocks": arms["direct"]["n"] == arms["aegis"]["n"] > 0,
+        "asymmetry_applied_as_registered": asymmetry_applied(prof, cal),
     }
     d, a = arms["direct"], arms["aegis"]
     ratio_g = a["goodput_mbps_median"] / d["goodput_mbps_median"] if d["goodput_mbps_median"] else 0
