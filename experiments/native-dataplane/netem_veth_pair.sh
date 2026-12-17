@@ -55,7 +55,7 @@ run_arm() { # block arm hops mode port
     --peer-ip=10.99.0.2 --peer-port="$5" --rate-mbps="$RATE" --rtt-ms="$RTT" \
     --bytes="$BYTES" --frame=1200 --hops="$3" --mode="$4" --seed="$SEED" \
     > "$WORK/run-$1-$2-tx.json" 2> "$WORK/run-$1-$2-tx.err" || true
-  wait "$rxpid" || true
+  for _ in $(seq 1 120); do kill -0 "$rxpid" 2>/dev/null || break; sleep 1; done; kill "$rxpid" 2>/dev/null || true; wait "$rxpid" || true
   echo "block $1 $2 tx=$(cat "$WORK/run-$1-$2-tx.json" 2>/dev/null) rx=$(cat "$WORK/run-$1-$2-rx.json" 2>/dev/null)"
 }
 port=41000; block=0
