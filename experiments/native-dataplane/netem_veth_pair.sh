@@ -84,9 +84,12 @@ run_arm() { # block arm hops mode port
     --bind-ip=10.99.0.1 --peer-ip=10.99.0.2 --peer-port="$5" --rate-mbps="$RATE" --rtt-ms="$RTT" \
     --bytes="$BYTES" --frame=1200 --hops="$3" --mode="$4" --seed="$SEED" \
     > "$WORK/run-$1-$2-tx.json" 2> "$WORK/run-$1-$2-tx.err" || true
-  # tx done => rx finishes within its 2s grace if it received everything;
-  # cap the wait so a dead arm fails fast with evidence, not after 120s
-  for _ in $(seq 1 15); do kill -0 "$rxpid" 2>/dev/null || break; sleep 1; done; kill "$rxpid" 2>/dev/null || true; wait "$rxpid" || true
+  # tx done => rx exits on tx FIN teardown; if every FIN copy was lost
+  # rx falls back to its 30s post-complete grace (final-ACK loss burst),
+  # so wait past that before killing -- killing earlier would destroy
+  # the rx JSON and fabricate complete=0. Cap still fails a dead arm
+  # with evidence instead of hanging to the rx 120s bound.
+  for _ in $(seq 1 40); do kill -0 "$rxpid" 2>/dev/null || break; sleep 1; done; kill "$rxpid" 2>/dev/null || true; wait "$rxpid" || true
   echo "block $1 $2 tx=$(cat "$WORK/run-$1-$2-tx.json" 2>/dev/null) rx=$(cat "$WORK/run-$1-$2-rx.json" 2>/dev/null)"
   echo "block $1 $2 tx_err=$(cat "$WORK/run-$1-$2-tx.err" 2>/dev/null) rx_err=$(cat "$WORK/run-$1-$2-rx.err" 2>/dev/null)"
 }
