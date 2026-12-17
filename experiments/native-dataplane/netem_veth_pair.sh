@@ -50,13 +50,25 @@ run_arm() { # block arm hops mode port
     --bind-ip=10.99.0.2 --port="$5" --rate-mbps="$RATE" --rtt-ms="$RTT" \
     --bytes="$BYTES" --frame=1200 --hops="$3" --mode="$4" --seed="$SEED" \
     > "$WORK/run-$1-$2-rx.json" 2> "$WORK/run-$1-$2-rx.err" &
-  rxpid=$!; sleep 0.3
+  rxpid=$!
+  # readiness: rx must be bound/listening before tx sends (no fixed sleep)
+  ready=0; for _ in $(seq 1 50); do
+    kill -0 "$rxpid" 2>/dev/null || break
+    if ip netns exec "$RXNS" ss -lun 2>/dev/null | grep -q "10.99.0.2:$5"; then ready=1; break; fi
+    sleep 0.1
+  done
+  echo "block $1 $2 rx_ready=$ready port=$5"
+  # tx binds its veth address explicitly: source must be 10.99.0.1 so ACKs
+  # return across the veth (loopback source to peer netns fails sendto)
   timeout 90 ip netns exec "$TXNS" "$BIN" --role=tx --impair=off --transport=udp \
-    --peer-ip=10.99.0.2 --peer-port="$5" --rate-mbps="$RATE" --rtt-ms="$RTT" \
+    --bind-ip=10.99.0.1 --peer-ip=10.99.0.2 --peer-port="$5" --rate-mbps="$RATE" --rtt-ms="$RTT" \
     --bytes="$BYTES" --frame=1200 --hops="$3" --mode="$4" --seed="$SEED" \
     > "$WORK/run-$1-$2-tx.json" 2> "$WORK/run-$1-$2-tx.err" || true
-  for _ in $(seq 1 120); do kill -0 "$rxpid" 2>/dev/null || break; sleep 1; done; kill "$rxpid" 2>/dev/null || true; wait "$rxpid" || true
+  # tx done => rx finishes within its 2s grace if it received everything;
+  # cap the wait so a dead arm fails fast with evidence, not after 120s
+  for _ in $(seq 1 15); do kill -0 "$rxpid" 2>/dev/null || break; sleep 1; done; kill "$rxpid" 2>/dev/null || true; wait "$rxpid" || true
   echo "block $1 $2 tx=$(cat "$WORK/run-$1-$2-tx.json" 2>/dev/null) rx=$(cat "$WORK/run-$1-$2-rx.json" 2>/dev/null)"
+  echo "block $1 $2 tx_err=$(cat "$WORK/run-$1-$2-tx.err" 2>/dev/null) rx_err=$(cat "$WORK/run-$1-$2-rx.err" 2>/dev/null)"
 }
 port=41000; block=0
 while [ "$block" -lt "$REPS" ]; do

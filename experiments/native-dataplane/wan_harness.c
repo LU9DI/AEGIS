@@ -371,6 +371,14 @@ static void *relay_thread(void *arg) {
 }
 
 static char unix_paths[32][108]; static int n_unix_paths;
+/* UDP local address for bind_addr: explicit --bind-ip wins; split tx/rx
+ * default to INADDR_ANY (kernel picks the veth source; binding loopback
+ * and sending to the peer netns fails EINVAL and rx never receives);
+ * combined mode keeps loopback. Only rx binds --port; tx is ephemeral. */
+static uint32_t udp_bind_saddr(void) {
+    if (cfg.bind_ip[0]) return inet_addr(cfg.bind_ip);
+    return cfg.role ? htonl(INADDR_ANY) : htonl(INADDR_LOOPBACK);
+}
 static int bind_addr(const char *role, Addr *addr) {
     int bufsz = 8 * 1024 * 1024;
     if (cfg.transport == 1) {
@@ -380,8 +388,8 @@ static int bind_addr(const char *role, Addr *addr) {
         struct sockaddr_in *a = (struct sockaddr_in *)&addr->ss;
         memset(a, 0, sizeof *a);
         a->sin_family = AF_INET;
-        a->sin_addr.s_addr = cfg.bind_ip[0] ? inet_addr(cfg.bind_ip) : htonl(INADDR_LOOPBACK);
-        a->sin_port = htons((uint16_t)cfg.port);
+        a->sin_addr.s_addr = udp_bind_saddr();
+        a->sin_port = htons((uint16_t)(cfg.role == 2 ? cfg.port : 0));
         if (bind(s, (struct sockaddr *)a, sizeof *a) < 0) { perror("bind udp"); exit(1); }
         addr->len = sizeof *a; getsockname(s, (struct sockaddr *)a, &addr->len);
         return s;
@@ -426,9 +434,17 @@ static int selftest(void) {
     int good = (m0 == 4096 && memcmp(out, plain, 4096) == 0);
     c1[100] ^= 1; /* tamper outer layer ciphertext */
     int bad = aead(0, 2, 7, aad, 16, c1, n3, c2);
-    printf("{\"selftest\":\"%s\",\"nested_roundtrip\":%d,\"tamper_rejected\":%d}\n",
-           (good && bad < 0) ? "PASS" : "FAIL", good, bad < 0);
-    return (good && bad < 0) ? 0 : 1;
+    /* regression: split tx must not bind loopback (peer is in another
+     * netns; loopback-source sendto to it fails, rx receives nothing) */
+    cfg.role = 1; cfg.bind_ip[0] = 0;
+    int bind_ok = udp_bind_saddr() == htonl(INADDR_ANY);
+    cfg.role = 0; bind_ok = bind_ok && udp_bind_saddr() == htonl(INADDR_LOOPBACK);
+    snprintf(cfg.bind_ip, sizeof cfg.bind_ip, "10.99.0.1"); cfg.role = 1;
+    bind_ok = bind_ok && udp_bind_saddr() == inet_addr("10.99.0.1");
+    cfg.role = 0; cfg.bind_ip[0] = 0;
+    printf("{\"selftest\":\"%s\",\"nested_roundtrip\":%d,\"tamper_rejected\":%d,\"split_bind_ok\":%d}\n",
+           (good && bad < 0 && bind_ok) ? "PASS" : "FAIL", good, bad < 0, bind_ok);
+    return (good && bad < 0 && bind_ok) ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
