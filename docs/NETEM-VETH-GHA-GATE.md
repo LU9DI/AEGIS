@@ -51,6 +51,14 @@ Delay `distribution normal`, RTT/2 em cada egress, tbf rate = perfil.
 
 Manual/opt-in: Actions → "Netem veth paired" → Run workflow (perfil),
 ou PR do mesmo repo tocando os paths do workflow (matriz 3 perfis).
+Campanha completa (2026-12-17): o script roda por padrão a evidência
+pré-registrada inteira — 5 blocos ABBA, 4 MiB — e só aceita override
+pelas variáveis namespaced `NETEM_REPS`/`NETEM_BYTES`; `REPS`/`BYTES`
+genéricos do ambiente (smoke antigo do CI: 1 bloco, 1 MiB) não reduzem
+mais a evidência. JSONs da campanha devem ser commitados na main em
+`experiments/native-dataplane/results/netem-veth-<perfil>-2026-12-17.json`
+(artefatos do Actions expiram em 14 dias). Emulação netem num runner,
+não WAN; sem claim 95%/ZK.
 Token `contents: read`, sem secrets, fork PR pulado (job usa sudo
 p/ netns/tc no runner efêmero), timeout 10 min, artefato JSON por
 perfil. Local: `sudo ./netem_veth_pair.sh burst-jitter-reorder`

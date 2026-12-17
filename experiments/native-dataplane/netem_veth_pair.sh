@@ -12,7 +12,10 @@
 # bytes/frame/rate/rtt/seed per block. Frame 1200B < MTU 1500 (no frag).
 set -eu
 PROFILE="${1:-burst-jitter-reorder}"; OUT="${2:-netem-veth-evidence.json}"
-REPS="${REPS:-5}"; BYTES="${BYTES:-4194304}"; SEED="${SEED:-20261217}"
+# Campaign defaults are the pre-registered full evidence (5 ABBA blocks,
+# 4 MiB). Namespaced NETEM_* overrides only: generic REPS/BYTES from a
+# caller (e.g. the old CI smoke env) must not silently shrink evidence.
+REPS="${NETEM_REPS:-5}"; BYTES="${NETEM_BYTES:-4194304}"; SEED="${SEED:-20261217}"
 BIN="${WAN_HARNESS:-./wan_harness}"; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Per-direction: FWD = tx->rx data path, REV = rx->tx ACK path.
 # Symmetric profiles set FWD=REV (delay RTT/2 each, as pre-registered).
