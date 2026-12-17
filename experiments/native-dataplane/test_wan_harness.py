@@ -70,6 +70,60 @@ def split_tail_ack_loss(binary, td):
           f"(dropped {state['dropped']} final ACKs, rx dup {rxj['dup']}, "
           f"both complete)")
 
+def split_ack_spoof(binary, td):
+    """Authenticated ACK (ACK2 HMAC, opt-in): an AF_UNIX proxy injects
+    forged ACKs claiming cum==total (legacy ACK1 downgrade + ACK2 with
+    zero tag) straight at tx while forwarding real traffic. Fail-closed:
+    forged ACKs must be rejected/counted (ack_auth_fail>0), never applied;
+    tx completes only via genuine rx ACK2s. Legacy default unchanged."""
+    total = 50
+    paths = {k: str(Path(td) / f"spoof-{k}.sock") for k in ("rx", "proxy", "tx")}
+    common = ["--impair=off", "--transport=unix", "--rate-mbps=10",
+              "--rtt-ms=80", f"--bytes={total * 1200}", "--frame=1200",
+              "--hops=1", "--mode=recovery", "--seed=20261217",
+              "--ack-auth=hmac"]
+    rx = subprocess.Popen([str(binary), "--role=rx",
+                           f"--bind-path={paths['rx']}", *common],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    proxy = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    proxy.bind(paths["proxy"]); proxy.settimeout(0.2)
+    forged1 = b"ACK1" + struct.pack("<I", total) + bytes(128)
+    forged2 = b"ACK2" + struct.pack("<I", total) + bytes(128) + bytes(16)
+    state = {"tx_addr": None, "injected": 0, "real_ack2": 0}
+    deadline = time.time() + 30
+    def pump():
+        while time.time() < deadline:
+            try: data, addr = proxy.recvfrom(65536)
+            except socket.timeout: continue
+            except OSError: return
+            if data[:4] in (b"ACK1", b"ACK2"):
+                if data[:4] == b"ACK2" and len(data) == 152:
+                    state["real_ack2"] += 1
+                if state["tx_addr"]: proxy.sendto(data, state["tx_addr"])
+            else:
+                state["tx_addr"] = addr
+                try: proxy.sendto(data, paths["rx"])
+                except OSError: pass
+                for f in (forged1, forged2):  # spoof burst per data pkt
+                    try: proxy.sendto(f, addr); state["injected"] += 1
+                    except OSError: pass  # tx done/unlinked
+    threading.Thread(target=pump, daemon=True).start()
+    tx = subprocess.run([str(binary), "--role=tx", f"--bind-path={paths['tx']}",
+                         f"--peer-path={paths['proxy']}", *common],
+                        capture_output=True, text=True, timeout=20)
+    rx_out, rx_err = rx.communicate(timeout=40)
+    txj = json.loads(tx.stdout.strip().splitlines()[-1])
+    rxj = json.loads(rx_out.strip().splitlines()[-1])
+    assert state["injected"] > 0 and state["real_ack2"] > 0, state
+    assert tx.returncode == 0 and txj["complete"] == 1, (txj, tx.stderr)
+    assert txj["ack_auth"] == "hmac-sha256-128" and txj["ack_bytes"] == 152, txj
+    assert txj["ack_auth_fail"] > 0, txj  # forged rejected, not applied
+    assert rx.returncode == 0 and rxj["received"] == total, (rxj, rx_err)
+    print(f"PASS split ACK spoof rejected (injected {state['injected']} forged, "
+          f"ack_auth_fail {txj['ack_auth_fail']}, genuine ACK2 {state['real_ack2']}, "
+          f"both complete)")
+
 def main():
     if not shutil.which("cc") or not Path("/usr/include/openssl/evp.h").exists():
         print("SKIP: cc/OpenSSL headers absent"); return 0
@@ -80,6 +134,7 @@ def main():
                        check=True, capture_output=True, text=True)
         st = run(binary, "--selftest")
         assert st["selftest"] == "PASS" and st["tamper_rejected"] == 1, st
+        assert st["ack_auth_ok"] == 1, st
         common = ["--rate-mbps=100", "--rtt-ms=50", "--bytes=4194304"]
         direct = run(binary, *common, "--loss-pct=5", "--hops=0")
         c_arm = run(binary, *common, "--loss-pct=5", "--hops=1")
@@ -112,6 +167,14 @@ def main():
         assert hit["cache"] == "hit" and hit["wire_bulk_bytes"] == 0, hit
         print(f"PASS GE burst+jitter asym (mean {ge['ge_mean_loss_pct']:.2f}% loss, "
               f"drop {ge['drop_loss']}) + cache-hit local (wire_bulk_bytes=0)")
+        auth = run(binary, *common, "--loss-pct=20", "--hops=3",
+                   "--ack=hop", "--ack-auth=hmac")
+        assert auth["complete"] == 1 and auth["verify_fail"] == 0, auth
+        assert auth["ack_auth"] == "hmac-sha256-128" and auth["ack_bytes"] == 152, auth
+        assert auth["ack_auth_fail"] == 0 and hop_b["ack_bytes"] == 136, (auth, hop_b)
+        print(f"PASS hop-ack HMAC auth (goodput {auth['goodput_mbps']:.1f} vs "
+              f"legacy {hop_b['goodput_mbps']:.1f} Mb/s, ack 152 vs 136 B)")
+        split_ack_spoof(binary, td)
         split_tail_ack_loss(binary, td)
         print(f"PASS selftest + paired arms (C {c_arm['goodput_mbps']:.1f} vs direct "
               f"{direct['goodput_mbps']:.1f} Mb/s) + recovery>baseline at 20% loss "

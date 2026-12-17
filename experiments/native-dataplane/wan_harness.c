@@ -44,7 +44,9 @@
 #include <errno.h>
 #include <math.h>
 #include <netinet/in.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <openssl/rand.h>
 #include <poll.h>
 #include <pthread.h>
@@ -71,6 +73,7 @@ typedef struct {
     double rate_mbps, rtt_ms, loss_pct;
     int hops, mode; /* 0 baseline 1 recovery 2 multipath */
     int ack_hop; /* 0 end-to-end ACK (default) 1 hop-local ACK via relays */
+    int ack_auth; /* 0 legacy ACK1 (default) 1 ACK2 HMAC-SHA256-128, fail-closed */
     int loss_model; /* 0 Bernoulli 1 Gilbert-Elliott burst */
     double ge_p, ge_r, ge_loss_good, ge_loss_bad; /* GE transition/loss fractions */
     double jitter_fwd_ms, jitter_rev_ms; /* asymmetric uniform +/- jitter */
@@ -82,6 +85,8 @@ typedef struct {
 } Cfg;
 static Cfg cfg;
 static unsigned char key[32];
+static unsigned char ack_key[32]; /* SHA256(domain||key); bench-only */
+static long ack_auth_fail; /* sender-side rejected ACK2/legacy-downgrade count */
 #define HDR 24
 #define MAXPKT 65536
 
@@ -117,6 +122,56 @@ done:
 static void make_aad(unsigned char aad[16], uint32_t seq, uint32_t total, uint32_t plen, int hops) {
     memcpy(aad, &seq, 4); memcpy(aad + 4, &total, 4); memcpy(aad + 8, &plen, 4);
     uint32_t h = (uint32_t)hops; memcpy(aad + 12, &h, 4);
+}
+
+/* ---- ACK wire format ----
+ * Legacy ACK1 (136 B): magic + cum + 1024-bit SACK bitmap, unauthenticated
+ * plaintext -- a spoofed ACK can falsely advance the window / suppress
+ * retransmission (docs/ACK-HOP-PRIVACY-95.md residual). Opt-in
+ * --ack-auth=hmac: ACK2 (152 B) = ACK1 body with ACK2 magic + 16 B
+ * truncated HMAC-SHA256(ack_key, body). Verification is fail-closed:
+ * when ack_auth is on, legacy ACK1 (downgrade) and bad-tag ACK2 are
+ * rejected and counted, never applied. ack_key derives from the bench
+ * AEAD key (random combined / seed-derived split, so both split sides
+ * agree without new flags); one key per run, NOT per-link -- production
+ * per-link keys from the handshake remain an open gate, not claimed.
+ * Replay of a genuine old ACK is idempotent here (acked[] only grows,
+ * cum/SACK describe frames the peer really had). FIN1 stays
+ * unauthenticated: it only ends post-complete rx grace, never sets
+ * complete. Default stays ACK1 so netem campaign evidence is unchanged. */
+#define ACK_BODY 136
+#define ACK2_LEN 152
+static void derive_ack_key(void) {
+    EVP_MD_CTX *c = EVP_MD_CTX_new(); unsigned int l = 0;
+    EVP_DigestInit_ex(c, EVP_sha256(), NULL);
+    EVP_DigestUpdate(c, "aegis-ack2-v1", 13);
+    EVP_DigestUpdate(c, key, 32);
+    EVP_DigestFinal_ex(c, ack_key, &l);
+    EVP_MD_CTX_free(c);
+}
+static int build_ack(const unsigned char *seen, int total, unsigned char ack[ACK2_LEN]) {
+    uint32_t cum = 0; while (cum < (uint32_t)total && seen[cum]) cum++;
+    memcpy(ack, cfg.ack_auth ? "ACK2" : "ACK1", 4); memcpy(ack + 4, &cum, 4);
+    memset(ack + 8, 0, 128);
+    for (int i = 0; i < 1024 && cum + i < (uint32_t)total; i++)
+        if (seen[cum + i]) ack[8 + i / 8] |= (1 << (i % 8));
+    if (!cfg.ack_auth) return ACK_BODY;
+    unsigned char mac[32]; unsigned int ml = 0;
+    HMAC(EVP_sha256(), ack_key, 32, ack, ACK_BODY, mac, &ml);
+    memcpy(ack + ACK_BODY, mac, 16);
+    return ACK2_LEN;
+}
+/* 1 = valid (cum/bitmap set), 0 = not an ACK for this mode, -1 = auth fail */
+static int parse_ack(const unsigned char *ack, int n, uint32_t *cum) {
+    if (cfg.ack_auth) {
+        if (n >= 4 && !memcmp(ack, "ACK1", 4)) return -1; /* downgrade */
+        if (n < ACK2_LEN || memcmp(ack, "ACK2", 4)) return 0;
+        unsigned char mac[32]; unsigned int ml = 0;
+        HMAC(EVP_sha256(), ack_key, 32, ack, ACK_BODY, mac, &ml);
+        if (CRYPTO_memcmp(mac, ack + ACK_BODY, 16)) return -1;
+    } else if (n < ACK_BODY || memcmp(ack, "ACK1", 4)) return 0;
+    memcpy(cum, ack + 4, 4);
+    return 1;
 }
 
 /* ---- impairment proxy (one per path) ---- */
@@ -255,13 +310,9 @@ static void *receiver_thread(void *arg) {
         else { r->seen[seq] = 1; r->received++; r->bytes_ok += plen;
                double ts; memcpy(&ts, buf + 16, 8);
                if (r->rx_lat && ts > 0) r->rx_lat[r->n_rx_lat++] = (now_s() - ts) * 1000.0; }
-        /* ACK: cum (first unseen) + 256-bit SACK from cum */
-        uint32_t cum = 0; while (cum < (uint32_t)r->total && r->seen[cum]) cum++;
-        unsigned char ack[4 + 4 + 128]; memcpy(ack, "ACK1", 4); memcpy(ack + 4, &cum, 4);
-        memset(ack + 8, 0, 128);
-        for (int i = 0; i < 1024 && cum + i < (uint32_t)r->total; i++)
-            if (r->seen[cum + i]) ack[8 + i / 8] |= (1 << (i % 8));
-        sendto(r->sock, ack, sizeof ack, MSG_DONTWAIT, (struct sockaddr *)&src.ss, src.len);
+        unsigned char ack[ACK2_LEN];
+        int alen = build_ack(r->seen, r->total, ack);
+        sendto(r->sock, ack, alen, MSG_DONTWAIT, (struct sockaddr *)&src.ss, src.len);
     }
     return NULL;
 }
@@ -276,21 +327,18 @@ static void *receiver_thread(void *arg) {
  * relay: upstream hops/sender never see the downstream SACK bitmap.
  * The relay still observes prev/next peer, timing, sizes, count and
  * its own link loss pattern; for hops=1 it sees plaintext. ACKs here
- * are unauthenticated (harness only; production needs authenticated
- * ACKs). No anonymity claim. */
+ * are unauthenticated by default; --ack-auth=hmac authenticates them
+ * (ACK2, see above; per-run bench key, not per-link). No anonymity claim. */
 typedef struct {
     int up_sock, down_sock; Addr down_proxy_addr;
     int total, hops, layer, frame; double rate_Bps, link_rtt_s; long window, buf_cap_frames;
-    long verify_fail, retx, buffer_drops, dup, acked_down_count;
+    long verify_fail, retx, buffer_drops, dup, acked_down_count, ack_auth_fail;
     volatile int stop;
 } Relay;
 static void send_ack(int sock, const Addr *dst, const unsigned char *seen, int total) {
-    uint32_t cum = 0; while (cum < (uint32_t)total && seen[cum]) cum++;
-    unsigned char ack[4 + 4 + 128]; memcpy(ack, "ACK1", 4); memcpy(ack + 4, &cum, 4);
-    memset(ack + 8, 0, 128);
-    for (int i = 0; i < 1024 && cum + i < (uint32_t)total; i++)
-        if (seen[cum + i]) ack[8 + i / 8] |= (1 << (i % 8));
-    sendto(sock, ack, sizeof ack, MSG_DONTWAIT, (struct sockaddr *)&dst->ss, dst->len);
+    unsigned char ack[ACK2_LEN];
+    int alen = build_ack(seen, total, ack);
+    sendto(sock, ack, alen, MSG_DONTWAIT, (struct sockaddr *)&dst->ss, dst->len);
 }
 static void *relay_thread(void *arg) {
     Relay *r = arg;
@@ -330,10 +378,11 @@ static void *relay_thread(void *arg) {
                 }
             }
             if (pf[1].revents & POLLIN) { /* ACK from downstream link only */
-                unsigned char ack[136]; int n;
+                unsigned char ack[ACK2_LEN]; int n;
                 while ((n = recv(r->down_sock, ack, sizeof ack, MSG_DONTWAIT)) > 0) {
-                    if (n < 136 || memcmp(ack, "ACK1", 4)) continue;
-                    uint32_t cum; memcpy(&cum, ack + 4, 4);
+                    uint32_t cum; int pr = parse_ack(ack, n, &cum);
+                    if (pr < 0) { r->ack_auth_fail++; continue; }
+                    if (!pr) continue;
                     for (uint32_t s2 = 0; s2 < cum && s2 < (uint32_t)r->total; s2++)
                         if (!acked_down[s2] && seen[s2]) { acked_down[s2] = 1; r->acked_down_count++; inflight -= r->frame; buffered--; free(buffer[s2]); buffer[s2] = NULL; }
                     for (int b = 0; b < 1024 && cum + b < (uint32_t)r->total; b++)
@@ -449,9 +498,21 @@ static int selftest(void) {
     snprintf(cfg.bind_ip, sizeof cfg.bind_ip, "10.99.0.1"); cfg.role = 1;
     bind_ok = bind_ok && udp_bind_saddr() == inet_addr("10.99.0.1");
     cfg.role = 0; cfg.bind_ip[0] = 0;
-    printf("{\"selftest\":\"%s\",\"nested_roundtrip\":%d,\"tamper_rejected\":%d,\"split_bind_ok\":%d}\n",
-           (good && bad < 0 && bind_ok) ? "PASS" : "FAIL", good, bad < 0, bind_ok);
-    return (good && bad < 0 && bind_ok) ? 0 : 1;
+    /* ACK2: genuine verifies, tampered cum and legacy downgrade rejected */
+    derive_ack_key(); cfg.ack_auth = 1;
+    unsigned char seen[10] = {1,1,1,0,1,0,0,0,0,0}, ack[ACK2_LEN]; uint32_t cum = 99;
+    int alen = build_ack(seen, 10, ack);
+    int ack_ok = alen == ACK2_LEN && parse_ack(ack, alen, &cum) == 1 && cum == 3;
+    ack[4] = 10; /* spoof: claim everything acked, stale tag */
+    ack_ok = ack_ok && parse_ack(ack, alen, &cum) == -1;
+    memcpy(ack, "ACK1", 4);
+    ack_ok = ack_ok && parse_ack(ack, ACK_BODY, &cum) == -1; /* downgrade */
+    cfg.ack_auth = 0;
+    alen = build_ack(seen, 10, ack);
+    ack_ok = ack_ok && alen == ACK_BODY && parse_ack(ack, alen, &cum) == 1 && cum == 3;
+    printf("{\"selftest\":\"%s\",\"nested_roundtrip\":%d,\"tamper_rejected\":%d,\"split_bind_ok\":%d,\"ack_auth_ok\":%d}\n",
+           (good && bad < 0 && bind_ok && ack_ok) ? "PASS" : "FAIL", good, bad < 0, bind_ok, ack_ok);
+    return (good && bad < 0 && bind_ok && ack_ok) ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
@@ -478,6 +539,8 @@ int main(int argc, char **argv) {
         else if (!strncmp(argv[i], "--peer-path=", 12)) snprintf(cfg.peer_path, sizeof cfg.peer_path, "%s", argv[i] + 12);
         else if (!strcmp(argv[i], "--ack=hop")) cfg.ack_hop = 1;
         else if (!strcmp(argv[i], "--ack=e2e")) cfg.ack_hop = 0;
+        else if (!strcmp(argv[i], "--ack-auth=hmac")) cfg.ack_auth = 1;
+        else if (!strcmp(argv[i], "--ack-auth=off")) cfg.ack_auth = 0;
         else if (!strcmp(argv[i], "--transport=udp")) cfg.transport = 1;
         else if (!strcmp(argv[i], "--transport=unix")) cfg.transport = 0;
         else if (!strcmp(argv[i], "--loss-model=ge")) cfg.loss_model = 1;
@@ -503,6 +566,7 @@ int main(int argc, char **argv) {
         if (cfg.impair) { fprintf(stderr, "split role requires --impair=off (tc netem is the impairment)\n"); return 2; }
         if (cfg.ack_hop || cfg.mode == 2) { fprintf(stderr, "split role: no ack=hop/multipath\n"); return 2; }
     }
+    derive_ack_key(); /* after split seed derivation so both sides agree */
     int total = (int)((cfg.bytes + cfg.frame - 1) / cfg.frame);
     if (cfg.role == 2) { /* receiver process (rx netns) */
         Addr ra; Receiver rx = {.total = total, .hops = cfg.hops, .seen = calloc(total, 1),
@@ -677,10 +741,11 @@ int main(int argc, char **argv) {
         for (int i = 0; i < npaths; i++) { pf[i].fd = sender_sock[i]; pf[i].events = POLLIN; pf[i].revents = 0; }
         if (poll(pf, npaths, 1) > 0) {
             for (int i = 0; i < npaths; i++) if (pf[i].revents & POLLIN) {
-                unsigned char ack[136]; int n;
+                unsigned char ack[ACK2_LEN]; int n;
                 while ((n = recv(sender_sock[i], ack, sizeof ack, MSG_DONTWAIT)) > 0) {
-                    if (n < 136 || memcmp(ack, "ACK1", 4)) continue;
-                    uint32_t cum; memcpy(&cum, ack + 4, 4);
+                    uint32_t cum; int pr = parse_ack(ack, n, &cum);
+                    if (pr < 0) { ack_auth_fail++; continue; }
+                    if (!pr) continue;
                     for (uint32_t s = scan_start; s < cum && s < (uint32_t)total; s++)
                         if (!acked[s]) { acked[s] = 1; acked_count++; inflight -= cfg.frame;
                                          lat[nlat++] = (now_s() - first_send[s]) * 1000.0; }
@@ -775,6 +840,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < (cfg.ack_hop ? cfg.hops : 0); i++) {
         relay_retx += relays[i].retx; relay_vfail += relays[i].verify_fail;
         relay_buf_drops += relays[i].buffer_drops;
+        ack_auth_fail += relays[i].ack_auth_fail;
     }
     qsort(rx.rx_lat, rx.n_rx_lat, sizeof(double), cmp_double);
     for (int i = 0; i < (cfg.role ? 0 : nlinks); i++) {
@@ -788,7 +854,8 @@ int main(int argc, char **argv) {
            "\"sent_pkts\":%ld,\"drop_loss\":%ld,\"drop_tail\":%ld,\"ack_drop\":%ld,"
            "\"dup\":%ld,\"verify_fail\":%ld,\"ack_scope\":\"%s\",\"links\":%d,"
            "\"per_link_loss_pct\":%.3f,\"relay_retx\":%ld,\"relay_verify_fail\":%ld,"
-           "\"relay_buffer_drops\":%ld,\"lat_rx_p50_ms\":%.2f,\"lat_rx_p95_ms\":%.2f,"
+           "\"relay_buffer_drops\":%ld,\"ack_auth\":\"%s\",\"ack_bytes\":%d,\"ack_auth_fail\":%ld,"
+           "\"lat_rx_p50_ms\":%.2f,\"lat_rx_p95_ms\":%.2f,"
            "\"lat_rx_p99_ms\":%.2f,\"lat_p50_ms\":%.2f,\"lat_p95_ms\":%.2f,"
            "\"lat_p99_ms\":%.2f,\"drain_ms\":%.1f,\"cpu_pct_one_core\":%.1f,\"seed\":%llu,"
            "\"loss_model\":\"%s\",\"ge_mean_loss_pct\":%.3f,\"ge_bad_fwd_pkts\":%ld,"
@@ -799,6 +866,7 @@ int main(int argc, char **argv) {
            drop_loss, drop_tail, ack_drop, rx.dup, rx.verify_fail + relay_vfail,
            cfg.ack_hop ? "hop" : "e2e", nlinks, link_loss * 100.0,
            relay_retx, relay_vfail, relay_buf_drops,
+           cfg.ack_auth ? "hmac-sha256-128" : "off", cfg.ack_auth ? ACK2_LEN : ACK_BODY, ack_auth_fail,
            pct(rx.rx_lat, rx.n_rx_lat, 0.50), pct(rx.rx_lat, rx.n_rx_lat, 0.95),
            pct(rx.rx_lat, rx.n_rx_lat, 0.99),
            pct(lat, nlat, 0.50), pct(lat, nlat, 0.95), pct(lat, nlat, 0.99),
