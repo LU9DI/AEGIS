@@ -115,3 +115,19 @@ workflow_dispatch e à lista da matriz do PR
 (`["burst-jitter-reorder","reorder-heavy","lossy-mobile","asym-ack-throttled","asym-rev-loss-jitter"]`).
 Até lá, rodar local/manual: `sudo ./netem_veth_pair.sh asym-ack-throttled`.
 Sem claim WAN/95%/ZK; resultado negativo é publicável como está.
+
+## Próxima medição (pré-registro 2026-12-18)
+
+Workflow existente `.github/workflows/netem-veth.yml` (matriz 5 perfis:
+perda gemodel/bernoulli + jitter + reorder nos dois egress) roda no PR
+que tocar o gate. Mudança só de agregação/manifesto, gates de
+validade/eficácia inalterados: mediana p50/p95/p99 (unidade ms) por
+braço e razões aegis/direto p50/p95/p99 reportadas (p50/p95 sem gate
+novo, para não afrouxar nem apertar pós-hoc). Manifesto
+`evidence_manifest/v1` no JSON com overhead em **bytes** (payload,
+frame 1200 B, framing 24 B/frame, tag AEAD 16 B/hop-frame) e padding
+mínimo anti-fingerprint declarado: pad do frame final parcial até
+1200 B, máximo 1199 B/fluxo, orçamento razão ≤0,01 (adimensional);
+status honesto `budget_declared_not_yet_in_wan_harness` — frame fixo
+esconde só o tamanho do frame final, fingerprint de timing/contagem
+permanece, sem claim de privacidade. Negativo publicável como está.
