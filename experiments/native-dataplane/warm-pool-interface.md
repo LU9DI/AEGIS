@@ -25,3 +25,6 @@ semantics with `experiments/surface-benchmark/warm_dataplane.py`.
 - Targets (preregistered): warm overhead p95 <= 1.5 ms, warm p99
   < 45 ms, ratio >= 0.95 only under declared WAN RTT 80 ms model.
   Loopback numbers never pass the 95 gate; real WAN paired run required.
+- Route/profile layer: experiments/surface-benchmark/route_profiles.py
+  (same-region selection, distinct operator+ASN fail-closed, circuit
+  life/volume limits, speed/balanced/privacy declared tradeoffs).
