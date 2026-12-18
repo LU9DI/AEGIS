@@ -10,6 +10,10 @@ from pathlib import Path
 from anonlab.trust_invariants import (
     ESSENCE_INVARIANTS,
     EssenceDescriptor,
+    IndependenceEvidence,
+    PirAssumption,
+    QuorumDeclaration,
+    TrafficDefense,
     LicenseDeclaration,
     NodeDeclaration,
     ReleaseDeclaration,
@@ -52,7 +56,10 @@ def good_release(**overrides):
         build_recipe_digest=digest("recipe"), reproducible_build=True,
         signer_fingerprints=(digest("signer-1"), digest("signer-2"), digest("signer-3")),
         signature_threshold=2, master_key_present=False, forced_update=False,
-        update_requires_user_consent=True)
+        update_requires_user_consent=True, toolchain_digest=digest("toolchain"),
+        toolchain_pinned=True, zero_day_update_policy="consent-required-expedited",
+        silent_update=False, signer_rotation_interval_days=90,
+        revocation_list_digest=digest("revocations"), revoked_signer_fingerprints=())
     fields.update(overrides)
     return ReleaseDeclaration(**fields)
 
@@ -78,9 +85,22 @@ def manifest():
         "release": {
             "source_digest": digest("src"), "artifact_digest": digest("art"),
             "build_recipe_digest": digest("recipe"), "reproducible_build": True,
-            "signer_fingerprints": [digest("signer-1"), digest("signer-2")],
+            "signer_fingerprints": [digest("signer-1"), digest("signer-2"), digest("signer-3")],
             "signature_threshold": 2, "master_key_present": False,
-            "forced_update": False, "update_requires_user_consent": True},
+            "forced_update": False, "update_requires_user_consent": True,
+            "toolchain_digest": digest("toolchain"), "toolchain_pinned": True,
+            "zero_day_update_policy": "consent-required-expedited",
+            "silent_update": False, "signer_rotation_interval_days": 90,
+            "revocation_list_digest": digest("revocations"),
+            "revoked_signer_fingerprints": []},
+        "independence_evidence": {"method": "heuristic-audit",
+            "local_snapshot_digest": digest("snapshot-local"), "snapshot_age_days": 1,
+            "auditable_local_snapshot": True, "guarantee_claimed": False},
+        "traffic_defense": {"mixing_enabled": True, "padding_enabled": True,
+            "entry_cost_enabled": True, "temporal_correlation_mitigation": True},
+        "quorum": {"required": 2, "available": 3, "fail_closed_without_quorum": True},
+        "pir_assumption": {"non_collusion_assumption_declared": True,
+            "guarantee_claimed": False},
         "essence": {"protocol_name": "aegis", "essence_version": 1,
                     "wire_format_id": "wire-v1", "trust_model_id": "trust-v1",
                     "invariants": sorted(ESSENCE_INVARIANTS)},
@@ -104,9 +124,11 @@ class PathAndPirTests(unittest.TestCase):
         with self.assertRaisesRegex(TrustInvariantError, "operator_id must be distinct"):
             validate_path(path)
 
-    def test_same_jurisdiction_asn_family_or_key_fails_closed(self):
+    def test_same_jurisdiction_asn_or_key_fails_closed_family_is_preference(self):
+        path = good_path(); path[1] = replace(path[1], family_id="fam-a")
+        warnings = validate_path(path)  # preference only, not a hard gate
+        self.assertTrue(any("preference" in w for w in warnings))
         for field, value in (("jurisdiction", "BR"), ("asn_group", "asn-a"),
-                             ("family_id", "fam-a"),
                              ("identity_fingerprint", digest("identity-g1"))):
             path = good_path()
             path[1] = replace(path[1], **{field: value})
@@ -154,10 +176,16 @@ class ReleaseEssenceLicenseTests(unittest.TestCase):
             ({"signature_threshold": 1}, "no master key"),
             ({"signer_fingerprints": (digest("only"),), "signature_threshold": 1},
              "no master key"),
-            ({"forced_update": True}, "forced update"),
-            ({"update_requires_user_consent": False}, "forced update"),
+            ({"forced_update": True}, "forced"),
+            ({"update_requires_user_consent": False}, "forced"),
             ({"reproducible_build": False}, "reproducible"),
             ({"signature_threshold": True}, "must be an int"),
+            ({"toolchain_pinned": False}, "pinned toolchain"),
+            ({"silent_update": True}, "forced"),
+            ({"zero_day_update_policy": "silent-install"}, "0-day"),
+            ({"signer_rotation_interval_days": 9999}, "rotation"),
+            ({"revoked_signer_fingerprints": (digest("signer-1"),)}, "revoked"),
+            ({"signature_threshold": 3}, "spare signer"),
         ]
         for overrides, pattern in cases:
             with self.assertRaisesRegex(TrustInvariantError, pattern):
@@ -187,6 +215,30 @@ class ReleaseEssenceLicenseTests(unittest.TestCase):
                 LicenseDeclaration(*args)
 
 
+class GeminiCorrectionTests(unittest.TestCase):
+    def test_independence_heuristic_not_guarantee(self):
+        IndependenceEvidence("heuristic-audit", digest("snap"), 1, True, False)
+        for args in [("heuristic-audit", digest("snap"), 31, True, False),
+                     ("heuristic-audit", digest("snap"), 1, False, False),
+                     ("heuristic-audit", digest("snap"), 1, True, True),
+                     ("proof", digest("snap"), 1, True, False)]:
+            with self.assertRaises(TrustInvariantError):
+                IndependenceEvidence(*args)
+
+    def test_traffic_quorum_pir_assumption_fail_closed(self):
+        TrafficDefense(True, True, True, True)
+        with self.assertRaises(TrustInvariantError):
+            TrafficDefense(True, False, True, True)
+        QuorumDeclaration(2, 3, True)
+        with self.assertRaisesRegex(TrustInvariantError, "quorum not met"):
+            QuorumDeclaration(3, 2, True)
+        with self.assertRaises(TrustInvariantError):
+            QuorumDeclaration(2, 3, False)
+        PirAssumption(True, False)
+        with self.assertRaises(TrustInvariantError):
+            PirAssumption(True, True)
+
+
 class EvidenceGateTests(unittest.TestCase):
     def test_synthetic_research_manifest_passes_with_restrictions(self):
         result = evaluate_evidence_manifest(manifest())
@@ -209,7 +261,7 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(evaluate_evidence_manifest(data).status, "BLOCKED")
         data["license"]["license_text_finalized"] = True
         data["synthetic"] = False
-        self.assertEqual(evaluate_evidence_manifest(data).status, "PASS")
+        self.assertEqual(evaluate_evidence_manifest(data).status, "PASS_WITH_RESTRICTIONS")
 
     def test_unknown_missing_and_hostile_manifest_shapes_blocked(self):
         for mutate in (

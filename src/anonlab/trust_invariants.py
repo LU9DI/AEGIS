@@ -33,6 +33,10 @@ ESSENCE_INVARIANTS = frozenset({
     "independent_operators", "distinct_jurisdictions", "multi_hop",
     "pir_non_colluding_replicas", "fail_closed", "no_master_key",
     "no_forced_update", "reproducible_signed_builds",
+    "heuristic_independence_evidence", "traffic_mixing_padding_entry_cost",
+    "quorum_fail_closed", "pir_non_collusion_assumption",
+    "consented_zero_day_updates", "threshold_rotation_revocation",
+    "pinned_toolchain_reproducible_build",
 })
 # Claim kinds that may never be asserted on declaration/test evidence alone.
 _PROOF_REQUIRED_CLAIMS = frozenset(
@@ -113,15 +117,27 @@ def _check_separation(nodes: Sequence[NodeDeclaration], label: str) -> None:
             raise TrustInvariantError(f"{label} entries must be NodeDeclaration")
     # Decentralization is not a node count: every trust dimension must be
     # distinct, so one operator cannot Sybil its way to a PASS.
+    # IP family is a routing preference, not a hard trust gate: shared
+    # family alone neither proves common control nor blocks an otherwise
+    # separated path (see family_preference_warnings).
     for field in ("node_id", "operator_id", "jurisdiction", "asn_group",
-                  "family_id", "identity_fingerprint"):
+                  "identity_fingerprint"):
         values = [getattr(n, field) for n in nodes]
         if len(set(values)) != len(values):
             raise TrustInvariantError(
                 f"{label}: {field} must be distinct for every node (fail closed)")
 
 
-def validate_path(nodes: Sequence[NodeDeclaration]) -> None:
+def family_preference_warnings(nodes: Sequence[NodeDeclaration]) -> tuple[str, ...]:
+    """Shared IP family is a preference warning, never a hard gate."""
+    _check_separation(nodes, "nodes")
+    families = [n.family_id for n in nodes]
+    if len(set(families)) != len(families):
+        return ("shared IP family: preference not met (not a hard gate)",)
+    return ()
+
+
+def validate_path(nodes: Sequence[NodeDeclaration]) -> tuple[str, ...]:
     """Multi-hop path: >=3 hops, guard first, exit last, full separation."""
     _check_separation(nodes, "path")
     if len(nodes) < 3:
@@ -129,14 +145,16 @@ def validate_path(nodes: Sequence[NodeDeclaration]) -> None:
     if nodes[0].role != "guard" or nodes[-1].role != "exit" or any(
             n.role != "middle" for n in nodes[1:-1]):
         raise TrustInvariantError("path roles must be guard, middle..., exit")
+    return family_preference_warnings(nodes)
 
 
 def validate_pir_replicas(
-        nodes: Sequence[NodeDeclaration], snapshot_digests: Sequence[str]) -> None:
+        nodes: Sequence[NodeDeclaration], snapshot_digests: Sequence[str]) -> tuple[str, ...]:
     """PIR replicas: >=2, fully separated, identical database snapshot.
 
     Colluding replicas recover the requested index, so shared operator,
-    jurisdiction, ASN, family, or identity key fails closed. Divergent
+    jurisdiction, ASN, or identity key fails closed. Non-collusion is an
+    explicit assumption, never a proven guarantee. Divergent
     snapshots also fail closed: answers would not be comparable.
     """
     _check_separation(nodes, "pir_replicas")
@@ -150,6 +168,101 @@ def validate_pir_replicas(
     if len(digests) != len(nodes) or len(set(digests)) != 1:
         raise TrustInvariantError(
             "pir_replicas must share exactly one identical snapshot digest")
+    return family_preference_warnings(nodes)
+
+
+@dataclass(frozen=True, slots=True)
+class IndependenceEvidence:
+    """Operator independence is a heuristic over an auditable local snapshot.
+
+    It is evidence to audit, never a guarantee of real-world independence.
+    """
+    method: str
+    local_snapshot_digest: str
+    snapshot_age_days: int
+    auditable_local_snapshot: bool
+    guarantee_claimed: bool
+
+    def __post_init__(self) -> None:
+        if self.method != "heuristic-audit":
+            raise TrustInvariantError("independence method must be 'heuristic-audit'")
+        _digest(self.local_snapshot_digest, "local_snapshot_digest")
+        if isinstance(self.snapshot_age_days, bool) or not isinstance(self.snapshot_age_days, int) or not 0 <= self.snapshot_age_days <= 30:
+            raise TrustInvariantError("snapshot_age_days must be an int in 0..30 (stale snapshot fails closed)")
+        _bool(self.auditable_local_snapshot, "auditable_local_snapshot")
+        _bool(self.guarantee_claimed, "guarantee_claimed")
+        if not self.auditable_local_snapshot:
+            raise TrustInvariantError("independence evidence requires an auditable local snapshot")
+        if self.guarantee_claimed:
+            raise TrustInvariantError("operator independence is heuristic, never a guarantee")
+
+    @classmethod
+    def from_dict(cls, obj: Any) -> "IndependenceEvidence":
+        data = _strict_keys(obj, frozenset({"method", "local_snapshot_digest", "snapshot_age_days", "auditable_local_snapshot", "guarantee_claimed"}), "independence_evidence")
+        return cls(**dict(data))
+
+
+@dataclass(frozen=True, slots=True)
+class TrafficDefense:
+    """Temporal-correlation / Sybil defenses; costs are declared, not hidden."""
+    mixing_enabled: bool
+    padding_enabled: bool
+    entry_cost_enabled: bool
+    temporal_correlation_mitigation: bool
+
+    def __post_init__(self) -> None:
+        for name in ("mixing_enabled", "padding_enabled", "entry_cost_enabled", "temporal_correlation_mitigation"):
+            _bool(getattr(self, name), name)
+            if not getattr(self, name):
+                raise TrustInvariantError(f"{name} is required (mixing/padding/entry cost fail closed)")
+
+    @classmethod
+    def from_dict(cls, obj: Any) -> "TrafficDefense":
+        data = _strict_keys(obj, frozenset({"mixing_enabled", "padding_enabled", "entry_cost_enabled", "temporal_correlation_mitigation"}), "traffic_defense")
+        return cls(**dict(data))
+
+
+@dataclass(frozen=True, slots=True)
+class QuorumDeclaration:
+    required: int
+    available: int
+    fail_closed_without_quorum: bool
+
+    def __post_init__(self) -> None:
+        for name in ("required", "available"):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                raise TrustInvariantError(f"quorum {name} must be an int >= 1")
+        _bool(self.fail_closed_without_quorum, "fail_closed_without_quorum")
+        if not self.fail_closed_without_quorum:
+            raise TrustInvariantError("without quorum the system must fail closed")
+        if self.available < self.required:
+            raise TrustInvariantError("quorum not met: fail closed, no degraded operation")
+
+    @classmethod
+    def from_dict(cls, obj: Any) -> "QuorumDeclaration":
+        data = _strict_keys(obj, frozenset({"required", "available", "fail_closed_without_quorum"}), "quorum")
+        return cls(**dict(data))
+
+
+@dataclass(frozen=True, slots=True)
+class PirAssumption:
+    """PIR privacy rests on non-collusion: an assumption, not a proof."""
+    non_collusion_assumption_declared: bool
+    guarantee_claimed: bool
+
+    def __post_init__(self) -> None:
+        _bool(self.non_collusion_assumption_declared, "non_collusion_assumption_declared")
+        _bool(self.guarantee_claimed, "guarantee_claimed")
+        if not self.non_collusion_assumption_declared:
+            raise TrustInvariantError("PIR non-collusion assumption must be declared honestly")
+        if self.guarantee_claimed:
+            raise TrustInvariantError("PIR non-collusion is an assumption, never a guarantee")
+
+    @classmethod
+    def from_dict(cls, obj: Any) -> "PirAssumption":
+        data = _strict_keys(obj, frozenset({"non_collusion_assumption_declared", "guarantee_claimed"}), "pir_assumption")
+        return cls(**dict(data))
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,12 +277,19 @@ class ReleaseDeclaration:
     master_key_present: bool
     forced_update: bool
     update_requires_user_consent: bool
+    toolchain_digest: str
+    toolchain_pinned: bool
+    zero_day_update_policy: str
+    silent_update: bool
+    signer_rotation_interval_days: int
+    revocation_list_digest: str
+    revoked_signer_fingerprints: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        for name in ("source_digest", "artifact_digest", "build_recipe_digest"):
+        for name in ("source_digest", "artifact_digest", "build_recipe_digest", "toolchain_digest", "revocation_list_digest"):
             _digest(getattr(self, name), name)
         for name in ("reproducible_build", "master_key_present", "forced_update",
-                     "update_requires_user_consent"):
+                     "update_requires_user_consent", "toolchain_pinned", "silent_update"):
             _bool(getattr(self, name), name)
         if isinstance(self.signer_fingerprints, (str, bytes)) or not isinstance(
                 self.signer_fingerprints, Sequence):
@@ -189,9 +309,24 @@ class ReleaseDeclaration:
             raise TrustInvariantError("build must be reproducible (fail closed)")
         if self.master_key_present:
             raise TrustInvariantError("master key is forbidden (fail closed)")
-        if self.forced_update or not self.update_requires_user_consent:
+        if self.forced_update or not self.update_requires_user_consent or self.silent_update:
             raise TrustInvariantError(
-                "forced update is forbidden; updates require user consent")
+                "forced/silent update is forbidden; updates require user consent, including 0-day")
+        if not self.toolchain_pinned:
+            raise TrustInvariantError("reproducible build requires a pinned toolchain digest")
+        if self.zero_day_update_policy not in ("consent-required-expedited", "consent-required-standard"):
+            raise TrustInvariantError("0-day policy must still require user consent (expedited prompt allowed, silent install is not)")
+        if isinstance(self.signer_rotation_interval_days, bool) or not isinstance(self.signer_rotation_interval_days, int) or not 1 <= self.signer_rotation_interval_days <= 365:
+            raise TrustInvariantError("signer_rotation_interval_days must be an int in 1..365")
+        if isinstance(self.revoked_signer_fingerprints, (str, bytes)) or not isinstance(self.revoked_signer_fingerprints, Sequence):
+            raise TrustInvariantError("revoked_signer_fingerprints must be a sequence")
+        revoked = tuple(_digest(x, "revoked_signer_fingerprint") for x in self.revoked_signer_fingerprints)
+        object.__setattr__(self, "revoked_signer_fingerprints", revoked)
+        if len(set(revoked)) != len(revoked) or set(revoked) & set(signers):
+            raise TrustInvariantError("revoked signers must be distinct and disjoint from active signers")
+        # M-of-N with loss tolerance: losing one signer must not brick releases.
+        if self.signature_threshold >= len(signers):
+            raise TrustInvariantError("threshold M-of-N requires at least one spare signer (loss tolerance)")
 
     @classmethod
     def from_dict(cls, obj: Any) -> "ReleaseDeclaration":
@@ -199,7 +334,10 @@ class ReleaseDeclaration:
             "source_digest", "artifact_digest", "build_recipe_digest",
             "reproducible_build", "signer_fingerprints", "signature_threshold",
             "master_key_present", "forced_update",
-            "update_requires_user_consent"}), "release")
+            "update_requires_user_consent", "toolchain_digest", "toolchain_pinned",
+            "zero_day_update_policy", "silent_update",
+            "signer_rotation_interval_days", "revocation_list_digest",
+            "revoked_signer_fingerprints"}), "release")
         return cls(**dict(data))
 
 
@@ -330,7 +468,8 @@ def evaluate_evidence_manifest(manifest: Any) -> GateResult:
     try:
         data = _strict_keys(manifest, frozenset({
             "schema_version", "purpose", "synthetic", "path", "pir_replicas",
-            "pir_snapshot_digests", "release", "essence", "license", "claims"}),
+            "pir_snapshot_digests", "independence_evidence", "traffic_defense",
+            "quorum", "pir_assumption", "release", "essence", "license", "claims"}),
             "evidence_manifest")
     except TrustInvariantError as exc:
         return GateResult("BLOCKED", (str(exc),))
@@ -356,9 +495,17 @@ def evaluate_evidence_manifest(manifest: Any) -> GateResult:
             raise TrustInvariantError(f"{key} must be a list")
         return [NodeDeclaration.from_dict(item) for item in raw]
 
-    section("path", lambda: validate_path(nodes("path")))
-    section("pir", lambda: validate_pir_replicas(
-        nodes("pir_replicas"), data["pir_snapshot_digests"]))
+    for warning in section("path", lambda: validate_path(nodes("path"))) or ():
+        restrictions.append(warning)
+    for warning in section("pir", lambda: validate_pir_replicas(
+            nodes("pir_replicas"), data["pir_snapshot_digests"])) or ():
+        restrictions.append(warning)
+    if section("independence_evidence", lambda: IndependenceEvidence.from_dict(data["independence_evidence"])) is not None:
+        restrictions.append("operator independence is heuristic over a local snapshot, not a guarantee")
+    section("traffic_defense", lambda: TrafficDefense.from_dict(data["traffic_defense"]))
+    section("quorum", lambda: QuorumDeclaration.from_dict(data["quorum"]))
+    if section("pir_assumption", lambda: PirAssumption.from_dict(data["pir_assumption"])) is not None:
+        restrictions.append("PIR privacy assumes replica non-collusion; not proven")
     section("release", lambda: ReleaseDeclaration.from_dict(data["release"]))
     section("essence", lambda: EssenceDescriptor.from_dict(data["essence"]))
     license_decl = section("license", lambda: LicenseDeclaration.from_dict(data["license"]))

@@ -62,27 +62,42 @@
     "reproducible_build": true,
     "signer_fingerprints": [
       "09ff568a6817c29661215c3052f129e7c1e304faf8f05eeb72e1d9e160f7a986",
-      "dc34ce91d43c66d88a7c1c1a4cf416263783cd286caf19da156fecf8aa6dd4a8"
+      "dc34ce91d43c66d88a7c1c1a4cf416263783cd286caf19da156fecf8aa6dd4a8",
+      "de8411a68745a0de45b1d09e354dac1de9894e46353d8104bd17c25740506cb2"
     ],
     "signature_threshold": 2,
     "master_key_present": false,
     "forced_update": false,
-    "update_requires_user_consent": true
+    "update_requires_user_consent": true,
+    "toolchain_digest": "0db3de82a739e43a2b560d166d037c3c0061601bb194866eb79b2c87045d00f2",
+    "toolchain_pinned": true,
+    "zero_day_update_policy": "consent-required-expedited",
+    "silent_update": false,
+    "signer_rotation_interval_days": 90,
+    "revocation_list_digest": "2917b8589415c352b9876e1c83456406138e0a60972c4b0e7827c089946719f0",
+    "revoked_signer_fingerprints": []
   },
   "essence": {
     "protocol_name": "aegis",
-    "essence_version": 1,
+    "essence_version": 2,
     "wire_format_id": "wire-v1",
     "trust_model_id": "trust-v1",
     "invariants": [
+      "consented_zero_day_updates",
       "distinct_jurisdictions",
       "fail_closed",
+      "heuristic_independence_evidence",
       "independent_operators",
       "multi_hop",
       "no_forced_update",
       "no_master_key",
+      "pinned_toolchain_reproducible_build",
       "pir_non_colluding_replicas",
-      "reproducible_signed_builds"
+      "pir_non_collusion_assumption",
+      "quorum_fail_closed",
+      "reproducible_signed_builds",
+      "threshold_rotation_revocation",
+      "traffic_mixing_padding_entry_cost"
     ]
   },
   "license": {
@@ -100,5 +115,27 @@
         "unit_tests"
       ]
     }
-  ]
+  ],
+  "independence_evidence": {
+    "method": "heuristic-audit",
+    "local_snapshot_digest": "61264ea07c7e25e3aca57b3406ef840a0713a191b1cb3cf9bdb9d510719363e1",
+    "snapshot_age_days": 1,
+    "auditable_local_snapshot": true,
+    "guarantee_claimed": false
+  },
+  "traffic_defense": {
+    "mixing_enabled": true,
+    "padding_enabled": true,
+    "entry_cost_enabled": true,
+    "temporal_correlation_mitigation": true
+  },
+  "quorum": {
+    "required": 2,
+    "available": 3,
+    "fail_closed_without_quorum": true
+  },
+  "pir_assumption": {
+    "non_collusion_assumption_declared": true,
+    "guarantee_claimed": false
+  }
 }

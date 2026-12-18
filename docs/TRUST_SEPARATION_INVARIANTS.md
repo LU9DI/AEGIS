@@ -88,3 +88,21 @@ Nothing here establishes production readiness, live multi-operator
 independence, anonymity against a global observer, zero-knowledge properties,
 or any fraction of surface-web speed. Those require deployment evidence,
 independent audit, and measurement under their own gates.
+
+## Gemini adversarial corrections (2026-12-18)
+
+- Operator independence is a **heuristic** over an auditable local snapshot
+  (≤30 days), never a guarantee; claiming a guarantee blocks the gate.
+- IP family is a **preference warning**, not a hard gate.
+- Temporal correlation/Sybil: mixing, padding, entry cost and temporal
+  mitigation must all be declared; absence fails closed. Their latency/bandwidth
+  cost is real and must be measured under the surface gate, not hidden.
+- **No quorum, no operation**: available < required fails closed.
+- PIR non-collusion is an explicit **assumption**, recorded as a restriction
+  on every PASS; it is not proven by separation declarations.
+- Updates, including 0-day, require user consent; expedited prompt is allowed,
+  silent/forced install is not.
+- Threshold signing is M-of-N with rotation (≤365d), revocation list, revoked
+  signers disjoint from active, and ≥1 spare signer so losing one key does not
+  brick releases.
+- Reproducible build requires a **pinned toolchain digest**.
