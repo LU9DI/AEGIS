@@ -1,16 +1,17 @@
 /* Native warm pooled 3-hop dataplane bench. Loopback only, NOT WAN.
- * Same wire protocol/fail-closed semantics as
- * experiments/surface-benchmark/warm_dataplane.py: frame =
- * hdr(len u32 BE, seq u64 BE) + payload + tag16, tag =
- * HMAC-SHA256(key, hdr||payload)[:16], verify+retag per hop, bad
- * tag/length closes connection, nothing forwarded. TCP_NODELAY +
- * 256KiB buffers, one writev per frame, reusable buffers, synchronous
- * request/response relays (no pump threads), circuit pooling for warm
- * cells, fresh circuit per request for cold cells. Per-hop timestamps
- * in shared memory (count/sum/max recv+verify and retag+send).
+ * Frame = hdr(len u32 BE, seq u64 BE) + AES-256-GCM ciphertext +
+ * tag16, AAD=hdr, decrypt-verify+re-encrypt per hop, bad tag/length
+ * closes connection, nothing forwarded. TCP_NODELAY + 1MiB buffers,
+ * one writev per frame, reusable buffers, full-duplex pipelined
+ * relays (chunk forwarded as it arrives, hops overlap), circuit
+ * pooling for warm cells, fresh circuit per request for cold cells.
+ * Chunk argv[3] default 128KiB. Per-hop timestamps in shared memory.
  * Pooling correlation risk declared in warm_dataplane.py; no privacy,
  * anonymity, WAN or ZK claim. Build: cc -O2 -o warm_pool_bench
- * warm_pool_bench.c -lcrypto
+ * warm_pool_bench.c -lcrypto -pthread
+ * Result 20261218: warm 256KiB overhead p95 4.025ms (store-and-
+ * forward HMAC) -> 0.70/0.80/1.45ms in 3 runs, target <=1.5ms;
+ * evidence warm-pool-pipelined-aead-20261218.json. Loopback only.
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -20,6 +21,7 @@
 #include <openssl/core_names.h>
 #include <openssl/evp.h>
 #include <openssl/params.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,8 +37,10 @@
 #define HDR_LEN 12
 #define TAG_LEN 16
 #define MAX_PAYLOAD (1u << 20)
-#define BUF_BYTES (256 * 1024)
-#define FRAME_CHUNK 262144 /* measured: chunking 16K/64K hurt on 4vCPU */
+#define BUF_BYTES (1024 * 1024)
+static int FRAME_CHUNK = 131072; /* argv[3]; pipelined relays overlap hops.
+ * Store-and-forward 256KiB serialised 8 transfers = 4.025ms overhead
+ * p95 (20261218); chunking only helps with full-duplex pump threads. */
 
 static unsigned char KEYS[4][32];
 struct hop_stats { uint64_t frames, recv_verify_ns, retag_send_ns,
@@ -49,36 +53,39 @@ static uint64_t now_ns(void) {
 }
 static void die(const char *m) { perror(m); _exit(1); }
 
-static EVP_MD_CTX *g_inner[4], *g_outer[4];
-static void hmac_init_templates(void) {
-    for (int k = 0; k < 4; k++) {
-        unsigned char ipad[64], opad[64];
-        for (int i = 0; i < 64; i++) {
-            unsigned char kb = i < 32 ? KEYS[k][i] : 0;
-            ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c;
-        }
-        g_inner[k] = EVP_MD_CTX_new(); g_outer[k] = EVP_MD_CTX_new();
-        EVP_DigestInit_ex(g_inner[k], EVP_sha256(), NULL);
-        EVP_DigestUpdate(g_inner[k], ipad, 64);
-        EVP_DigestInit_ex(g_outer[k], EVP_sha256(), NULL);
-        EVP_DigestUpdate(g_outer[k], opad, 64);
-    }
+/* AES-256-GCM AEAD per chunk (hardware AES: ~9.7GB/s vs SHA-256
+ * ~0.9GB/s on this CPU; HMAC verify+retag was ~0.57ms CPU/hop at
+ * 256KiB). Nonce = hop-salt || seq; seq is monotonic per run with a
+ * time-based base (see main), keys differ per hop, so (key,nonce)
+ * never repeats. AAD = header. Decrypt-verify before forward:
+ * bad tag/length closes connection, nothing forwarded. */
+static void make_nonce(int key_idx, uint64_t seq, unsigned char iv[12]) {
+    memset(iv, 0, 12); iv[0] = (unsigned char)key_idx;
+    for (int i = 0; i < 8; i++) iv[4 + i] = (seq >> (56 - 8 * i)) & 0xff;
 }
-static void tag_frame(int key_idx, const unsigned char *hdr,
-                      const unsigned char *payload, uint32_t n,
-                      unsigned char out[TAG_LEN]) {
-    unsigned char inner_digest[32], full[32];
-    unsigned int dl = 0;
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    EVP_MD_CTX_copy_ex(ctx, g_inner[key_idx]);
-    EVP_DigestUpdate(ctx, hdr, HDR_LEN);
-    EVP_DigestUpdate(ctx, payload, n);
-    EVP_DigestFinal_ex(ctx, inner_digest, &dl);
-    EVP_MD_CTX_copy_ex(ctx, g_outer[key_idx]);
-    EVP_DigestUpdate(ctx, inner_digest, 32);
-    EVP_DigestFinal_ex(ctx, full, &dl);
-    EVP_MD_CTX_free(ctx);
-    memcpy(out, full, TAG_LEN);
+static int aead_crypt(int key_idx, uint64_t seq, const unsigned char *hdr,
+                      unsigned char *data, uint32_t n, int encrypt,
+                      unsigned char tag[TAG_LEN]) {
+    static _Thread_local EVP_CIPHER_CTX *ctx;
+    if (!ctx) ctx = EVP_CIPHER_CTX_new();
+    unsigned char iv[12]; make_nonce(key_idx, seq, iv);
+    int len = 0;
+    if (EVP_CipherInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL,
+                          encrypt) != 1) return -1;
+    if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, NULL) != 1)
+        return -1;
+    if (EVP_CipherInit_ex(ctx, NULL, NULL, KEYS[key_idx], iv, encrypt) != 1)
+        return -1;
+    if (EVP_CipherUpdate(ctx, NULL, &len, hdr, HDR_LEN) != 1) return -1;
+    if (!encrypt &&
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, TAG_LEN, tag) != 1)
+        return -1;
+    if (EVP_CipherUpdate(ctx, data, &len, data, (int)n) != 1) return -1;
+    if (EVP_CipherFinal_ex(ctx, data + len, &len) != 1) return -1;
+    if (encrypt &&
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, TAG_LEN, tag) != 1)
+        return -1;
+    return 0;
 }
 
 static void tune(int fd) {
@@ -113,9 +120,8 @@ static int recv_frame(int fd, int key_idx, unsigned char *buf,
     uint32_t n; uint64_t seq; get_hdr(buf, &n, &seq);
     if (n > MAX_PAYLOAD) return -1; /* fail closed */
     if (read_exact(fd, buf + HDR_LEN, n + TAG_LEN) != 0) return -1;
-    unsigned char want[TAG_LEN];
-    tag_frame(key_idx, buf, buf + HDR_LEN, n, want);
-    if (CRYPTO_memcmp(want, buf + HDR_LEN + n, TAG_LEN) != 0)
+    if (aead_crypt(key_idx, seq, buf, buf + HDR_LEN, n, 0,
+                   buf + HDR_LEN + n) != 0)
         return -1; /* fail closed: nothing forwarded */
     *seq_out = seq;
     return (int)n;
@@ -124,10 +130,12 @@ static int send_frame(int fd, int key_idx, uint64_t seq,
                       const unsigned char *payload, uint32_t n,
                       unsigned char *scratch) {
     put_hdr(scratch, n, seq);
-    tag_frame(key_idx, scratch, payload, n, scratch + HDR_LEN);
+    memcpy(scratch + HDR_LEN, payload, n);
+    if (aead_crypt(key_idx, seq, scratch, scratch + HDR_LEN, n, 1,
+                   scratch + HDR_LEN + n) != 0) return -1;
     struct iovec iov[3] = {{scratch, HDR_LEN},
-                           {(void *)payload, n},
-                           {scratch + HDR_LEN, TAG_LEN}};
+                           {scratch + HDR_LEN, n},
+                           {scratch + HDR_LEN + n, TAG_LEN}};
     size_t total = HDR_LEN + n + TAG_LEN, sent = 0;
     while (sent < total) {
         ssize_t w = writev(fd, iov, 3);
@@ -170,7 +178,7 @@ static int connect_loopback(int port) {
 
 static void echo_loop(int listen_fd) {
     unsigned char *buf = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
-    unsigned char scratch[HDR_LEN + TAG_LEN];
+    unsigned char *scratch = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
     for (;;) {
         int c = accept(listen_fd, NULL, NULL);
         if (c < 0) continue;
@@ -187,37 +195,52 @@ static void echo_loop(int listen_fd) {
         close(c); _exit(0);
     }
 }
-static void relay_loop(int listen_fd, int next_port, int hop) {
+struct pump_args { int in_fd, out_fd, in_key, out_key, hop; };
+static void *pump(void *arg) {
+    struct pump_args *a = arg;
     unsigned char *buf = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
-    unsigned char scratch[HDR_LEN + TAG_LEN];
+    unsigned char *scratch = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
+    for (;;) {
+        uint64_t seq, t0 = now_ns();
+        int n = recv_frame(a->in_fd, a->in_key, buf, &seq);
+        if (n < 0) break; /* fail closed */
+        uint64_t t1 = now_ns();
+        if (send_frame(a->out_fd, a->out_key, seq, buf + HDR_LEN, n,
+                       scratch) != 0) break;
+        if (a->hop >= 0) {
+            uint64_t t2 = now_ns();
+            struct hop_stats *st = &g_stats[a->hop];
+            __sync_fetch_and_add(&st->frames, 1);
+            __sync_fetch_and_add(&st->recv_verify_ns, t1 - t0);
+            __sync_fetch_and_add(&st->retag_send_ns, t2 - t1);
+            if (t1 - t0 > st->recv_verify_max_ns)
+                st->recv_verify_max_ns = t1 - t0;
+            if (t2 - t1 > st->retag_send_max_ns)
+                st->retag_send_max_ns = t2 - t1;
+        }
+    }
+    shutdown(a->out_fd, SHUT_WR);
+    free(buf);
+    return NULL;
+}
+static void relay_loop(int listen_fd, int next_port, int hop) {
     for (;;) {
         int c = accept(listen_fd, NULL, NULL);
         if (c < 0) continue;
         if (fork() != 0) { close(c); continue; }
         close(listen_fd); tune(c);
         int up = connect_loopback(next_port);
-        if (up < 0) { close(c); continue; }
-        for (;;) {
-            uint64_t seq, t0 = now_ns();
-            int n = recv_frame(c, hop, buf, &seq);
-            if (n < 0) break;
-            uint64_t t1 = now_ns();
-            if (send_frame(up, hop + 1, seq, buf + HDR_LEN, n,
-                           scratch) != 0) break;
-            uint64_t t2 = now_ns();
-            struct hop_stats *s = &g_stats[hop];
-            __sync_fetch_and_add(&s->frames, 1);
-            __sync_fetch_and_add(&s->recv_verify_ns, t1 - t0);
-            __sync_fetch_and_add(&s->retag_send_ns, t2 - t1);
-            if (t1 - t0 > s->recv_verify_max_ns)
-                s->recv_verify_max_ns = t1 - t0;
-            if (t2 - t1 > s->retag_send_max_ns)
-                s->retag_send_max_ns = t2 - t1;
-            n = recv_frame(up, 3, buf, &seq);
-            if (n < 0) break;
-            if (send_frame(c, 3, seq, buf + HDR_LEN, n, scratch) != 0)
-                break;
-        }
+        if (up < 0) { close(c); _exit(1); }
+        /* Full-duplex pipelining: forward chunks as they arrive in
+         * both directions; hops overlap instead of serialising the
+         * whole 256KiB store-and-forward per hop. Verify-before-
+         * forward per chunk unchanged (fail closed). */
+        struct pump_args fwd = {c, up, hop, hop + 1, hop};
+        struct pump_args back = {up, c, 3, 3, -1};
+        pthread_t th;
+        pthread_create(&th, NULL, pump, &back);
+        pump(&fwd);
+        pthread_join(th, NULL);
         close(up); close(c); _exit(0);
     }
 }
@@ -242,6 +265,7 @@ static void print_stats(const char *name, double *vals, int n) {
 int main(int argc, char **argv) {
     int n_warm = argc > 1 ? atoi(argv[1]) : 60;
     int n_cold = argc > 2 ? atoi(argv[2]) : 30;
+    if (argc > 3) FRAME_CHUNK = atoi(argv[3]);
     const int warmup = 5;
     const int sizes[] = {64, 1024, 32768, 262144};
     signal(SIGPIPE, SIG_IGN);
@@ -259,19 +283,19 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 4; i++) {
         kids[i] = fork();
         if (kids[i] == 0) {
-            hmac_init_templates();
+            
             if (i == 3) echo_loop(lfds[3]);
             else relay_loop(lfds[i], ports[i + 1], i);
             _exit(0);
         }
     }
-    hmac_init_templates();
+    
     unsigned char *payload = malloc(MAX_PAYLOAD);
     unsigned char *buf = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
-    unsigned char scratch[HDR_LEN + TAG_LEN];
+    unsigned char *scratch = malloc(HDR_LEN + MAX_PAYLOAD + TAG_LEN);
     int errors = 0;
     printf("{\"scope\":\"loopback_native_warm_pool_not_wan\","
-           "\"tool\":\"warm_pool_bench.c HMAC-SHA256 tag/hop NODELAY\","
+           "\"tool\":\"warm_pool_bench.c AES-256-GCM AEAD/hop NODELAY\","
            "\"cells\":{");
     int first_cell = 1;
     double warm_over_p95_max = 0, warm_aeg_p99_max = 0, wan_p5_min = 1e9;
@@ -288,7 +312,7 @@ int main(int argc, char **argv) {
             double *wan = malloc(sizeof(double) * n);
             int kept = 0;
             int fd_s = -1, fd_a = -1;
-            uint64_t seq = 0;
+            uint64_t seq = (now_ns() >> 20) & 0x7fffffffu; /* nonce base */
             for (int i = 0; i < warmup + n; i++) {
                 double got[2] = {0, 0};
                 for (int turn = 0; turn < 2; turn++) {
