@@ -1,5 +1,8 @@
 # Contributing
 
+**External code contributions are closed for now** to keep dual licensing clean. Bug reports and ideas via issues are welcome; please do not submit code/patches/PRs until this changes. Intended model: restrictive public license + paid commercial license; final text after legal validation.
+
+
 AEGIS is intended to become a production-grade privacy and anonymity network. The current repository contains recovered source, experimental implementations, local relay testbeds, simulations, and validation artifacts; production readiness has not been established. Contributions must preserve that distinction.
 
 ## Security and privacy invariants

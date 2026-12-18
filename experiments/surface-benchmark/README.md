@@ -1,0 +1,3 @@
+# Surface benchmark gate (preregistered 2026-12-18)
+Denominator: direct navigation, same host/network/time window. Critical paths: dns, tls_handshake, first_byte, page_load, pir_query. Pass: min(latency ratio, throughput ratio) >= 0.95, error_rate <= 1%, samples >= 30. Kill criteria: ratio <0.80 after 3 mechanism changes, error_rate >5%, or non-deterministic CI. No 95%/WAN/ZK claim until measured PASS on real WAN.
+Licensing decision (Lucas, 2026-12-18): dual license intended — restrictive public license + paid commercial license; not free for commercial use; public ownership hidden. Final LICENSE text only after legal validation; no license granted by this note.
