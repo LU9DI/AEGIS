@@ -1,0 +1,169 @@
+{
+  "blocked_checks": [],
+  "campaign_id": "dry-run-example",
+  "checklist_sha256": "272ea3525491165a8a2c70bbcda7bf875450e23ef72f2aa686afacdc794eb144",
+  "checks": [
+    {
+      "check": "interface",
+      "detail": "wan-checklist-v1",
+      "ok": true
+    },
+    {
+      "check": "campaign_id",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "phase_1_netem_or_2_real_wan",
+      "detail": "1",
+      "ok": true
+    },
+    {
+      "check": "non_claims_ack",
+      "detail": "emulation!=WAN; no 95%/ZK/anonymity claim from readiness",
+      "ok": true
+    },
+    {
+      "check": "lucas_hosts_cost_authorized",
+      "detail": "hosts/cost are Lucas's gate (wan_two_host_operator.sh --apply)",
+      "ok": true
+    },
+    {
+      "check": "cost_ceiling_declared",
+      "detail": "0",
+      "ok": true
+    },
+    {
+      "check": "operator_named",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "paired_hosts_distinct",
+      "detail": "host-x vs host-y",
+      "ok": true
+    },
+    {
+      "check": "same_pinned_commit",
+      "detail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ok": true
+    },
+    {
+      "check": "same_build_hash",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "host_capacity",
+      "detail": "design: >=4 dedicated vCPU, >=1 Gbps NIC per host",
+      "ok": true
+    },
+    {
+      "check": "relay_topology_declared",
+      "detail": "shared relay = recorded limitation, 1 hop is not anonymity vs relay",
+      "ok": true
+    },
+    {
+      "check": "phase1_base_rtt_lt_2ms",
+      "detail": "0.8",
+      "ok": true
+    },
+    {
+      "check": "clock_synced_offset_lt_5ms",
+      "detail": "Gate A validity: offset < 5 ms, recorded per block",
+      "ok": true
+    },
+    {
+      "check": "mtu_matched_or_pmtu_profile",
+      "detail": "1500/1500",
+      "ok": true
+    },
+    {
+      "check": "pmtu_probe_recorded",
+      "detail": "1500",
+      "ok": true
+    },
+    {
+      "check": "firewall_experiment_ports_only",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "qdisc_baseline_recorded",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "netem_both_directions_rtt_half",
+      "detail": "one-sided netem breaks pairing; fq/fq_codel masks impairment",
+      "ok": true
+    },
+    {
+      "check": "qdisc_teardown_recorded",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "no_ssh_lockout",
+      "detail": "never netem the SSH/prod interface without alternative console",
+      "ok": true
+    },
+    {
+      "check": "profiles_hashed",
+      "detail": "profile change = new pre-registration; 30/15 blocks",
+      "ok": true
+    },
+    {
+      "check": "seeds_preregistered",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "gate_validity_preregistered",
+      "detail": "Gate A thresholds frozen before first valid datum",
+      "ok": true
+    },
+    {
+      "check": "gate_efficacy_preregistered",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "arms_flags_exist_or_dropped",
+      "detail": "no improvised per-arm builds",
+      "ok": true
+    },
+    {
+      "check": "results_destination_declared",
+      "detail": "",
+      "ok": true
+    },
+    {
+      "check": "analysis_script_committed",
+      "detail": "analysis frozen before collection; extras labelled exploratory",
+      "ok": true
+    },
+    {
+      "check": "abort_criteria_complete",
+      "detail": "missing []",
+      "ok": true
+    }
+  ],
+  "dry_run": {
+    "complete_example_verdict": "READY",
+    "date": "2026-12-17",
+    "incomplete_blocked_checks": [
+      "lucas_hosts_cost_authorized",
+      "clock_synced_offset_lt_5ms",
+      "netem_both_directions_rtt_half",
+      "analysis_script_committed",
+      "abort_criteria_complete"
+    ],
+    "incomplete_example_verdict": "BLOCKED",
+    "kind": "local synthetic example, no hosts contacted, no traffic"
+  },
+  "interface": "wan-checklist-manifest-v1",
+  "non_claims": "readiness only; no campaign ran; emulation is not WAN; no 95%/ZK/anonymity claim; hosts/cost remain Lucas's gate",
+  "phase": 1,
+  "verdict": "READY"
+}
