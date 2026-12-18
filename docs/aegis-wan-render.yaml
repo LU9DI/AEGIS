@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: aegis-wan-hub
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node experiments/wan-r0/hub.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: AEGIS_WAN_TOKEN
+        sync: false
+      - key: AEGIS_WAN_CAP_BYTES
+        value: "400000000"
