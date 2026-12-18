@@ -1,0 +1,781 @@
+{
+  "schema": "evidence_manifest/v1",
+  "scope": "simulation_deterministic_not_netem_not_wan",
+  "commit_sha": "ae4751548f6b4322922e372b9b18a5aeda1e4fbf",
+  "dirty": true,
+  "license_spdx": null,
+  "cost": {
+    "mode": "zero",
+    "actual_cost_usd": 0
+  },
+  "seeds": [
+    20261218
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux",
+    "netem_local": "not permitted in VM (setns EPERM); real netem via GitHub Actions workflow"
+  },
+  "config": {
+    "seed": 20261218,
+    "n_per_cell": 60,
+    "payloads": [
+      1024,
+      262144
+    ],
+    "scenarios": {
+      "N1_lan_clean": {
+        "rtt_ms": 2.0,
+        "jitter_ms": 0.2,
+        "loss": 0.0,
+        "reorder": 0.0,
+        "rate_mbit": 1000.0
+      },
+      "N2_wan_declared": {
+        "rtt_ms": 120.0,
+        "jitter_ms": 30.0,
+        "loss": 0.01,
+        "reorder": 0.0,
+        "rate_mbit": 100.0
+      },
+      "N3_harsh": {
+        "rtt_ms": 200.0,
+        "jitter_ms": 80.0,
+        "loss": 0.05,
+        "reorder": 0.02,
+        "rate_mbit": 50.0
+      }
+    },
+    "arms": {
+      "surface": {
+        "hops": 0,
+        "wire_ratio": 1.0,
+        "route_overhead_ms": 0.0,
+        "proc_ms_256kib": 0.0,
+        "recovery_rtt_factor": 1.0,
+        "sacrifices": "privacy (direct denominator)"
+      },
+      "tor_reference_model": {
+        "hops": 3,
+        "wire_ratio": null,
+        "route_overhead_ms": 60.0,
+        "proc_ms_256kib": 6.0,
+        "recovery_rtt_factor": 2.0,
+        "sacrifices": "latency (declared model, NOT measured Tor)"
+      },
+      "aegis_fast": {
+        "hops": 3,
+        "wire_ratio": null,
+        "padding_budget_ratio": 0.01,
+        "frame_overhead_bytes": 28,
+        "frame_chunk_bytes": 131072,
+        "route_overhead_ms": 2.0,
+        "proc_ms_256kib": 1.45,
+        "recovery_rtt_factor": 0.25,
+        "shaping_ms": [
+          0.0,
+          0.5
+        ],
+        "sacrifices": "strong anonymity / temporal-correlation resistance"
+      },
+      "aegis_shielded": {
+        "hops": 3,
+        "wire_ratio": 2.25,
+        "route_overhead_ms": 2.0,
+        "proc_ms_256kib": 1.45,
+        "recovery_rtt_factor": 0.25,
+        "mix_mean_ms_per_hop": 700.0,
+        "sacrifices": "latency and bandwidth"
+      },
+      "aegis_streaming": {
+        "hops": 3,
+        "wire_ratio": 1.15,
+        "route_overhead_ms": 2.0,
+        "proc_ms_256kib": 1.45,
+        "recovery_rtt_factor": 0.25,
+        "startup_ms": [
+          2000.0,
+          3000.0
+        ],
+        "sacrifices": "initial latency and strong anonymity"
+      }
+    },
+    "thresholds": {
+      "fast_n2_latency_ratio_p5_min": 0.95,
+      "fast_wire_ratio_max": 1.5,
+      "shielded_wire_ratio_range": [
+        2.0,
+        2.5
+      ],
+      "shielded_added_delay_p50_ms_range": [
+        1000.0,
+        5000.0
+      ],
+      "shielded_steady_goodput_ratio_min": 0.35,
+      "streaming_wire_ratio_max": 1.2,
+      "streaming_startup_p95_ms_max": 3000.0,
+      "streaming_steady_goodput_ratio_min": 0.8
+    }
+  },
+  "metrics": {
+    "N1_lan_clean/1024B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 1.762,
+          "p50": 1.939,
+          "p95": 2.396,
+          "p99": 2.641
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 1000.0,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 61.789,
+          "p50": 61.967,
+          "p95": 62.423,
+          "p99": 62.669
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0285,
+          "p50": 0.0313
+        },
+        "added_ms_p50": 60.023,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.5,
+        "steady_goodput_mbps": 666.667,
+        "steady_goodput_ratio_vs_surface": 0.6667
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 3.896,
+          "p50": 4.246,
+          "p95": 4.754,
+          "p99": 4.956
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.4289,
+          "p50": 0.4679
+        },
+        "added_ms_p50": 2.249,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0373,
+        "steady_goodput_mbps": 964.001,
+        "steady_goodput_ratio_vs_surface": 0.964
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 197.412,
+          "p50": 2065.773,
+          "p95": 4433.431,
+          "p99": 5745.239
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0004,
+          "p50": 0.001
+        },
+        "added_ms_p50": 2063.888,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 444.444,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2040.535,
+          "p50": 2496.234,
+          "p95": 2964.0,
+          "p99": 3002.267
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0006,
+          "p50": 0.0008
+        },
+        "added_ms_p50": 2.006,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 869.565,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    },
+    "N1_lan_clean/262144B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 3.705,
+          "p50": 4.159,
+          "p95": 4.324,
+          "p99": 4.408
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 1000.0,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 69.766,
+          "p50": 70.22,
+          "p95": 70.385,
+          "p99": 70.47
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0531,
+          "p50": 0.0592
+        },
+        "added_ms_p50": 66.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0293,
+        "steady_goodput_mbps": 971.537,
+        "steady_goodput_ratio_vs_surface": 0.9715
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 7.333,
+          "p50": 7.855,
+          "p95": 8.202,
+          "p99": 8.246
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.4977,
+          "p50": 0.5222
+        },
+        "added_ms_p50": 3.693,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0102,
+        "steady_goodput_mbps": 989.89,
+        "steady_goodput_ratio_vs_surface": 0.9899
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 203.331,
+          "p50": 2072.239,
+          "p95": 4439.938,
+          "p99": 5751.356
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0009,
+          "p50": 0.002
+        },
+        "added_ms_p50": 2065.333,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 444.444,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2044.656,
+          "p50": 2499.949,
+          "p95": 2968.032,
+          "p99": 3006.344
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0013,
+          "p50": 0.0016
+        },
+        "added_ms_p50": 3.45,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 869.565,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    },
+    "N2_wan_declared/1024B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 78.062,
+          "p50": 119.747,
+          "p95": 174.772,
+          "p99": 201.819
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 99.0,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 139.928,
+          "p50": 186.813,
+          "p95": 256.861,
+          "p99": 290.404
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.5365,
+          "p50": 0.6478
+        },
+        "added_ms_p50": 60.023,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.5,
+        "steady_goodput_mbps": 66.0,
+        "steady_goodput_ratio_vs_surface": 0.6667
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 74.702,
+          "p50": 119.552,
+          "p95": 171.251,
+          "p99": 191.097
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.9753,
+          "p50": 0.9899
+        },
+        "added_ms_p50": 2.249,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0373,
+        "steady_goodput_mbps": 95.436,
+        "steady_goodput_ratio_vs_surface": 0.964
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 327.447,
+          "p50": 2175.157,
+          "p95": 4534.88,
+          "p99": 5860.47
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0208,
+          "p50": 0.0567
+        },
+        "added_ms_p50": 2063.888,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 44.0,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2164.704,
+          "p50": 2615.292,
+          "p95": 3092.296,
+          "p99": 3149.438
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0277,
+          "p50": 0.0475
+        },
+        "added_ms_p50": 2.006,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 86.087,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    },
+    "N2_wan_declared/262144B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 84.499,
+          "p50": 151.978,
+          "p95": 177.707,
+          "p99": 188.941
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 99.0,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 152.337,
+          "p50": 218.991,
+          "p95": 245.061,
+          "p99": 257.016
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.5547,
+          "p50": 0.6907
+        },
+        "added_ms_p50": 66.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0293,
+        "steady_goodput_mbps": 96.182,
+        "steady_goodput_ratio_vs_surface": 0.9715
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 87.425,
+          "p50": 155.205,
+          "p95": 181.047,
+          "p99": 191.552
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.9651,
+          "p50": 0.979
+        },
+        "added_ms_p50": 3.693,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0102,
+        "steady_goodput_mbps": 97.999,
+        "steady_goodput_ratio_vs_surface": 0.9899
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 386.424,
+          "p50": 2203.602,
+          "p95": 4618.398,
+          "p99": 5878.09
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0226,
+          "p50": 0.0647
+        },
+        "added_ms_p50": 2065.333,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 44.0,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2182.187,
+          "p50": 2652.74,
+          "p95": 3101.695,
+          "p99": 3174.157
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.03,
+          "p50": 0.0551
+        },
+        "added_ms_p50": 3.45,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 86.087,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    },
+    "N3_harsh/1024B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 76.127,
+          "p50": 238.335,
+          "p95": 385.973,
+          "p99": 508.123
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 47.5,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 146.264,
+          "p50": 316.594,
+          "p95": 505.366,
+          "p99": 769.693
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.4847,
+          "p50": 0.7297
+        },
+        "added_ms_p50": 60.023,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.5,
+        "steady_goodput_mbps": 31.667,
+        "steady_goodput_ratio_vs_surface": 0.6667
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 69.487,
+          "p50": 226.239,
+          "p95": 332.504,
+          "p99": 419.998
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.9781,
+          "p50": 1.0294
+        },
+        "added_ms_p50": 2.249,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0373,
+        "steady_goodput_mbps": 45.79,
+        "steady_goodput_ratio_vs_surface": 0.964
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 393.259,
+          "p50": 2272.694,
+          "p95": 4653.271,
+          "p99": 5862.947
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0264,
+          "p50": 0.1124
+        },
+        "added_ms_p50": 2063.888,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 21.111,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2242.059,
+          "p50": 2720.225,
+          "p95": 3187.986,
+          "p99": 3328.604
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0302,
+          "p50": 0.0847
+        },
+        "added_ms_p50": 2.006,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 41.304,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    },
+    "N3_harsh/262144B": {
+      "surface": {
+        "n": 60,
+        "hops": 0,
+        "sacrifices": "privacy (direct denominator)",
+        "latency_ms": {
+          "p5": 107.163,
+          "p50": 253.967,
+          "p95": 378.692,
+          "p99": 434.871
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 1.0,
+          "p50": 1.0
+        },
+        "added_ms_p50": 0.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0,
+        "steady_goodput_mbps": 47.5,
+        "steady_goodput_ratio_vs_surface": 1.0
+      },
+      "tor_reference_model": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency (declared model, NOT measured Tor)",
+        "latency_ms": {
+          "p5": 180.881,
+          "p50": 331.03,
+          "p95": 461.154,
+          "p99": 517.313
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.5991,
+          "p50": 0.7664
+        },
+        "added_ms_p50": 66.0,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0293,
+        "steady_goodput_mbps": 46.148,
+        "steady_goodput_ratio_vs_surface": 0.9715
+      },
+      "aegis_fast": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "strong anonymity / temporal-correlation resistance",
+        "latency_ms": {
+          "p5": 107.9,
+          "p50": 249.623,
+          "p95": 371.442,
+          "p99": 427.414
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.9978,
+          "p50": 1.0141
+        },
+        "added_ms_p50": 3.693,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 1.0102,
+        "steady_goodput_mbps": 47.02,
+        "steady_goodput_ratio_vs_surface": 0.9899
+      },
+      "aegis_shielded": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "latency and bandwidth",
+        "latency_ms": {
+          "p5": 464.853,
+          "p50": 2345.963,
+          "p95": 4647.744,
+          "p99": 6043.739
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0421,
+          "p50": 0.1052
+        },
+        "added_ms_p50": 2065.333,
+        "startup_ms_p95": 0.0,
+        "wire_ratio": 2.25,
+        "steady_goodput_mbps": 21.111,
+        "steady_goodput_ratio_vs_surface": 0.4444
+      },
+      "aegis_streaming": {
+        "n": 60,
+        "hops": 3,
+        "sacrifices": "initial latency and strong anonymity",
+        "latency_ms": {
+          "p5": 2303.997,
+          "p50": 2736.903,
+          "p95": 3209.76,
+          "p99": 3313.778
+        },
+        "latency_ratio_vs_surface": {
+          "p5": 0.0407,
+          "p50": 0.0924
+        },
+        "added_ms_p50": 3.45,
+        "startup_ms_p95": 2960.048,
+        "wire_ratio": 1.15,
+        "steady_goodput_mbps": 41.304,
+        "steady_goodput_ratio_vs_surface": 0.8696
+      }
+    }
+  },
+  "breakeven_added_overhead_ms_for_0.95": {
+    "rtt_20ms": 1.053,
+    "rtt_40ms": 2.105,
+    "rtt_80ms": 4.211,
+    "rtt_120ms": 6.316
+  },
+  "tor_comparison": {
+    "status": "BLOCKED",
+    "reason": "no measured Tor input with provenance; tor_reference_model is a declared model, not Tor"
+  },
+  "netem_arms": {
+    "aegis_fast": "harness-ready (veth, AEGIS_HOPS=3)",
+    "aegis_shielded": "BLOCKED: no cover/mix shaping in wan_harness.c",
+    "aegis_streaming": "BLOCKED: no fixed-block startup in wan_harness.c"
+  },
+  "gates": {
+    "failed": [],
+    "simulation_verdict": "PASS_SIMULATION_ONLY",
+    "external_claim_verdict": "BLOCKED",
+    "max_verdict_while_license_null": "PASS_WITH_RESTRICTIONS"
+  },
+  "non_claims": "simulation != netem != WAN; no 95%-of-surface claim; no Tor comparison claim; no anonymity/ZK claim; loopback overhead (PR #242) is not WAN evidence",
+  "analysis": {
+    "N2/1024B": {
+      "surface_p50_ms": 119.747,
+      "fast_p50_ms": 119.552,
+      "added_budget_ms_for_0.95_at_p50": 6.302,
+      "fixed_added_ms_route_proc_shaping": 2.256,
+      "serial_diff_ms_at_fast_wire": 0.003,
+      "max_wire_ratio_for_0.95_at_p50": 50.3995,
+      "surface_p5_ms": 78.062,
+      "added_budget_ms_for_0.95_at_surface_p5": 4.109,
+      "note": "p5 ratio gate is tail-sensitive: common negative jitter shrinks the surface denominator while fixed added overhead stays; median passes, p5 is the binding gate"
+    },
+    "N2/262144B": {
+      "surface_p50_ms": 151.978,
+      "fast_p50_ms": 155.205,
+      "added_budget_ms_for_0.95_at_p50": 7.999,
+      "fixed_added_ms_route_proc_shaping": 3.7,
+      "serial_diff_ms_at_fast_wire": 0.214,
+      "max_wire_ratio_for_0.95_at_p50": 1.205,
+      "surface_p5_ms": 84.499,
+      "added_budget_ms_for_0.95_at_surface_p5": 4.447,
+      "note": "p5 ratio gate is tail-sensitive: common negative jitter shrinks the surface denominator while fixed added overhead stays; median passes, p5 is the binding gate"
+    }
+  },
+  "inputs_sha256": "cfff6464440258ac43bb97c517ba19d2911b1c276a8c2b1bcd8c1de25355178d"
+}
