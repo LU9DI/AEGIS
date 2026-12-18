@@ -336,6 +336,9 @@ int main(int argc, char **argv) {
                     surf[kept] = got[0]; aeg[kept] = got[1];
                     over[kept] = got[1] - got[0];
                     ratio[kept] = got[0] / got[1];
+                    /* WAN80 model only: 80ms added equally both sides
+                       = zero-detour assumption, warm-only gate below;
+                       not a WAN measurement (WAN-METRIC-AUDIT-20261218) */
                     wan[kept] = (80.0 + got[0]) / (80.0 + got[1]);
                     kept++;
                 }

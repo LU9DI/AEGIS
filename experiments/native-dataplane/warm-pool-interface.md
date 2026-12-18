@@ -25,6 +25,11 @@ semantics with `experiments/surface-benchmark/warm_dataplane.py`.
 - Targets (preregistered): warm overhead p95 <= 1.5 ms, warm p99
   < 45 ms, ratio >= 0.95 only under declared WAN RTT 80 ms model.
   Loopback numbers never pass the 95 gate; real WAN paired run required.
+  Audit 2026-12-18 (docs/WAN-METRIC-AUDIT-20261218.md): p99 < 45 ms is an
+  absolute loopback ceiling, not 95% tail (p99 ratio vs surface 0.217 at
+  256 KiB); WAN80 ratio adds 80 ms equally to both sides (zero detour,
+  warm-only gate, cold 256 KiB p5 0.9204 excluded) — model arithmetic,
+  not WAN measurement.
 - Route/profile layer: experiments/surface-benchmark/route_profiles.py
   (same-region selection, distinct operator+ASN fail-closed, circuit
   life/volume limits, speed/balanced/privacy declared tradeoffs).
