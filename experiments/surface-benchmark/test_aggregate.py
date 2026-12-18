@@ -1,5 +1,5 @@
 import math, unittest
-from aggregate import evaluate
+from aggregate import evaluate, make_manifest
 from gate import CRITICAL_PATHS, validate
 def recs(aegis_ms=104, aegis_mbps=96, err_every=0, n=40):
     out=[]
@@ -9,7 +9,7 @@ def recs(aegis_ms=104, aegis_mbps=96, err_every=0, n=40):
                             aegis_mbps=aegis_mbps,error=bool(err_every and i%err_every==0)))
     return out
 class T(unittest.TestCase):
-    def test_synthetic_pass(self): self.assertEqual(evaluate(recs())["verdict"],"PASS")
+    def test_synthetic_pass_capped(self): self.assertEqual(evaluate(recs())["verdict"],"PASS_SYNTHETIC_ONLY")
     def test_slow_fails(self): self.assertEqual(evaluate(recs(aegis_ms=200))["verdict"],"FAIL")
     def test_error_fails(self): self.assertEqual(evaluate(recs(err_every=2,n=80))["verdict"],"FAIL")
     def test_missing_path_invalid(self):
@@ -45,4 +45,25 @@ class T(unittest.TestCase):
         for i,x in enumerate(r):
             if i%40<4: x["aegis_ms"]=1000
         self.assertEqual(evaluate(r)["verdict"],"FAIL")
+    def test_scope_cap_and_manifest(self):
+        r=recs()
+        for scope,want in (("synthetic","PASS_SYNTHETIC_ONLY"),("loopback","PASS_LOOPBACK_ONLY"),("wan_paired","PASS")):
+            m=make_manifest(scope,r,"test","2026-12-18T00:00:00Z")
+            self.assertEqual(evaluate(r,m)["verdict"],want,scope)
+        m=make_manifest("wan_paired",r,"test","2026-12-18T00:00:00Z")
+        tampered=[dict(x) for x in r]; tampered[0]["aegis_ms"]=1  # faster after hashing
+        self.assertEqual(evaluate(tampered,m)["verdict"],"INVALID")
+        for bad in ({**m,"scope":"wan"},{**m,"tool":""},{**m,"records_sha256":"0"*64},"x"):
+            self.assertEqual(evaluate(r,bad)["verdict"],"INVALID",bad)
+        slow=recs(aegis_ms=200)  # FAIL in every scope, manifest cannot rescue
+        m2=make_manifest("wan_paired",slow,"test","2026-12-18T00:00:00Z")
+        self.assertEqual(evaluate(slow,m2)["verdict"],"FAIL")
+    def test_gate_scope_cap(self):
+        base=dict(baseline="direct_same_conditions",paths=list(CRITICAL_PATHS),surface_p95_ms=100,
+                  aegis_p95_ms=104,surface_mbps=100,aegis_mbps=96,error_rate=0.001,samples=50)
+        self.assertEqual(validate(base)["verdict"],"PASS_SYNTHETIC_ONLY")
+        self.assertFalse(validate(base)["ok"])
+        self.assertEqual(validate(base,scope="loopback")["verdict"],"PASS_LOOPBACK_ONLY")
+        self.assertEqual(validate(base,scope="wan_paired")["verdict"],"PASS")
+        self.assertEqual(validate(base,scope="wan")["verdict"],"INVALID")
 if __name__=="__main__": unittest.main()
