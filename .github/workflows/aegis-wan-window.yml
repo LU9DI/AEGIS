@@ -1,0 +1,27 @@
+name: AEGIS WAN multi-hop R0
+on:
+  workflow_dispatch:
+    inputs:
+      hub: {description: "https://aegis-wan-hub.onrender.com", required: true}
+      render_asn: {description: "ASN declarado do Render", required: true}
+permissions: {contents: read}
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: {matrix: {role: [middle, exit]}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node experiments/wan-r0/node.mjs --role=${{ matrix.role }} --hub=${{ inputs.hub }} --duration-min=8
+        env: {AEGIS_WAN_TOKEN: "${{ secrets.AEGIS_WAN_TOKEN }}"}
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sleep 20
+          node experiments/wan-r0/node.mjs --role=client --hub=${{ inputs.hub }} --probes=30 --interval-ms=1000 --operators=actions,render,actions --asns=8075,${{ inputs.render_asn }},8075 | tee manifest.json
+        env: {AEGIS_WAN_TOKEN: "${{ secrets.AEGIS_WAN_TOKEN }}"}
+      - uses: actions/upload-artifact@v4
+        with: {name: aegis-wan-manifest, path: manifest.json, retention-days: 90}
