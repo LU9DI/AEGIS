@@ -1,0 +1,21 @@
+[package]
+name = "aegis-adblock-bridge"
+version = "0.1.0"
+edition = "2021"
+# AEGIS project license undecided; do not add one here.
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# ADR-0001 pin. MPL-2.0. Bump only after build/API/license/perf checks.
+# single-thread (default) makes Engine !Send (Rc/RefCell); PyO3 class
+# must be Send, so keep the other defaults and drop only that one.
+adblock = { version = "=0.13.7", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+# extension-module must NOT be on for `cargo test` (it unlinks libpython);
+# maturin builds pass --features extension-module.
+pyo3 = "0.23"
+
+[features]
+extension-module = ["pyo3/extension-module"]

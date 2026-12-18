@@ -1,6 +1,6 @@
 # ADR-0002: Advertiser-paid placements must never bypass user protection
 
-- **Status:** Accepted — monetization implementation blocked by prerequisites
+- **Status:** Accepted as amended by Lucas's final model (2026-12-15, below; supersedes opt-in/opt-out) — monetization implementation blocked by prerequisites
 - **Decision date:** 2026-12-15
 - **Scope:** Any future AEGIS-owned advertising inventory and advertiser billing
 - **Related:** [Issue #157](https://github.com/LU9DI/AEGIS/issues/157); [ADR-0001](ADR-0001-adblock-rust-and-v0.1-scope.md)
@@ -13,12 +13,62 @@ The central risk is a pay-to-unblock arrangement: an advertiser pays AEGIS and t
 
 ## Decision
 
+## Final model (Lucas, 2026-12-15 — supersedes all opt-in/opt-out versions)
+
+- **Free:** blocks ordinary/third-party ads and trackers, but **sees
+  company-paid ads** in the AEGIS channel, **with no opt-out**.
+  Free never pays money for the browser, privacy or blocking.
+- **Pro (optional subscription, never forced):** blocks
+  **everything, including company-paid ads**; 20 domains with
+  priority for short domains; plus capacity/control benefits —
+  larger custom rule/domain quotas, expanded encrypted sync, more
+  devices/profiles, larger bounded PIR quotas, advanced local
+  controls, and support. Free must not be degraded to push
+  upgrades, and no network-priority/latency benefit is promised
+  until implemented and measured (fairness/classification risk).
+- **Companies pay:** a percentage of the ad's own value
+  (segment/format/country CPM) per permitted display, or a monthly
+  company subscription anchored the same way.
+
+### Guardrails (non-negotiable)
+
+- Paid ads: **no tracking** (no profiling, identifiers,
+  fingerprinting, beacons, per-user reporting; local selection,
+  aggregate-only reporting), **clearly identified** as ads, with
+  **frequency/format caps** (no autoplay/in-stream interruption).
+- **Payment never unlocks a tracker or a blocker exception** —
+  paid placements live only in the separate AEGIS channel, never
+  as an exception (`@@`) in filter rules.
+- The channel starts in **AEGIS's own spaces**; **no ads over
+  third-party content without that party's authorization**.
+- **Monetization only after a public policy** (eligibility,
+  categories, creative/format rules, allowlist, review/appeals,
+  pricing formula) is published and reviewed; until then it stays
+  disabled. No billing/ad-serving is implemented by this decision.
+
+### Honest trust/adoption risk
+
+Free-without-opt-out is the riskiest part of this model and may
+simply be rejected: users chose an ad blocker to see no ads, and
+"pay Pro to remove ads we insert" reads as pay-to-remove/extortion
+optics, however clean the guardrails. Brave, the closest
+comparison, made its ads **opt-in** (Rewards) — AEGIS Free would be
+strictly more coercive than Brave on this axis, and reviewers/
+communities will say so. Expect churn, forks/circumvention, and
+consent/consumer-law scrutiny in some jurisdictions; revenue
+projections must assume a smaller, self-selected Free base, not
+the whole ad-fatigued mainstream. Mitigations are only the
+guardrails above plus radical transparency (public policy,
+allowlist, caps, aggregate reporting) — they reduce, not remove,
+the risk. This risk is recorded, not solved, by this decision.
+
+
 ### Non-negotiable user-side rules
 
 1. The user pays **zero** for the browser's core functionality and default ad/tracker blocking. Blocking does not require an account or subscription.
-2. Advertising is **blocked by default**. A user may explicitly opt in to a separately identified AEGIS advertising surface; consent is granular where practical, revocable at any time, and never obtained through dark patterns.
-3. Opting out returns the user to a zero-ad experience. No user-paid tier is required to remove ads.
-4. Ads shown through the AEGIS channel must be clearly labeled, dismissible, frequency-capped and non-autoplay by default.
+2. Ordinary/third-party advertising and trackers are **blocked** for every tier. **Free** users see company-paid ads in the separate, identified AEGIS channel **with no opt-out** (final model below).
+3. **Pro** (optional subscription, never forced) blocks everything including company-paid ads, and adds capacity/control benefits (20 domains, short-domain priority, larger custom rule/domain quotas, expanded encrypted sync, more devices/profiles, larger bounded PIR quotas, advanced local controls, support). Free must not be degraded to push upgrades; no network-priority/latency promise until measured.
+4. Ads shown through the AEGIS channel must be clearly labeled, frequency/format-capped and non-autoplay by default.
 5. Contextual selection must occur locally using coarse context chosen or permitted by the user. No browsing-history profiling, cross-site identifiers, fingerprinting, hidden tracking scripts, or per-user impression beacons.
 6. Advertiser reporting is aggregate-only. AEGIS must not sell, disclose or expose user-level browsing or impression histories.
 
@@ -88,7 +138,7 @@ AEGIS must not charge an advertiser or publish paid placements until all of the 
 
 - Public advertiser eligibility, content, format and prohibited-category rules.
 - A public allowlist/approval process, reasons for rejection, review and appeal path.
-- User opt-in and revocation implemented and tested.
+- Public disclosure of the Free no-opt-out model and Pro suppression implemented and tested (tier state never exposed to advertisers).
 - Technical isolation proving that ad approval cannot add exceptions to blocker/tracker rules.
 - No tracking/fingerprinting path and no per-user reporting interface.
 - Aggregate impression accounting with documented anti-fraud controls and independent auditability.
@@ -101,9 +151,9 @@ Until these prerequisites are met, the permitted-ad channel and all billing rema
 
 - **Pay to whitelist an advertiser's normal web ads:** rejected; it creates a direct pay-to-play exception to the privacy layer.
 - **Sell tracking-based targeting or user profiles:** rejected; incompatible with AEGIS's privacy objectives.
-- **User subscription to remove ads:** rejected; the user must not pay for the default protection.
+- **Forced subscription:** rejected; Pro is optional and Free never pays money. (Earlier opt-in/opt-out and "no user tier" variants are superseded by the final model.)
 - **Auction for access to individual users:** rejected; no user-level targeting, bidding or impression data may be exposed.
-- **Unlabeled or automatically enabled sponsored content:** rejected; opt-in and disclosure are required.
+- **Unlabeled sponsored content:** rejected; identification, caps and public policy are required. Free paid ads without opt-out are Lucas's final decision, with the trust/adoption risk recorded below.
 
 ## Consequences
 
