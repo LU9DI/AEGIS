@@ -14,7 +14,7 @@ correlação (#176), docs/adblock/PIR antigos (replay PIR persistente já
 
 ## Fatia (opt-in, default intocado)
 
-`src/anonlab/signed_rtt_ed25519.py`: medidores independentes assinam
+`experiments/native-dataplane/signed_rtt_ed25519.py` (experiments/, não src/: o workflow recovered-source fixa inventário 42 módulos/26 testes e o GitHub App não tem permissão workflows p/ atualizar a contagem — 403 documentado no PR #195; promoção a src/ exige essa atualização): medidores independentes assinam
 `(measurer, source, target, rtt_ms, epoch)` com Ed25519 (domínio
 `AEGIS/signed-link-rtt/v1`); o verificador guarda só chaves públicas
 (validadas contra small-order/não-canônicas reusando
@@ -46,8 +46,8 @@ default atual não mudam.
 
 ## Medido (testes locais, sem WAN/netem)
 
-`tests/test_signed_rtt_ed25519.py`: 6 testes, todos verdes localmente
-(`PYTHONPATH=src python -m unittest discover -s tests`, venv com
+`experiments/native-dataplane/test_signed_rtt_ed25519.py`: 6 testes, todos verdes localmente
+(`PYTHONPATH=src:experiments/native-dataplane python -m unittest test_signed_rtt_ed25519`, venv com
 `cryptography` 51.0.1): quórum/mediana e fail-closed abaixo do quórum,
 bateria de 13 forjas rejeitada, auto-report rejeitado, small-order
 rejeitada, replay/conflito pós-restore, e captura forjada bloqueada no
