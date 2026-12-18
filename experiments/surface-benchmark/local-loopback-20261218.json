@@ -1,0 +1,2065 @@
+{
+ "manifest": {
+  "records_sha256": "d116ec718446f53e869f86cd0d189d568cb2edd74b1f083af709b0b527090b06",
+  "scope": "loopback",
+  "started_at": "2026-12-18T15:24:45.712935+00:00",
+  "tool": "local_paired.py direct-echo vs 3-hop-relay"
+ },
+ "records": [
+  {
+   "aegis_mbps": 0.27225918213358713,
+   "aegis_ms": 1.8805610006893403,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-0",
+   "path": "dns",
+   "surface_mbps": 0.4246041518732764,
+   "surface_ms": 1.205829000355152
+  },
+  {
+   "aegis_mbps": 0.301512213258574,
+   "aegis_ms": 1.6981070002657361,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-1",
+   "path": "dns",
+   "surface_mbps": 1.069143516628688,
+   "surface_ms": 0.4788879996340256
+  },
+  {
+   "aegis_mbps": 0.22129822522716613,
+   "aegis_ms": 2.3136200006774743,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-2",
+   "path": "dns",
+   "surface_mbps": 0.6649393825892593,
+   "surface_ms": 0.769995000155177
+  },
+  {
+   "aegis_mbps": 0.3642577749775826,
+   "aegis_ms": 1.4055980000193813,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-3",
+   "path": "dns",
+   "surface_mbps": 0.9644600253272448,
+   "surface_ms": 0.5308669997248217
+  },
+  {
+   "aegis_mbps": 0.29173739293290535,
+   "aegis_ms": 1.7550030006532324,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-4",
+   "path": "dns",
+   "surface_mbps": 0.5636140875177243,
+   "surface_ms": 0.9084229996005888
+  },
+  {
+   "aegis_mbps": 0.3482862886018384,
+   "aegis_ms": 1.4700550000270596,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-5",
+   "path": "dns",
+   "surface_mbps": 1.9038836250363609,
+   "surface_ms": 0.2689240000108839
+  },
+  {
+   "aegis_mbps": 0.28255634016853753,
+   "aegis_ms": 1.8120280001312494,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-6",
+   "path": "dns",
+   "surface_mbps": 0.6739502432117312,
+   "surface_ms": 0.75970000034431
+  },
+  {
+   "aegis_mbps": 0.37744333730328977,
+   "aegis_ms": 1.3564950004365528,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-7",
+   "path": "dns",
+   "surface_mbps": 1.9849808267878015,
+   "surface_ms": 0.25793700024223654
+  },
+  {
+   "aegis_mbps": 0.30295768347556057,
+   "aegis_ms": 1.6900050004551304,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-8",
+   "path": "dns",
+   "surface_mbps": 0.8745140635423975,
+   "surface_ms": 0.5854680002812529
+  },
+  {
+   "aegis_mbps": 0.34384708457655966,
+   "aegis_ms": 1.4890340007696068,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-9",
+   "path": "dns",
+   "surface_mbps": 1.048166527150645,
+   "surface_ms": 0.48847200014279224
+  },
+  {
+   "aegis_mbps": 0.23358538048774613,
+   "aegis_ms": 2.1919179998803884,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-10",
+   "path": "dns",
+   "surface_mbps": 1.4556289053449474,
+   "surface_ms": 0.351738000063051
+  },
+  {
+   "aegis_mbps": 0.39939996379419834,
+   "aegis_ms": 1.2819230005334248,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-11",
+   "path": "dns",
+   "surface_mbps": 0.670125491500469,
+   "surface_ms": 0.7640359999641078
+  },
+  {
+   "aegis_mbps": 0.3073675768130923,
+   "aegis_ms": 1.665757999944617,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-12",
+   "path": "dns",
+   "surface_mbps": 0.7693937560629561,
+   "surface_ms": 0.6654590006291983
+  },
+  {
+   "aegis_mbps": 0.30142150856815086,
+   "aegis_ms": 1.6986179998639273,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-13",
+   "path": "dns",
+   "surface_mbps": 0.9940338565422367,
+   "surface_ms": 0.5150729994056746
+  },
+  {
+   "aegis_mbps": 0.17696606880774857,
+   "aegis_ms": 2.893210000365798,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-14",
+   "path": "dns",
+   "surface_mbps": 0.5349850999308553,
+   "surface_ms": 0.9570359998178901
+  },
+  {
+   "aegis_mbps": 0.3403427090374494,
+   "aegis_ms": 1.5043660005176207,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-15",
+   "path": "dns",
+   "surface_mbps": 1.1216165295860587,
+   "surface_ms": 0.45648400009667967
+  },
+  {
+   "aegis_mbps": 0.2999941407594698,
+   "aegis_ms": 1.706699999886041,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-16",
+   "path": "dns",
+   "surface_mbps": 0.7358817071963843,
+   "surface_ms": 0.6957639998290688
+  },
+  {
+   "aegis_mbps": 0.40329441121393966,
+   "aegis_ms": 1.2695440000243252,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-17",
+   "path": "dns",
+   "surface_mbps": 1.5704124457477466,
+   "surface_ms": 0.32602900046185823
+  },
+  {
+   "aegis_mbps": 0.35063425754401084,
+   "aegis_ms": 1.4602110004489077,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-18",
+   "path": "dns",
+   "surface_mbps": 0.8233721916110678,
+   "surface_ms": 0.6218329999683192
+  },
+  {
+   "aegis_mbps": 0.4656031151651565,
+   "aegis_ms": 1.099649000025238,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-19",
+   "path": "dns",
+   "surface_mbps": 1.1055593222959716,
+   "surface_ms": 0.4631140000128653
+  },
+  {
+   "aegis_mbps": 0.3323680378080326,
+   "aegis_ms": 1.540461000331561,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-20",
+   "path": "dns",
+   "surface_mbps": 0.6887691614921356,
+   "surface_ms": 0.7433549999404931
+  },
+  {
+   "aegis_mbps": 0.31173246532815907,
+   "aegis_ms": 1.642434000132198,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-21",
+   "path": "dns",
+   "surface_mbps": 0.8496881705606352,
+   "surface_ms": 0.6025740003678948
+  },
+  {
+   "aegis_mbps": 0.25190168557332515,
+   "aegis_ms": 2.0325389996287413,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-22",
+   "path": "dns",
+   "surface_mbps": 0.8427678340857416,
+   "surface_ms": 0.6075219998820103
+  },
+  {
+   "aegis_mbps": 0.3890063168414112,
+   "aegis_ms": 1.3161739998395205,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-23",
+   "path": "dns",
+   "surface_mbps": 1.2093583558458942,
+   "surface_ms": 0.42336499973316677
+  },
+  {
+   "aegis_mbps": 0.24308386057954098,
+   "aegis_ms": 2.1062690002509044,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-24",
+   "path": "dns",
+   "surface_mbps": 1.0349037451679868,
+   "surface_ms": 0.4947320003338973
+  },
+  {
+   "aegis_mbps": 0.4202480778329932,
+   "aegis_ms": 1.2183279995952034,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-25",
+   "path": "dns",
+   "surface_mbps": 1.023158961783135,
+   "surface_ms": 0.5004110007575946
+  },
+  {
+   "aegis_mbps": 0.2923263754202911,
+   "aegis_ms": 1.7514670007585664,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-26",
+   "path": "dns",
+   "surface_mbps": 0.9664316026612763,
+   "surface_ms": 0.5297839998092968
+  },
+  {
+   "aegis_mbps": 0.4193899023480849,
+   "aegis_ms": 1.2208210000608233,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-27",
+   "path": "dns",
+   "surface_mbps": 0.8110287223311082,
+   "surface_ms": 0.6312970008366392
+  },
+  {
+   "aegis_mbps": 0.29929338695382834,
+   "aegis_ms": 1.710696000372991,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-28",
+   "path": "dns",
+   "surface_mbps": 0.9005950612110045,
+   "surface_ms": 0.5685129999619676
+  },
+  {
+   "aegis_mbps": 0.4249466950175585,
+   "aegis_ms": 1.204856999720505,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-29",
+   "path": "dns",
+   "surface_mbps": 1.358396456034714,
+   "surface_ms": 0.3769149998333887
+  },
+  {
+   "aegis_mbps": 0.33575818061816726,
+   "aegis_ms": 1.524907000202802,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-30",
+   "path": "dns",
+   "surface_mbps": 0.8915651321337518,
+   "surface_ms": 0.5742710000049556
+  },
+  {
+   "aegis_mbps": 0.4116033558465718,
+   "aegis_ms": 1.2439160000212723,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-31",
+   "path": "dns",
+   "surface_mbps": 0.8282149538357287,
+   "surface_ms": 0.6181970002216985
+  },
+  {
+   "aegis_mbps": 0.3135508470901481,
+   "aegis_ms": 1.63290899945423,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-32",
+   "path": "dns",
+   "surface_mbps": 0.98253505514815,
+   "surface_ms": 0.5211010002312833
+  },
+  {
+   "aegis_mbps": 0.4333210333534443,
+   "aegis_ms": 1.1815719999503926,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-33",
+   "path": "dns",
+   "surface_mbps": 0.6386404937026338,
+   "surface_ms": 0.8017030004339176
+  },
+  {
+   "aegis_mbps": 0.2736949242466314,
+   "aegis_ms": 1.8706959999690298,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-34",
+   "path": "dns",
+   "surface_mbps": 0.7720214602829738,
+   "surface_ms": 0.6631939995713765
+  },
+  {
+   "aegis_mbps": 0.4083452367216282,
+   "aegis_ms": 1.2538410001070588,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-35",
+   "path": "dns",
+   "surface_mbps": 0.6558544616821709,
+   "surface_ms": 0.7806610001352965
+  },
+  {
+   "aegis_mbps": 0.26403198495095137,
+   "aegis_ms": 1.939159000357904,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-36",
+   "path": "dns",
+   "surface_mbps": 0.6939296066227212,
+   "surface_ms": 0.7378270001936471
+  },
+  {
+   "aegis_mbps": 0.39411961211855057,
+   "aegis_ms": 1.2990980003451114,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-37",
+   "path": "dns",
+   "surface_mbps": 1.561442137208069,
+   "surface_ms": 0.3279020002082689
+  },
+  {
+   "aegis_mbps": 0.29775578215201803,
+   "aegis_ms": 1.719529999718361,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-38",
+   "path": "dns",
+   "surface_mbps": 0.5617009888046652,
+   "surface_ms": 0.9115169996221084
+  },
+  {
+   "aegis_mbps": 0.3990009388627265,
+   "aegis_ms": 1.2832050006181817,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "dns-39",
+   "path": "dns",
+   "surface_mbps": 1.0107989651789864,
+   "surface_ms": 0.5065300001660944
+  },
+  {
+   "aegis_mbps": 0.29767787990328215,
+   "aegis_ms": 1.719980000416399,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-0",
+   "path": "tls_handshake",
+   "surface_mbps": 0.7839426504653436,
+   "surface_ms": 0.6531089993586647
+  },
+  {
+   "aegis_mbps": 0.48282300594505473,
+   "aegis_ms": 1.0604299995975452,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-1",
+   "path": "tls_handshake",
+   "surface_mbps": 2.1501041448404994,
+   "surface_ms": 0.23812800009181956
+  },
+  {
+   "aegis_mbps": 0.29115591164636534,
+   "aegis_ms": 1.7585080004209885,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-2",
+   "path": "tls_handshake",
+   "surface_mbps": 0.19773500728927343,
+   "surface_ms": 2.5893239999277284
+  },
+  {
+   "aegis_mbps": 0.34597166001954666,
+   "aegis_ms": 1.4798900001551374,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-3",
+   "path": "tls_handshake",
+   "surface_mbps": 1.0095234344262156,
+   "surface_ms": 0.5071699997643009
+  },
+  {
+   "aegis_mbps": 0.2532693761954107,
+   "aegis_ms": 2.021563000198512,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-4",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9116614321765393,
+   "surface_ms": 0.5616119997284841
+  },
+  {
+   "aegis_mbps": 0.4057074803488847,
+   "aegis_ms": 1.2619929993888945,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-5",
+   "path": "tls_handshake",
+   "surface_mbps": 0.6857847012591515,
+   "surface_ms": 0.7465899998351233
+  },
+  {
+   "aegis_mbps": 0.2780157927331374,
+   "aegis_ms": 1.8416219991195248,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-6",
+   "path": "tls_handshake",
+   "surface_mbps": 0.6958478812467478,
+   "surface_ms": 0.7357929998761392
+  },
+  {
+   "aegis_mbps": 0.4841625879850326,
+   "aegis_ms": 1.057495999702951,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-7",
+   "path": "tls_handshake",
+   "surface_mbps": 1.90729503029688,
+   "surface_ms": 0.26844300009543076
+  },
+  {
+   "aegis_mbps": 0.3804770676475346,
+   "aegis_ms": 1.345679000223754,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-8",
+   "path": "tls_handshake",
+   "surface_mbps": 0.8626499532436822,
+   "surface_ms": 0.593519999711134
+  },
+  {
+   "aegis_mbps": 0.39889804405949614,
+   "aegis_ms": 1.2835360003009555,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-9",
+   "path": "tls_handshake",
+   "surface_mbps": 1.0515938225376444,
+   "surface_ms": 0.48687999969843077
+  },
+  {
+   "aegis_mbps": 0.29144810438762336,
+   "aegis_ms": 1.7567449995112838,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-10",
+   "path": "tls_handshake",
+   "surface_mbps": 0.726832910680482,
+   "surface_ms": 0.7044260000839131
+  },
+  {
+   "aegis_mbps": 0.39972175601735643,
+   "aegis_ms": 1.2808910005333018,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-11",
+   "path": "tls_handshake",
+   "surface_mbps": 1.5302721909093533,
+   "surface_ms": 0.3345810000610072
+  },
+  {
+   "aegis_mbps": 0.3161569151149192,
+   "aegis_ms": 1.6194489999179495,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-12",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9869537059070914,
+   "surface_ms": 0.5187679998925887
+  },
+  {
+   "aegis_mbps": 0.37319470694745294,
+   "aegis_ms": 1.3719380003749393,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-13",
+   "path": "tls_handshake",
+   "surface_mbps": 0.8648093535669172,
+   "surface_ms": 0.5920379999224679
+  },
+  {
+   "aegis_mbps": 0.3129366291740567,
+   "aegis_ms": 1.6361139996661223,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-14",
+   "path": "tls_handshake",
+   "surface_mbps": 1.781668992266768,
+   "surface_ms": 0.28737100001308136
+  },
+  {
+   "aegis_mbps": 0.3752353466666091,
+   "aegis_ms": 1.3644769996972173,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-15",
+   "path": "tls_handshake",
+   "surface_mbps": 0.5666129930990991,
+   "surface_ms": 0.9036150004249066
+  },
+  {
+   "aegis_mbps": 0.30444604206428155,
+   "aegis_ms": 1.6817429996081046,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-16",
+   "path": "tls_handshake",
+   "surface_mbps": 1.2120523451235359,
+   "surface_ms": 0.4224240001349244
+  },
+  {
+   "aegis_mbps": 0.40851824375235063,
+   "aegis_ms": 1.253309999810881,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-17",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9876390795261825,
+   "surface_ms": 0.5184080000617541
+  },
+  {
+   "aegis_mbps": 0.23120322309209898,
+   "aegis_ms": 2.2145020002426463,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-18",
+   "path": "tls_handshake",
+   "surface_mbps": 0.8322875554515411,
+   "surface_ms": 0.6151719999252236
+  },
+  {
+   "aegis_mbps": 0.42817455478615046,
+   "aegis_ms": 1.1957739998251782,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-19",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9688840598167778,
+   "surface_ms": 0.5284430008032359
+  },
+  {
+   "aegis_mbps": 0.3333910690600288,
+   "aegis_ms": 1.535733999844524,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-20",
+   "path": "tls_handshake",
+   "surface_mbps": 1.5334345635975266,
+   "surface_ms": 0.33389100008207606
+  },
+  {
+   "aegis_mbps": 0.4510846294725619,
+   "aegis_ms": 1.135041999987152,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-21",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9257099666477039,
+   "surface_ms": 0.5530890002773958
+  },
+  {
+   "aegis_mbps": 0.3440138895100333,
+   "aegis_ms": 1.4883120002195938,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-22",
+   "path": "tls_handshake",
+   "surface_mbps": 1.318799069446941,
+   "surface_ms": 0.3882319997501327
+  },
+  {
+   "aegis_mbps": 0.4026401240076125,
+   "aegis_ms": 1.2716069995803991,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-23",
+   "path": "tls_handshake",
+   "surface_mbps": 0.7480174614666264,
+   "surface_ms": 0.6844760000603856
+  },
+  {
+   "aegis_mbps": 0.3712625393240971,
+   "aegis_ms": 1.379077999445144,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-24",
+   "path": "tls_handshake",
+   "surface_mbps": 1.1460779290655982,
+   "surface_ms": 0.4467409999051597
+  },
+  {
+   "aegis_mbps": 0.4021489836368219,
+   "aegis_ms": 1.2731599999824539,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-25",
+   "path": "tls_handshake",
+   "surface_mbps": 1.0292367571952497,
+   "surface_ms": 0.49745599972084165
+  },
+  {
+   "aegis_mbps": 0.3342586378086207,
+   "aegis_ms": 1.5317480001613148,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-26",
+   "path": "tls_handshake",
+   "surface_mbps": 0.7338755223887751,
+   "surface_ms": 0.6976659997235402
+  },
+  {
+   "aegis_mbps": 0.4674036184340452,
+   "aegis_ms": 1.0954130002573947,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-27",
+   "path": "tls_handshake",
+   "surface_mbps": 2.3267439284917693,
+   "surface_ms": 0.2200499993705307
+  },
+  {
+   "aegis_mbps": 0.31617253389808453,
+   "aegis_ms": 1.619368999854487,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-28",
+   "path": "tls_handshake",
+   "surface_mbps": 0.663378279724088,
+   "surface_ms": 0.7718070000919397
+  },
+  {
+   "aegis_mbps": 0.27648057506245033,
+   "aegis_ms": 1.8518480001148419,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-29",
+   "path": "tls_handshake",
+   "surface_mbps": 1.9049532487864917,
+   "surface_ms": 0.26877300024352735
+  },
+  {
+   "aegis_mbps": 0.20200011680782395,
+   "aegis_ms": 2.5346519996674033,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-30",
+   "path": "tls_handshake",
+   "surface_mbps": 0.46390468238520566,
+   "surface_ms": 1.1036749992854311
+  },
+  {
+   "aegis_mbps": 0.2656232652810822,
+   "aegis_ms": 1.9275419999758014,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-31",
+   "path": "tls_handshake",
+   "surface_mbps": 0.4654757034303702,
+   "surface_ms": 1.0999500000252738
+  },
+  {
+   "aegis_mbps": 0.16909850352774622,
+   "aegis_ms": 3.027820999705,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-32",
+   "path": "tls_handshake",
+   "surface_mbps": 0.5274457206110352,
+   "surface_ms": 0.9707159997560666
+  },
+  {
+   "aegis_mbps": 0.23278345823089172,
+   "aegis_ms": 2.1994689996063244,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-33",
+   "path": "tls_handshake",
+   "surface_mbps": 0.8452345773753148,
+   "surface_ms": 0.6057489999875543
+  },
+  {
+   "aegis_mbps": 0.25873378111167555,
+   "aegis_ms": 1.9788680001511239,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-34",
+   "path": "tls_handshake",
+   "surface_mbps": 2.491750944487715,
+   "surface_ms": 0.2054779997706646
+  },
+  {
+   "aegis_mbps": 0.3225072926892757,
+   "aegis_ms": 1.5875609997237916,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-35",
+   "path": "tls_handshake",
+   "surface_mbps": 1.0102405241948955,
+   "surface_ms": 0.5068099999334663
+  },
+  {
+   "aegis_mbps": 0.32177640691914894,
+   "aegis_ms": 1.5911669997876743,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-36",
+   "path": "tls_handshake",
+   "surface_mbps": 1.0773435895507022,
+   "surface_ms": 0.4752430004373309
+  },
+  {
+   "aegis_mbps": 0.4597366750943009,
+   "aegis_ms": 1.1136809998788522,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-37",
+   "path": "tls_handshake",
+   "surface_mbps": 1.3563021691271964,
+   "surface_ms": 0.37749700004496844
+  },
+  {
+   "aegis_mbps": 0.36143770317646384,
+   "aegis_ms": 1.4165649999995367,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-38",
+   "path": "tls_handshake",
+   "surface_mbps": 1.313881723970719,
+   "surface_ms": 0.3896850003002328
+  },
+  {
+   "aegis_mbps": 0.42393160139853897,
+   "aegis_ms": 1.2077419996785466,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "tls_handshake-39",
+   "path": "tls_handshake",
+   "surface_mbps": 0.9880202537329451,
+   "surface_ms": 0.5182080003578449
+  },
+  {
+   "aegis_mbps": 5.302241347493069,
+   "aegis_ms": 1.5450070004590089,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-0",
+   "path": "first_byte",
+   "surface_mbps": 14.98938741687717,
+   "surface_ms": 0.5465199992613634
+  },
+  {
+   "aegis_mbps": 7.883980752824249,
+   "aegis_ms": 1.0390690003987402,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-1",
+   "path": "first_byte",
+   "surface_mbps": 13.92742506634085,
+   "surface_ms": 0.5881919996681972
+  },
+  {
+   "aegis_mbps": 5.241722627374107,
+   "aegis_ms": 1.562845000080415,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-2",
+   "path": "first_byte",
+   "surface_mbps": 17.90577609118365,
+   "surface_ms": 0.4575060002025566
+  },
+  {
+   "aegis_mbps": 7.245030984117732,
+   "aegis_ms": 1.1307059994578594,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-3",
+   "path": "first_byte",
+   "surface_mbps": 15.8983684371133,
+   "surface_ms": 0.5152730000190786
+  },
+  {
+   "aegis_mbps": 4.319911831289093,
+   "aegis_ms": 1.896334999401006,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-4",
+   "path": "first_byte",
+   "surface_mbps": 12.245636224291912,
+   "surface_ms": 0.6689729998470284
+  },
+  {
+   "aegis_mbps": 6.844147761737739,
+   "aegis_ms": 1.1969349998253165,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-5",
+   "path": "first_byte",
+   "surface_mbps": 31.055594489662287,
+   "surface_ms": 0.26378500024293317
+  },
+  {
+   "aegis_mbps": 5.021093863762943,
+   "aegis_ms": 1.6315170005327673,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-6",
+   "path": "first_byte",
+   "surface_mbps": 14.452304923231852,
+   "surface_ms": 0.5668300000252202
+  },
+  {
+   "aegis_mbps": 7.383279823833276,
+   "aegis_ms": 1.1095340005340404,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-7",
+   "path": "first_byte",
+   "surface_mbps": 26.680562808322573,
+   "surface_ms": 0.307039999825065
+  },
+  {
+   "aegis_mbps": 5.284257851555556,
+   "aegis_ms": 1.550265000332729,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-8",
+   "path": "first_byte",
+   "surface_mbps": 16.24407356417116,
+   "surface_ms": 0.5043069995736005
+  },
+  {
+   "aegis_mbps": 6.63071253540401,
+   "aegis_ms": 1.235462999829906,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-9",
+   "path": "first_byte",
+   "surface_mbps": 21.01347974229648,
+   "surface_ms": 0.3898449995176634
+  },
+  {
+   "aegis_mbps": 5.219014490478578,
+   "aegis_ms": 1.569645000017772,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-10",
+   "path": "first_byte",
+   "surface_mbps": 19.506155214956674,
+   "surface_ms": 0.4199699997116113
+  },
+  {
+   "aegis_mbps": 6.452044814601704,
+   "aegis_ms": 1.2696750000031898,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-11",
+   "path": "first_byte",
+   "surface_mbps": 18.230209811474133,
+   "surface_ms": 0.44936399990547216
+  },
+  {
+   "aegis_mbps": 6.054652999293118,
+   "aegis_ms": 1.3530090000131167,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-12",
+   "path": "first_byte",
+   "surface_mbps": 25.12505794086485,
+   "surface_ms": 0.3260489993408555
+  },
+  {
+   "aegis_mbps": 7.580054611171608,
+   "aegis_ms": 1.0807310000018333,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-13",
+   "path": "first_byte",
+   "surface_mbps": 19.886487769041764,
+   "surface_ms": 0.4119380000702222
+  },
+  {
+   "aegis_mbps": 5.905714744064844,
+   "aegis_ms": 1.3871310002286918,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-14",
+   "path": "first_byte",
+   "surface_mbps": 16.958766509726374,
+   "surface_ms": 0.48305400014214683
+  },
+  {
+   "aegis_mbps": 7.966841138639576,
+   "aegis_ms": 1.0282619996360154,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-15",
+   "path": "first_byte",
+   "surface_mbps": 19.167460245681422,
+   "surface_ms": 0.4273909999028547
+  },
+  {
+   "aegis_mbps": 5.806280594224336,
+   "aegis_ms": 1.4108859995758394,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-16",
+   "path": "first_byte",
+   "surface_mbps": 14.810529374244496,
+   "surface_ms": 0.553119999494811
+  },
+  {
+   "aegis_mbps": 8.050662567332616,
+   "aegis_ms": 1.017556000078912,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-17",
+   "path": "first_byte",
+   "surface_mbps": 14.79929181712382,
+   "surface_ms": 0.553540000510111
+  },
+  {
+   "aegis_mbps": 6.279771808543644,
+   "aegis_ms": 1.304505999542016,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-18",
+   "path": "first_byte",
+   "surface_mbps": 25.88595889955039,
+   "surface_ms": 0.3164650006510783
+  },
+  {
+   "aegis_mbps": 6.6696953843939495,
+   "aegis_ms": 1.2282420002520666,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-19",
+   "path": "first_byte",
+   "surface_mbps": 14.182162537803839,
+   "surface_ms": 0.5776269999842043
+  },
+  {
+   "aegis_mbps": 6.230738108930327,
+   "aegis_ms": 1.3147719992048224,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-20",
+   "path": "first_byte",
+   "surface_mbps": 15.187836389334263,
+   "surface_ms": 0.5393789997469867
+  },
+  {
+   "aegis_mbps": 7.7195482131986015,
+   "aegis_ms": 1.0612019996187882,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-21",
+   "path": "first_byte",
+   "surface_mbps": 42.21570615689959,
+   "surface_ms": 0.19405100010772003
+  },
+  {
+   "aegis_mbps": 5.967674611338872,
+   "aegis_ms": 1.3727289997405023,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-22",
+   "path": "first_byte",
+   "surface_mbps": 23.971931309139986,
+   "surface_ms": 0.3417329999138019
+  },
+  {
+   "aegis_mbps": 7.194118244233534,
+   "aegis_ms": 1.1387080003260053,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-23",
+   "path": "first_byte",
+   "surface_mbps": 13.195429927806249,
+   "surface_ms": 0.6208209997566883
+  },
+  {
+   "aegis_mbps": 5.7628332453377,
+   "aegis_ms": 1.4215229994078982,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-24",
+   "path": "first_byte",
+   "surface_mbps": 15.419161373396951,
+   "surface_ms": 0.5312870007401216
+  },
+  {
+   "aegis_mbps": 6.478106733493726,
+   "aegis_ms": 1.264567000362149,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-25",
+   "path": "first_byte",
+   "surface_mbps": 29.586183441509906,
+   "surface_ms": 0.27688600039255107
+  },
+  {
+   "aegis_mbps": 4.910114104346829,
+   "aegis_ms": 1.6683929998180247,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-26",
+   "path": "first_byte",
+   "surface_mbps": 20.351581495723355,
+   "surface_ms": 0.40252400049212156
+  },
+  {
+   "aegis_mbps": 6.838765583531997,
+   "aegis_ms": 1.1978769998677308,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-27",
+   "path": "first_byte",
+   "surface_mbps": 23.928448319539065,
+   "surface_ms": 0.34235400016768835
+  },
+  {
+   "aegis_mbps": 5.9890439654928,
+   "aegis_ms": 1.3678310006071115,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-28",
+   "path": "first_byte",
+   "surface_mbps": 19.675517277590142,
+   "surface_ms": 0.4163550001976546
+  },
+  {
+   "aegis_mbps": 8.17823602761669,
+   "aegis_ms": 1.0016830001404742,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-29",
+   "path": "first_byte",
+   "surface_mbps": 14.739300426291642,
+   "surface_ms": 0.5557929998758482
+  },
+  {
+   "aegis_mbps": 6.193654530092151,
+   "aegis_ms": 1.3226439996287809,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-30",
+   "path": "first_byte",
+   "surface_mbps": 23.58285519671971,
+   "surface_ms": 0.34737100031634327
+  },
+  {
+   "aegis_mbps": 8.334401586290316,
+   "aegis_ms": 0.9829139999055769,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-31",
+   "path": "first_byte",
+   "surface_mbps": 19.671784733237473,
+   "surface_ms": 0.4164339998169453
+  },
+  {
+   "aegis_mbps": 5.459586266540167,
+   "aegis_ms": 1.5004799997768714,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-32",
+   "path": "first_byte",
+   "surface_mbps": 18.84986379363161,
+   "surface_ms": 0.4345919996922021
+  },
+  {
+   "aegis_mbps": 7.737367745987343,
+   "aegis_ms": 1.0587579999992158,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-33",
+   "path": "first_byte",
+   "surface_mbps": 19.758708347254267,
+   "surface_ms": 0.41460200009169057
+  },
+  {
+   "aegis_mbps": 5.891126347845267,
+   "aegis_ms": 1.3905659998272313,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-34",
+   "path": "first_byte",
+   "surface_mbps": 14.961163417618003,
+   "surface_ms": 0.5475510006363038
+  },
+  {
+   "aegis_mbps": 6.243145838231868,
+   "aegis_ms": 1.3121590000082506,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-35",
+   "path": "first_byte",
+   "surface_mbps": 21.95010855020937,
+   "surface_ms": 0.37320999945222866
+  },
+  {
+   "aegis_mbps": 5.694630975532247,
+   "aegis_ms": 1.4385479998964001,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-36",
+   "path": "first_byte",
+   "surface_mbps": 18.85858594813713,
+   "surface_ms": 0.43439099954412086
+  },
+  {
+   "aegis_mbps": 6.290926149118678,
+   "aegis_ms": 1.302193000810803,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-37",
+   "path": "first_byte",
+   "surface_mbps": 13.109780012905624,
+   "surface_ms": 0.6248769996091141
+  },
+  {
+   "aegis_mbps": 5.901626114769132,
+   "aegis_ms": 1.3880920005249209,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-38",
+   "path": "first_byte",
+   "surface_mbps": 17.811832060056094,
+   "surface_ms": 0.4599190006047138
+  },
+  {
+   "aegis_mbps": 3.2439607363384484,
+   "aegis_ms": 2.5253080002585193,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "first_byte-39",
+   "path": "first_byte",
+   "surface_mbps": 17.48626412651401,
+   "surface_ms": 0.46848200054228073
+  },
+  {
+   "aegis_mbps": 932.0737693134636,
+   "aegis_ms": 2.249985000162269,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-0",
+   "path": "page_load",
+   "surface_mbps": 2411.281728161441,
+   "surface_ms": 0.869724999574828
+  },
+  {
+   "aegis_mbps": 1071.1143890765923,
+   "aegis_ms": 1.9579159998102114,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-1",
+   "path": "page_load",
+   "surface_mbps": 5147.762229850623,
+   "surface_ms": 0.40739099949860247
+  },
+  {
+   "aegis_mbps": 970.8228018399968,
+   "aegis_ms": 2.1601799999189097,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-2",
+   "path": "page_load",
+   "surface_mbps": 50.720716472175674,
+   "surface_ms": 41.34704999978567
+  },
+  {
+   "aegis_mbps": 989.377114814988,
+   "aegis_ms": 2.119669000421709,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-3",
+   "path": "page_load",
+   "surface_mbps": 2382.964798200811,
+   "surface_ms": 0.8800599998721736
+  },
+  {
+   "aegis_mbps": 915.7125228292753,
+   "aegis_ms": 2.29018600020936,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-4",
+   "path": "page_load",
+   "surface_mbps": 2563.7649037430297,
+   "surface_ms": 0.8179970000128378
+  },
+  {
+   "aegis_mbps": 1175.7675996888565,
+   "aegis_ms": 1.7836449997048476,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-5",
+   "path": "page_load",
+   "surface_mbps": 5233.838551580184,
+   "surface_ms": 0.4006909994132002
+  },
+  {
+   "aegis_mbps": 536.3580678610602,
+   "aegis_ms": 3.909985000063898,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-6",
+   "path": "page_load",
+   "surface_mbps": 811.7122711421054,
+   "surface_ms": 2.583615000730788
+  },
+  {
+   "aegis_mbps": 884.4648700868022,
+   "aegis_ms": 2.3710969999228837,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-7",
+   "path": "page_load",
+   "surface_mbps": 4993.813550146274,
+   "surface_ms": 0.4199499999231193
+  },
+  {
+   "aegis_mbps": 382.1444164002618,
+   "aegis_ms": 5.487852000442217,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-8",
+   "path": "page_load",
+   "surface_mbps": 1684.2727475063355,
+   "surface_ms": 1.2451379998310586
+  },
+  {
+   "aegis_mbps": 741.1494369590191,
+   "aegis_ms": 2.8295940001044073,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-9",
+   "path": "page_load",
+   "surface_mbps": 4067.692983397341,
+   "surface_ms": 0.5155630005901912
+  },
+  {
+   "aegis_mbps": 46.41578374683095,
+   "aegis_ms": 45.18187199937529,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-10",
+   "path": "page_load",
+   "surface_mbps": 1493.8842090811718,
+   "surface_ms": 1.4038250001249253
+  },
+  {
+   "aegis_mbps": 48.683057406153594,
+   "aegis_ms": 43.0776560006052,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-11",
+   "path": "page_load",
+   "surface_mbps": 3426.618173439652,
+   "surface_ms": 0.6120179996287334
+  },
+  {
+   "aegis_mbps": 156.93551181420005,
+   "aegis_ms": 13.363144999857468,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-12",
+   "path": "page_load",
+   "surface_mbps": 1221.222694725482,
+   "surface_ms": 1.71725600011996
+  },
+  {
+   "aegis_mbps": 350.74839299991004,
+   "aegis_ms": 5.979077999654692,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-13",
+   "path": "page_load",
+   "surface_mbps": 2519.9823608608963,
+   "surface_ms": 0.8322089997818694
+  },
+  {
+   "aegis_mbps": 233.4879638238433,
+   "aegis_ms": 8.981842000139295,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-14",
+   "path": "page_load",
+   "surface_mbps": 2048.5501480086245,
+   "surface_ms": 1.0237249998681364
+  },
+  {
+   "aegis_mbps": 397.43740622369205,
+   "aegis_ms": 5.276685000353609,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-15",
+   "path": "page_load",
+   "surface_mbps": 823.9677475657469,
+   "surface_ms": 2.545187000578153
+  },
+  {
+   "aegis_mbps": 411.9043311777494,
+   "aegis_ms": 5.091357000310381,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-16",
+   "path": "page_load",
+   "surface_mbps": 2511.0089640124984,
+   "surface_ms": 0.8351830001629423
+  },
+  {
+   "aegis_mbps": 600.890238797044,
+   "aegis_ms": 3.4900749997177627,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-17",
+   "path": "page_load",
+   "surface_mbps": 1366.7196284928298,
+   "surface_ms": 1.5344419998655212
+  },
+  {
+   "aegis_mbps": 338.89734320549843,
+   "aegis_ms": 6.188162999933411,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-18",
+   "path": "page_load",
+   "surface_mbps": 1254.3922974247112,
+   "surface_ms": 1.6718470005798736
+  },
+  {
+   "aegis_mbps": 739.5629382185914,
+   "aegis_ms": 2.835664000485849,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-19",
+   "path": "page_load",
+   "surface_mbps": 1928.022049409539,
+   "surface_ms": 1.0877220001930255
+  },
+  {
+   "aegis_mbps": 229.0852514310115,
+   "aegis_ms": 9.154461000434821,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-20",
+   "path": "page_load",
+   "surface_mbps": 1646.308713365721,
+   "surface_ms": 1.2738509994960623
+  },
+  {
+   "aegis_mbps": 234.22183009612144,
+   "aegis_ms": 8.953699999437958,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-21",
+   "path": "page_load",
+   "surface_mbps": 1145.4614173700606,
+   "surface_ms": 1.8308360004084534
+  },
+  {
+   "aegis_mbps": 409.14386855776564,
+   "aegis_ms": 5.125707999468432,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-22",
+   "path": "page_load",
+   "surface_mbps": 1080.4759725927588,
+   "surface_ms": 1.940952000040852
+  },
+  {
+   "aegis_mbps": 974.1694264268779,
+   "aegis_ms": 2.1527589997276664,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-23",
+   "path": "page_load",
+   "surface_mbps": 1694.468369880062,
+   "surface_ms": 1.2376459999359213
+  },
+  {
+   "aegis_mbps": 684.6557789657958,
+   "aegis_ms": 3.0630749997726525,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-24",
+   "path": "page_load",
+   "surface_mbps": 3631.645849506962,
+   "surface_ms": 0.5774659994131071
+  },
+  {
+   "aegis_mbps": 454.3683253812722,
+   "aegis_ms": 4.615533000105643,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-25",
+   "path": "page_load",
+   "surface_mbps": 2833.644555352772,
+   "surface_ms": 0.740090000363125
+  },
+  {
+   "aegis_mbps": 344.1593159690123,
+   "aegis_ms": 6.0935500005143695,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-26",
+   "path": "page_load",
+   "surface_mbps": 976.6546621736491,
+   "surface_ms": 2.147281000361545
+  },
+  {
+   "aegis_mbps": 945.738307999847,
+   "aegis_ms": 2.2174759997142246,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-27",
+   "path": "page_load",
+   "surface_mbps": 3590.607912922655,
+   "surface_ms": 0.5840659996465547
+  },
+  {
+   "aegis_mbps": 834.7142731777665,
+   "aegis_ms": 2.5124190005954006,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-28",
+   "path": "page_load",
+   "surface_mbps": 2788.5508822408606,
+   "surface_ms": 0.7520580002164934
+  },
+  {
+   "aegis_mbps": 1288.7381545910368,
+   "aegis_ms": 1.6272909997496754,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-29",
+   "path": "page_load",
+   "surface_mbps": 4527.579092268689,
+   "surface_ms": 0.4631950005204999
+  },
+  {
+   "aegis_mbps": 948.0032799124581,
+   "aegis_ms": 2.2121780002635205,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-30",
+   "path": "page_load",
+   "surface_mbps": 698.2674433416245,
+   "surface_ms": 3.003365000040503
+  },
+  {
+   "aegis_mbps": 308.5387387208573,
+   "aegis_ms": 6.7970460004289635,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-31",
+   "path": "page_load",
+   "surface_mbps": 3659.638179781748,
+   "surface_ms": 0.5730490001951694
+  },
+  {
+   "aegis_mbps": 845.8341955277403,
+   "aegis_ms": 2.4793889997454244,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-32",
+   "path": "page_load",
+   "surface_mbps": 50.178205856155955,
+   "surface_ms": 41.79408100026194
+  },
+  {
+   "aegis_mbps": 1020.9486200341767,
+   "aegis_ms": 2.0541209996736143,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-33",
+   "path": "page_load",
+   "surface_mbps": 860.1346831322443,
+   "surface_ms": 2.4381670000366285
+  },
+  {
+   "aegis_mbps": 675.6928652784005,
+   "aegis_ms": 3.1037059998197947,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-34",
+   "path": "page_load",
+   "surface_mbps": 2123.3713903064468,
+   "surface_ms": 0.9876519998215372
+  },
+  {
+   "aegis_mbps": 1114.0705356296455,
+   "aegis_ms": 1.882423000097333,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-35",
+   "path": "page_load",
+   "surface_mbps": 3913.5900147563657,
+   "surface_ms": 0.5358640000849846
+  },
+  {
+   "aegis_mbps": 892.9169187998959,
+   "aegis_ms": 2.348652999899059,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-36",
+   "path": "page_load",
+   "surface_mbps": 2323.65490923986,
+   "surface_ms": 0.902523000149813
+  },
+  {
+   "aegis_mbps": 1348.1878252044548,
+   "aegis_ms": 1.5555339996353723,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-37",
+   "path": "page_load",
+   "surface_mbps": 4400.281163168095,
+   "surface_ms": 0.47659499978180975
+  },
+  {
+   "aegis_mbps": 1059.1141862296886,
+   "aegis_ms": 1.980099999855156,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-38",
+   "path": "page_load",
+   "surface_mbps": 1958.9555237449742,
+   "surface_ms": 1.070545999937167
+  },
+  {
+   "aegis_mbps": 1344.3454396191955,
+   "aegis_ms": 1.5599800008203601,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "page_load-39",
+   "path": "page_load",
+   "surface_mbps": 4281.780778264512,
+   "surface_ms": 0.48978500035445904
+  },
+  {
+   "aegis_mbps": 158.6069615856954,
+   "aegis_ms": 1.652789999752713,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-0",
+   "path": "pir_query",
+   "surface_mbps": 281.20762762105045,
+   "surface_ms": 0.932207999539969
+  },
+  {
+   "aegis_mbps": 153.60960055889313,
+   "aegis_ms": 1.7065600004571024,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-1",
+   "path": "pir_query",
+   "surface_mbps": 651.6877400580596,
+   "surface_ms": 0.40225399970950093
+  },
+  {
+   "aegis_mbps": 102.29594585657648,
+   "aegis_ms": 2.562603999649582,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-2",
+   "path": "pir_query",
+   "surface_mbps": 153.69443807232864,
+   "surface_ms": 1.7056179995051934
+  },
+  {
+   "aegis_mbps": 136.95554158922062,
+   "aegis_ms": 1.914080999995349,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-3",
+   "path": "pir_query",
+   "surface_mbps": 381.56676687520974,
+   "surface_ms": 0.6870199995319126
+  },
+  {
+   "aegis_mbps": 98.36223044197438,
+   "aegis_ms": 2.6650879999579047,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-4",
+   "path": "pir_query",
+   "surface_mbps": 239.2842213347914,
+   "surface_ms": 1.0955339994325186
+  },
+  {
+   "aegis_mbps": 139.54458925370847,
+   "aegis_ms": 1.8785680003929883,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-5",
+   "path": "pir_query",
+   "surface_mbps": 557.1308640930152,
+   "surface_ms": 0.47052500030986266
+  },
+  {
+   "aegis_mbps": 123.66624682097671,
+   "aegis_ms": 2.119769999808341,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-6",
+   "path": "pir_query",
+   "surface_mbps": 464.4180158083377,
+   "surface_ms": 0.5644570001095417
+  },
+  {
+   "aegis_mbps": 238.04417026310728,
+   "aegis_ms": 1.1012409995601047,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-7",
+   "path": "pir_query",
+   "surface_mbps": 446.4753785913753,
+   "surface_ms": 0.5871409994142596
+  },
+  {
+   "aegis_mbps": 157.53221329887393,
+   "aegis_ms": 1.664065999648301,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-8",
+   "path": "pir_query",
+   "surface_mbps": 213.95004154633133,
+   "surface_ms": 1.2252579999767477
+  },
+  {
+   "aegis_mbps": 198.39824655118693,
+   "aegis_ms": 1.321302000178548,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-9",
+   "path": "pir_query",
+   "surface_mbps": 680.6495338936157,
+   "surface_ms": 0.38513799972861307
+  },
+  {
+   "aegis_mbps": 156.95882689161368,
+   "aegis_ms": 1.6701450003893115,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-10",
+   "path": "pir_query",
+   "surface_mbps": 507.1121130130246,
+   "surface_ms": 0.516934999723162
+  },
+  {
+   "aegis_mbps": 243.04368315624885,
+   "aegis_ms": 1.078587999472802,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-11",
+   "path": "pir_query",
+   "surface_mbps": 592.4104644970088,
+   "surface_ms": 0.4425039996931446
+  },
+  {
+   "aegis_mbps": 184.59545109606495,
+   "aegis_ms": 1.4200999994500307,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-12",
+   "path": "pir_query",
+   "surface_mbps": 843.867296194747,
+   "surface_ms": 0.3106459998889477
+  },
+  {
+   "aegis_mbps": 239.13578928517046,
+   "aegis_ms": 1.0962139995172038,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-13",
+   "path": "pir_query",
+   "surface_mbps": 358.6562429894253,
+   "surface_ms": 0.7309060001716716
+  },
+  {
+   "aegis_mbps": 180.59379966569279,
+   "aegis_ms": 1.4515670000037062,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-14",
+   "path": "pir_query",
+   "surface_mbps": 791.0270760909442,
+   "surface_ms": 0.33139700008177897
+  },
+  {
+   "aegis_mbps": 188.56363938878363,
+   "aegis_ms": 1.3902150003559655,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-15",
+   "path": "pir_query",
+   "surface_mbps": 1058.1373295909802,
+   "surface_ms": 0.2477409998391522
+  },
+  {
+   "aegis_mbps": 80.29608693971895,
+   "aegis_ms": 3.2647169991832925,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-16",
+   "path": "pir_query",
+   "surface_mbps": 550.7990604306954,
+   "surface_ms": 0.4759339999509393
+  },
+  {
+   "aegis_mbps": 138.40752984792408,
+   "aegis_ms": 1.8940010004371288,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-17",
+   "path": "pir_query",
+   "surface_mbps": 282.0253792585587,
+   "surface_ms": 0.9295049994761939
+  },
+  {
+   "aegis_mbps": 127.8292281121195,
+   "aegis_ms": 2.0507360004557995,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-18",
+   "path": "pir_query",
+   "surface_mbps": 454.2546519819856,
+   "surface_ms": 0.5770859997937805
+  },
+  {
+   "aegis_mbps": 253.97145272580312,
+   "aegis_ms": 1.03217899959418,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-19",
+   "path": "pir_query",
+   "surface_mbps": 680.3668851078565,
+   "surface_ms": 0.38529799985553836
+  },
+  {
+   "aegis_mbps": 11.516488988993494,
+   "aegis_ms": 22.76249300030031,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-20",
+   "path": "pir_query",
+   "surface_mbps": 280.8154169846893,
+   "surface_ms": 0.9335100003227126
+  },
+  {
+   "aegis_mbps": 109.9659124740961,
+   "aegis_ms": 2.3838660008550505,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-21",
+   "path": "pir_query",
+   "surface_mbps": 743.4199512223773,
+   "surface_ms": 0.3526190002958174
+  },
+  {
+   "aegis_mbps": 80.44412680076749,
+   "aegis_ms": 3.2587089999651653,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-22",
+   "path": "pir_query",
+   "surface_mbps": 250.15864883340217,
+   "surface_ms": 1.0479110005690018
+  },
+  {
+   "aegis_mbps": 230.89409984732214,
+   "aegis_ms": 1.1353429999871878,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-23",
+   "path": "pir_query",
+   "surface_mbps": 594.9164859269446,
+   "surface_ms": 0.440639999396808
+  },
+  {
+   "aegis_mbps": 175.9456076243668,
+   "aegis_ms": 1.4899150000928785,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-24",
+   "path": "pir_query",
+   "surface_mbps": 512.9959333867342,
+   "surface_ms": 0.5110060001243255
+  },
+  {
+   "aegis_mbps": 241.4140195025753,
+   "aegis_ms": 1.0858690002351068,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-25",
+   "path": "pir_query",
+   "surface_mbps": 646.553936064869,
+   "surface_ms": 0.40544799958297517
+  },
+  {
+   "aegis_mbps": 132.56025393853153,
+   "aegis_ms": 1.977546000489383,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-26",
+   "path": "pir_query",
+   "surface_mbps": 322.5557981345781,
+   "surface_ms": 0.812708999546885
+  },
+  {
+   "aegis_mbps": 138.97192878257187,
+   "aegis_ms": 1.8863089999285876,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-27",
+   "path": "pir_query",
+   "surface_mbps": 1078.4934063279118,
+   "surface_ms": 0.24306500017701183
+  },
+  {
+   "aegis_mbps": 64.56971422866269,
+   "aegis_ms": 4.059859999870241,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-28",
+   "path": "pir_query",
+   "surface_mbps": 252.50877044499404,
+   "surface_ms": 1.038157999573741
+  },
+  {
+   "aegis_mbps": 46.99877745169979,
+   "aegis_ms": 5.577676999564574,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-29",
+   "path": "pir_query",
+   "surface_mbps": 614.091515196646,
+   "surface_ms": 0.4268809998393408
+  },
+  {
+   "aegis_mbps": 40.88009856820855,
+   "aegis_ms": 6.41250900025625,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-30",
+   "path": "pir_query",
+   "surface_mbps": 546.1902278911404,
+   "surface_ms": 0.47995000022638123
+  },
+  {
+   "aegis_mbps": 79.78772295474685,
+   "aegis_ms": 3.285518000666343,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-31",
+   "path": "pir_query",
+   "surface_mbps": 339.17813925846116,
+   "surface_ms": 0.7728799992037239
+  },
+  {
+   "aegis_mbps": 120.64079378427654,
+   "aegis_ms": 2.172929999687767,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-32",
+   "path": "pir_query",
+   "surface_mbps": 511.881027929059,
+   "surface_ms": 0.5121189997225883
+  },
+  {
+   "aegis_mbps": 127.32928306098356,
+   "aegis_ms": 2.0587879998856806,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-33",
+   "path": "pir_query",
+   "surface_mbps": 416.6750114344228,
+   "surface_ms": 0.629133000074944
+  },
+  {
+   "aegis_mbps": 153.6096006407579,
+   "aegis_ms": 1.7065599995476077,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-34",
+   "path": "pir_query",
+   "surface_mbps": 761.3228108329862,
+   "surface_ms": 0.34432700067554833
+  },
+  {
+   "aegis_mbps": 140.598459545772,
+   "aegis_ms": 1.8644869996933267,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-35",
+   "path": "pir_query",
+   "surface_mbps": 270.843213113582,
+   "surface_ms": 0.9678810001787497
+  },
+  {
+   "aegis_mbps": 165.20594340184726,
+   "aegis_ms": 1.5867709998929058,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-36",
+   "path": "pir_query",
+   "surface_mbps": 398.39089838874435,
+   "surface_ms": 0.658007000311045
+  },
+  {
+   "aegis_mbps": 179.2912039640572,
+   "aegis_ms": 1.4621129994338844,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-37",
+   "path": "pir_query",
+   "surface_mbps": 602.0997604860844,
+   "surface_ms": 0.4353829999672598
+  },
+  {
+   "aegis_mbps": 161.31372616291102,
+   "aegis_ms": 1.625057000637753,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-38",
+   "path": "pir_query",
+   "surface_mbps": 387.7388013500494,
+   "surface_ms": 0.6760840005881619
+  },
+  {
+   "aegis_mbps": 192.07404419065202,
+   "aegis_ms": 1.3648069998453138,
+   "baseline": "direct_same_conditions",
+   "error": false,
+   "pair_id": "pir_query-39",
+   "path": "pir_query",
+   "surface_mbps": 250.84902130912678,
+   "surface_ms": 1.0450269992361427
+  }
+ ],
+ "result": {
+  "claim": "none: paired WAN run required",
+  "max_error_rate": 0.0,
+  "per_path": {
+   "dns": {
+    "aegis_p95_ms": 2.1919,
+    "error_rate": 0.0,
+    "latency_ratio_p5": 0.1829,
+    "n": 40,
+    "n_good": 40,
+    "surface_p95_ms": 0.9115,
+    "throughput_ratio_p5": 0.1829
+   },
+   "first_byte": {
+    "aegis_p95_ms": 1.6684,
+    "error_rate": 0.0,
+    "latency_ratio_p5": 0.1855,
+    "n": 40,
+    "n_good": 40,
+    "surface_p95_ms": 0.6208,
+    "throughput_ratio_p5": 0.1855
+   },
+   "page_load": {
+    "aegis_p95_ms": 13.3631,
+    "error_rate": 0.0,
+    "latency_ratio_p5": 0.0311,
+    "n": 40,
+    "n_good": 40,
+    "surface_p95_ms": 3.0034,
+    "throughput_ratio_p5": 0.0311
+   },
+   "pir_query": {
+    "aegis_p95_ms": 5.5777,
+    "error_rate": 0.0,
+    "latency_ratio_p5": 0.0748,
+    "n": 40,
+    "n_good": 40,
+    "surface_p95_ms": 1.0955,
+    "throughput_ratio_p5": 0.0748
+   },
+   "tls_handshake": {
+    "aegis_p95_ms": 2.2145,
+    "error_rate": 0.0,
+    "latency_ratio_p5": 0.1451,
+    "n": 40,
+    "n_good": 40,
+    "surface_p95_ms": 1.1,
+    "throughput_ratio_p5": 0.1451
+   }
+  },
+  "ratio": 0.0311,
+  "scope": "loopback",
+  "threshold": 0.95,
+  "verdict": "FAIL"
+ }
+}
