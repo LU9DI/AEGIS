@@ -719,6 +719,10 @@ class PirRpcEndpoint:
     shared_key: bytes | None = field(default=None, repr=False)
     ssl_context: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
     server_hostname: str | None = None
+    # Optional opt-in pin: lowercase hex SHA-256 of the peer certificate's
+    # SubjectPublicKeyInfo. Checked on the live handshake before any query
+    # mask is sent; None (default) keeps CA/hostname verification only.
+    tls_spki_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _validate_server_id(self.server_id)
@@ -731,6 +735,13 @@ class PirRpcEndpoint:
                 raise ValueError("TLS server_hostname must be a non-empty hostname")
         if self.shared_key is None and self.ssl_context is None:
             raise ValueError("endpoint requires TLS or a legacy HMAC pre-shared key")
+        if self.tls_spki_sha256 is not None and (
+            self.ssl_context is None
+            or not isinstance(self.tls_spki_sha256, str)
+            or len(self.tls_spki_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in self.tls_spki_sha256)
+        ):
+            raise ValueError("tls_spki_sha256 must be a lowercase SHA-256 hex digest on a TLS endpoint")
         try:
             address = ipaddress.ip_address(self.host)
         except ValueError as exc:
@@ -769,6 +780,102 @@ class RedundantPirRpcTransfer:
     is_production_secure: bool = False
 
 
+def _der_tlv(data: bytes, offset: int) -> tuple[int, int, int]:
+    """Return (tag, content_start, end) for one strict DER TLV at ``offset``."""
+    if offset + 2 > len(data):
+        raise PirRpcProtocolError("peer TLS certificate is malformed")
+    tag = data[offset]
+    first_length = data[offset + 1]
+    cursor = offset + 2
+    if first_length & 0x80:
+        length_bytes = first_length & 0x7F
+        if length_bytes == 0 or length_bytes > 4 or cursor + length_bytes > len(data):
+            raise PirRpcProtocolError("peer TLS certificate is malformed")
+        length = int.from_bytes(data[cursor:cursor + length_bytes], "big")
+        cursor += length_bytes
+        if length < 0x80:  # DER requires the short form below 128
+            raise PirRpcProtocolError("peer TLS certificate is malformed")
+    else:
+        length = first_length
+    end = cursor + length
+    if end > len(data):
+        raise PirRpcProtocolError("peer TLS certificate is malformed")
+    return tag, cursor, end
+
+
+def _tls_spki_sha256(cert_der: bytes) -> str:
+    """SHA-256 of the certificate SubjectPublicKeyInfo (the TLS identity).
+
+    Two replicas presenting the same public key are one TLS identity even
+    under different server IDs, hostnames, ports or reissued certificates,
+    so this -- not the configured name -- is what distinctness compares.
+    Parsing is strict and fail-closed: anything unexpected raises.
+    """
+    if not isinstance(cert_der, bytes) or not cert_der:
+        raise PirRpcProtocolError("peer TLS certificate is missing")
+    tag, content, end = _der_tlv(cert_der, 0)
+    if tag != 0x30 or end != len(cert_der):
+        raise PirRpcProtocolError("peer TLS certificate is malformed")
+    tag, tbs_content, tbs_end = _der_tlv(cert_der, content)
+    if tag != 0x30 or tbs_end > end:
+        raise PirRpcProtocolError("peer TLS certificate is malformed")
+    cursor = tbs_content
+    tag, _, field_end = _der_tlv(cert_der, cursor)
+    if tag == 0xA0:  # optional explicit version [0]
+        cursor = field_end
+    # serialNumber, signature, issuer, validity, subject, then SPKI.
+    for _ in range(5):
+        _, _, cursor = _der_tlv(cert_der, cursor)
+        if cursor > tbs_end:
+            raise PirRpcProtocolError("peer TLS certificate is malformed")
+    tag, _, spki_end = _der_tlv(cert_der, cursor)
+    if tag != 0x30 or spki_end > tbs_end:
+        raise PirRpcProtocolError("peer TLS certificate is malformed")
+    return hashlib.sha256(cert_der[cursor:spki_end]).hexdigest()
+
+
+def _normalized_tls_hostname(endpoint: PirRpcEndpoint) -> str:
+    hostname = endpoint.server_hostname or endpoint.host
+    normalized = hostname.rstrip(".").casefold()
+    try:
+        return normalized.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return normalized
+
+
+async def _open_endpoint_connection(
+    endpoint: PirRpcEndpoint, *, timeout_seconds: float
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    try:
+        return await asyncio.wait_for(
+            asyncio.open_connection(
+                endpoint.host,
+                endpoint.port,
+                limit=MAX_FRAME_BYTES + 4,
+                ssl=endpoint.ssl_context,
+                server_hostname=(endpoint.server_hostname or endpoint.host) if endpoint.ssl_context else None,
+            ),
+            timeout=timeout_seconds,
+        )
+    except (asyncio.TimeoutError, OSError, asyncio.IncompleteReadError, ConnectionError) as exc:
+        raise PirRpcError(f"RPC failed for endpoint {endpoint.server_id}") from exc
+
+
+def _peer_tls_spki_sha256(endpoint: PirRpcEndpoint, writer: asyncio.StreamWriter) -> str:
+    ssl_object = writer.get_extra_info("ssl_object")
+    if ssl_object is None:
+        raise PirRpcProtocolError(f"endpoint {endpoint.server_id} has no TLS session")
+    return _tls_spki_sha256(ssl_object.getpeercert(binary_form=True))
+
+
+async def _close_writer(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except (ConnectionError, OSError):
+        pass
+
+
 async def _query_endpoint(
     endpoint: PirRpcEndpoint,
     query: bytes,
@@ -777,6 +884,7 @@ async def _query_endpoint(
     *,
     timeout_seconds: float,
     expected_merkle_root: str | None = None,
+    connection: tuple[asyncio.StreamReader, asyncio.StreamWriter] | None = None,
 ) -> tuple[bytes, str]:
     nonce_text = base64.b64encode(secrets.token_bytes(NONCE_BYTES)).decode("ascii")
     payload: dict[str, object] = {
@@ -789,16 +897,10 @@ async def _query_endpoint(
     frame = _pack_transport_envelope(payload, endpoint.shared_key, _REQUEST_DOMAIN)
     writer: asyncio.StreamWriter | None = None
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(
-                endpoint.host,
-                endpoint.port,
-                limit=MAX_FRAME_BYTES + 4,
-                ssl=endpoint.ssl_context,
-                server_hostname=(endpoint.server_hostname or endpoint.host) if endpoint.ssl_context else None,
-            ),
-            timeout=timeout_seconds,
-        )
+        if connection is None:
+            reader, writer = await _open_endpoint_connection(endpoint, timeout_seconds=timeout_seconds)
+        else:
+            reader, writer = connection
         _write_frame(writer, frame)
         await asyncio.wait_for(writer.drain(), timeout=timeout_seconds)
         raw = await asyncio.wait_for(_read_frame(reader), timeout=timeout_seconds)
@@ -929,10 +1031,44 @@ async def retrieve_two_server_pir_rpc(
     if (a.ssl_context is None) != (b.ssl_context is None):
         raise ValueError("both PIR endpoints must use the same transport mode (TLS or legacy HMAC)")
 
+    connections: tuple[tuple[asyncio.StreamReader, asyncio.StreamWriter], ...] = ()
+    if a.ssl_context is not None:
+        # Distinct server IDs/hosts/ports do not stop one operator from
+        # presenting the same TLS identity at both replicas and XORing the
+        # two query masks to reveal the selected index. In TLS mode both
+        # handshakes therefore complete and their certificate public keys
+        # (and any opt-in SPKI pin) are compared on the very connections
+        # that will carry the masks, before any mask is sent. Distinct TLS
+        # identities still do not prove non-collusion or independence.
+        if _normalized_tls_hostname(a) == _normalized_tls_hostname(b):
+            raise ValueError("PIR endpoints must use distinct TLS identities")
+        opened: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
+        try:
+            for endpoint in (a, b):
+                opened.append(await _open_endpoint_connection(
+                    endpoint, timeout_seconds=float(timeout_seconds)))
+            identities = [
+                _peer_tls_spki_sha256(endpoint, writer)
+                for endpoint, (_, writer) in zip((a, b), opened, strict=True)
+            ]
+            if hmac.compare_digest(identities[0], identities[1]):
+                raise ValueError("PIR endpoints must use distinct TLS identities")
+            for endpoint, identity in zip((a, b), identities, strict=True):
+                if endpoint.tls_spki_sha256 is not None and not hmac.compare_digest(
+                    identity, endpoint.tls_spki_sha256
+                ):
+                    raise PirRpcProtocolError(
+                        f"endpoint {endpoint.server_id} TLS identity does not match its SPKI pin")
+        except BaseException:
+            for _, writer in opened:
+                await _close_writer(writer)
+            raise
+        connections = tuple(opened)
+
     query_a, query_b = make_query_pair(item_count, target_index)
     (answer_a, snapshot_a), (answer_b, snapshot_b) = await asyncio.gather(
-        _query_endpoint(a, query_a, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root),
-        _query_endpoint(b, query_b, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root),
+        _query_endpoint(a, query_a, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root, connection=connections[0] if connections else None),
+        _query_endpoint(b, query_b, item_count, record_bytes, timeout_seconds=float(timeout_seconds), expected_merkle_root=expected_merkle_root, connection=connections[1] if connections else None),
     )
     if not hmac.compare_digest(snapshot_a, snapshot_b):
         raise PirRpcProtocolError("replicas do not hold the same database snapshot")

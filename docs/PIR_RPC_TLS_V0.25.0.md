@@ -37,6 +37,7 @@ TLS handshakes and shutdowns, frame reads and writes have a 5-second timeout by 
 
 - TLS provides channel confidentiality/integrity and client-side server-certificate/hostname verification. It does not conceal the client's IP address, packet timing, message sizes or the fact that a PIR request occurred.
 - Both replicas still learn the same database version and can collude: XORing their two query masks reveals the requested index.
+- In TLS mode the client completes both handshakes on the connections that will carry the query masks and, before sending any mask, requires distinct verified TLS hostnames and distinct certificate public keys (SPKI SHA-256) at the two replicas; an optional per-endpoint `tls_spki_sha256` pin is checked at the same point. The same TLS identity at both replicas therefore fails closed instead of receiving both masks. This does not prove non-collusion or operational independence: one operator can hold two distinct certificates/keys, and distinct operators can still collude. Legacy HMAC loopback mode is unchanged.
 - The TLS demo starts both replicas in one process/host. Certificate separation does not prove operational independence or non-collusion.
 - The snapshot SHA-256 fingerprint is a consistency check. On a low-entropy public database it may allow database fingerprinting; it is not a signed version commitment.
 - The server accepts unauthenticated TLS clients by design. There are no blind credentials, quotas, per-client rate limits, signed dataset update protocol, secure audit trail or production key rotation/revocation workflow.
@@ -45,4 +46,4 @@ TLS handshakes and shutdowns, frame reads and writes have a 5-second timeout by 
 
 ## Validation
 
-Tests exercise a trusted TLS chain with two distinct certificate identities, successful PIR reconstruction without client-shared HMAC secrets, rejection of an untrusted CA, rejection of hostname mismatch, TLS-context enforcement and remote-bind guardrails. These tests prove local behavior for the tested implementation, not a cryptographic audit or deployment security.
+Tests exercise a trusted TLS chain with two distinct certificate identities, rejection of the same TLS identity (and of an aliased hostname or mismatched opt-in SPKI pin) before any query mask is accepted, successful PIR reconstruction without client-shared HMAC secrets, rejection of an untrusted CA, rejection of hostname mismatch, TLS-context enforcement and remote-bind guardrails. These tests prove local behavior for the tested implementation, not a cryptographic audit or deployment security.
