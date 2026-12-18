@@ -16,6 +16,11 @@ PROFILE="${1:-burst-jitter-reorder}"; OUT="${2:-netem-veth-evidence.json}"
 # 4 MiB). Namespaced NETEM_* overrides only: generic REPS/BYTES from a
 # caller (e.g. the old CI smoke env) must not silently shrink evidence.
 REPS="${NETEM_REPS:-5}"; BYTES="${NETEM_BYTES:-4194304}"; SEED="${SEED:-20261217}"
+# AEGIS arm hops: 1 = legacy 1-hop bulk (default, old evidence unchanged);
+# 3 = Fast-profile dataplane approximation (docs/NETEM-THREE-PROFILES-20261218.md).
+# Shielded/Streaming shaping is NOT in wan_harness: do not label hops=3 as them.
+AEGIS_HOPS="${AEGIS_HOPS:-1}"
+case "$AEGIS_HOPS" in 1|3) ;; *) echo "AEGIS_HOPS must be 1 or 3" >&2; exit 2 ;; esac
 BIN="${WAN_HARNESS:-./wan_harness}"; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Per-direction: FWD = tx->rx data path, REV = rx->tx ACK path.
 # Symmetric profiles set FWD=REV (delay RTT/2 each, as pre-registered).
@@ -35,8 +40,8 @@ case "$PROFILE" in
 esac
 RATE=$RATE_FWD; RTT=$((DELAY_FWD + DELAY_REV)); JIT=$JIT_FWD; LOSS=$LOSS_FWD; REORDER=$REORDER_FWD
 if [ "${NETEM_VETH_DRY_RUN:-0}" = 1 ]; then
-  printf '{"profile":"%s","rate_fwd_mbit":%s,"rate_rev_mbit":%s,"delay_fwd_ms":%s,"delay_rev_ms":%s,"rtt_ms":%s,"jit_fwd_ms":%s,"jit_rev_ms":%s,"loss_fwd":"%s","loss_rev":"%s","reorder_fwd_pct":%s,"reorder_rev_pct":%s}\n' \
-    "$PROFILE" "$RATE_FWD" "$RATE_REV" "$DELAY_FWD" "$DELAY_REV" "$RTT" "$JIT_FWD" "$JIT_REV" "$LOSS_FWD" "$LOSS_REV" "$REORDER_FWD" "$REORDER_REV"
+  printf '{"profile":"%s","aegis_hops":%s,"rate_fwd_mbit":%s,"rate_rev_mbit":%s,"delay_fwd_ms":%s,"delay_rev_ms":%s,"rtt_ms":%s,"jit_fwd_ms":%s,"jit_rev_ms":%s,"loss_fwd":"%s","loss_rev":"%s","reorder_fwd_pct":%s,"reorder_rev_pct":%s}\n' \
+    "$PROFILE" "$AEGIS_HOPS" "$RATE_FWD" "$RATE_REV" "$DELAY_FWD" "$DELAY_REV" "$RTT" "$JIT_FWD" "$JIT_REV" "$LOSS_FWD" "$LOSS_REV" "$REORDER_FWD" "$REORDER_REV"
   exit 0
 fi
 [ "$(id -u)" = 0 ] || { echo "need root/CAP_NET_ADMIN" >&2; exit 1; }
@@ -98,7 +103,7 @@ while [ "$block" -lt "$REPS" ]; do
   if [ $((block % 2)) -eq 0 ]; then order="direct aegis"; else order="aegis direct"; fi
   for arm in $order; do port=$((port + 1))
     if [ "$arm" = direct ]; then run_arm "$block" direct 0 baseline "$port";
-    else run_arm "$block" aegis 1 recovery "$port"; fi
+    else run_arm "$block" aegis "$AEGIS_HOPS" recovery "$port"; fi
   done
   block=$((block + 1))
 done
@@ -108,7 +113,7 @@ PROFILE="$PROFILE" RATE="$RATE" RTT="$RTT" JIT="$JIT" LOSS="$LOSS" REORDER="$REO
 RATE_FWD="$RATE_FWD" RATE_REV="$RATE_REV" DELAY_FWD="$DELAY_FWD" DELAY_REV="$DELAY_REV" \
 JIT_FWD="$JIT_FWD" JIT_REV="$JIT_REV" LOSS_FWD="$LOSS_FWD" LOSS_REV="$LOSS_REV" \
 REORDER_FWD="$REORDER_FWD" REORDER_REV="$REORDER_REV" \
-BYTES="$BYTES" SEED="$SEED" WORK="$WORK" python3 - <<'PY'
+BYTES="$BYTES" SEED="$SEED" AEGIS_HOPS="$AEGIS_HOPS" WORK="$WORK" python3 - <<'PY'
 import glob, json, os, re
 w = os.environ["WORK"]
 ping = open(f"{w}/ping.txt").read()
@@ -128,6 +133,7 @@ ev = {
               "rtt_ms": int(os.environ["RTT"]), "jitter_ms": int(os.environ["JIT"]),
               "loss": os.environ["LOSS"], "reorder_pct": int(os.environ["REORDER"]),
               "bytes": int(os.environ["BYTES"]), "frame": 1200, "seed": int(os.environ["SEED"]),
+              "aegis_hops": int(os.environ["AEGIS_HOPS"]),
               "asymmetric": os.environ["RATE_FWD"] != os.environ["RATE_REV"] or os.environ["DELAY_FWD"] != os.environ["DELAY_REV"],
               "directions": {
                 "fwd_data_tx_to_rx": {"rate_mbit": int(os.environ["RATE_FWD"]), "delay_ms": int(os.environ["DELAY_FWD"]),
