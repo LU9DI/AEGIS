@@ -157,12 +157,11 @@ Do not transfer flow-control credits saved by blocked ad requests: those credits
 ## 5. Monetization and advertiser governance
 
 ADR-0002 is binding design direction, not a launched marketplace:
-- User pays zero for core browser and default blocking.
-- Ads blocked by default; separate AEGIS-owned inventory only with explicit, revocable opt-in.
+- Free pays zero money, blocks ordinary ads/trackers, sees company-paid ads in separate AEGIS inventory with **no opt-out** (Lucas final model); optional Pro blocks everything incl. paid ads.
 - Payment never creates exceptions to blocker, tracker, anti-fingerprinting or site rules.
 - No tracking, fingerprinting, cookies, pixels, beacons, per-user impression callbacks or user-level reports.
 - Company payment may later use per permitted impression or monthly subscription. CPM anchor and percentage X remain undecided.
-- No billing or paid inventory until public eligibility/creative/review/appeal rules, technical isolation, opt-in/revocation, aggregate anti-fraud accounting, audit and legal review exist.
+- No billing or paid inventory until public eligibility/creative/review/appeal rules, technical isolation, identified+capped no-tracking ads, aggregate anti-fraud accounting, audit and legal review exist.
 
 ### Static creative standard (#170)
 
@@ -175,6 +174,18 @@ Draft initial profile:
 - Public signed/versioned record includes creative ID, exact payload SHA-256, advertiser accountability, approval signature, policy version, category, MIME, size, landing domain, validity, expiry/revocation and catalog/signing-key version.
 
 A hash proves payload identity, not truthfulness, legality or safety. No money or paid serving until conformance tests and governance gates pass.
+
+### Optional AEGIS Pro — proposed advertiser suppression (#173)
+
+A new proposal is tracked in [ADR-0003](adr/ADR-0003-pro-tier-advertiser-suppression.md) and [Issue #173](https://github.com/LU9DI/AEGIS/issues/173):
+
+- A valid Pro entitlement suppresses all AEGIS-owned paid/sponsored placements across first-party surfaces, regardless of advertiser payment, bid, campaign or prior Free-tier display preference.
+- Advertisers cannot identify Pro users, buy a Pro audience, receive a suppression signal or obtain impression data for Pro users.
+- Pro does not buy stronger network blocking, tracker protection or anti-fingerprinting; those protections remain identical and free.
+- **Lucas final model (supersedes opt-in/opt-out):** Free blocks ordinary ads/trackers, sees company-paid AEGIS-channel ads with **no opt-out**, never pays money; companies pay % of ad value or monthly company subscription. Pro (optional, never forced) blocks everything incl. paid ads + 20 domains/short-domain priority + capacity/control benefits (larger custom quotas, expanded encrypted sync, more devices/profiles, larger bounded PIR quotas, advanced local controls, support). No Free degradation to push upgrades; no untested network-priority/latency promise. Expiration/cancellation returns to Free, disclosed in advance.
+- Guardrails: paid ads identified, frequency/format-capped, no tracking; payment never unlocks tracker/blocker exception; AEGIS spaces only, no ads over third-party content without authorization; monetization only after public policy. Honest risk: Free-no-opt-out is more coercive than Brave's opt-in Rewards — expect rejection/churn, measure it.
+
+ADR-0003 is Proposed; it does not silently supersede ADR-0002 or authorize billing.
 
 ## 6. External benchmark — Surface vs Tor vs AEGIS (#167)
 
@@ -229,7 +240,7 @@ External benchmark (#167) is blocked on a real deployable AEGIS WAN path.
 | [#167](https://github.com/LU9DI/AEGIS/issues/167) | External Surface/Tor/AEGIS benchmark | Open — blocked on WAN path |
 | [#168](https://github.com/LU9DI/AEGIS/issues/168) | Adblock v0.1 engine/profile/canary | Open — ADR implementation |
 | [#169](https://github.com/LU9DI/AEGIS/issues/169) | Safe same-origin preconnect research | Open — separate experiment |
-| [#170](https://github.com/LU9DI/AEGIS/issues/170) | Static creative conformance | Open — monetization gate |
+| [#170](https://github.com/LU9DI/AEGIS/issues/170) | Static creative conformance | Open — monetization gate |\n| [#173](https://github.com/LU9DI/AEGIS/issues/173) | Pro entitlement and absolute sponsored-placement suppression | Open — product/ADR proposal |
 
 ## 9. Completed records and uncompleted work
 
