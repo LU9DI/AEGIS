@@ -72,9 +72,13 @@ The remaining blockers are tracked explicitly:
 
 The CI workflow runs on every push to `main`, pull requests, and manual dispatch. It validates archive checksums, extracts the recovered snapshot, applies the explicit remote-PIR safety overlay, installs the package, checks dependencies and console scripts, compiles code, and runs the complete test suite against both the recovered snapshot and the checked-out source. Check the latest [GitHub Actions runs](https://github.com/LU9DI/AEGIS/actions) for the current result.
 
+## Trust separation
+
+Decentralization alone does not guarantee privacy: separation of trust does the work — independent operators, distinct jurisdictions, multi-hop/PIR separation, threshold-signed reproducible builds, no master key, no forced update, and essence versioning (changing the essence means another protocol/version). The design, fail-closed validators (`src/anonlab/trust_invariants.py`), and the evidence-manifest gate (`PASS` / `PASS_WITH_RESTRICTIONS` / `BLOCKED`) are documented in [docs/TRUST_SEPARATION_INVARIANTS.md](docs/TRUST_SEPARATION_INVARIANTS.md). A gate PASS validates declarations/evidence only; it is not a privacy, anonymity, zero-knowledge, or performance claim.
+
 ## Licensing status
 
-The project license decision is intentionally deferred until AEGIS reaches a release-ready state. No license is declared in package metadata at this stage. Before distribution, choose the intended license, add its complete text, and reconcile metadata and notices. Public visibility alone does not grant reuse rights. Removing the current metadata does not retroactively change earlier commits, releases, or rights that may already have been granted.
+Intended model: dual licensing — a restrictive public license plus a paid commercial license — with the AEGIS brand/trademark not granted by the code license. The final license text is not yet finalized (legal validation pending), so no license is declared in package metadata at this stage and distribution remains blocked by the evidence gate. Public visibility alone does not grant reuse rights. Removing the current metadata does not retroactively change earlier commits, releases, or rights that may already have been granted.
 
 ## Security caveats
 

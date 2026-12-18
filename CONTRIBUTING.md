@@ -7,6 +7,7 @@ AEGIS is intended to become a production-grade privacy and anonymity network. Th
 
 ## Security and privacy invariants
 
+- Preserve the trust-separation invariants in [docs/TRUST_SEPARATION_INVARIANTS.md](docs/TRUST_SEPARATION_INVARIANTS.md): decentralization alone is not privacy — independent operators, distinct jurisdictions, multi-hop/PIR separation, threshold-signed reproducible builds, no master key, no forced update, essence change = new protocol/version, brand separate from the dual (restrictive public + paid commercial) license. Weakening an invariant fails closed.
 - Preserve fail-closed behavior for remote PIR and other operations whose correctness or trust requirements have not been satisfied. Do not silently opt users into unverified research modes.
 - Do not claim anonymity, traffic-analysis resistance, malicious-replica resistance, or live-network security based solely on encryption, route scores, simulator output, loopback tests, or a passing unit test.
 - Treat colluding relays, colluding PIR replicas, malicious directory inputs, replay, Sybil concentration, traffic correlation, metadata leakage, and resource exhaustion as explicit threat cases where relevant.

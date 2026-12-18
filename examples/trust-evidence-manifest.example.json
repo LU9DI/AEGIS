@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "purpose": "research",
+  "synthetic": true,
+  "path": [
+    {
+      "node_id": "g1",
+      "role": "guard",
+      "operator_id": "op-a",
+      "jurisdiction": "BR",
+      "asn_group": "asn-a",
+      "family_id": "fam-a",
+      "identity_fingerprint": "18fb6353816e1d2adf9100af69be1ebe7f9de9f19b8d27485a92bb56d26ee551"
+    },
+    {
+      "node_id": "m1",
+      "role": "middle",
+      "operator_id": "op-b",
+      "jurisdiction": "UY",
+      "asn_group": "asn-b",
+      "family_id": "fam-b",
+      "identity_fingerprint": "7fa6e5120a45b7e315f6d327d694d326b3be6df59ad4eba21546d5743ce92ff4"
+    },
+    {
+      "node_id": "e1",
+      "role": "exit",
+      "operator_id": "op-c",
+      "jurisdiction": "CH",
+      "asn_group": "asn-c",
+      "family_id": "fam-c",
+      "identity_fingerprint": "2bd62c4bf3e2de307affb1fd32e0b69fb7eccbd69a5fa4bbeceac0ae56869863"
+    }
+  ],
+  "pir_replicas": [
+    {
+      "node_id": "p1",
+      "role": "pir",
+      "operator_id": "op-d",
+      "jurisdiction": "IS",
+      "asn_group": "asn-d",
+      "family_id": "fam-d",
+      "identity_fingerprint": "70bdf54afb462e85a59a3cc56c964baabb0d76687feb2df66ca80d2aeabea32d"
+    },
+    {
+      "node_id": "p2",
+      "role": "pir",
+      "operator_id": "op-e",
+      "jurisdiction": "NZ",
+      "asn_group": "asn-e",
+      "family_id": "fam-e",
+      "identity_fingerprint": "e038773db8e64a75ef06b2a7a596ced98c395df7537f8d15aa78505314260ecf"
+    }
+  ],
+  "pir_snapshot_digests": [
+    "16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112",
+    "16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112"
+  ],
+  "release": {
+    "source_digest": "25a6634263c1b1f6fc4697a04e2b9904ea4b042a89af59dc93ec1f5d44848a26",
+    "artifact_digest": "d3cec99112255db9bf4963f7798562b6a36f1bd0b2016918629e007d474deb70",
+    "build_recipe_digest": "e1d8e552330911f9f779f85b6f2c00a15e790dcc3fbb3b28f5da1d660a30c5b8",
+    "reproducible_build": true,
+    "signer_fingerprints": [
+      "09ff568a6817c29661215c3052f129e7c1e304faf8f05eeb72e1d9e160f7a986",
+      "dc34ce91d43c66d88a7c1c1a4cf416263783cd286caf19da156fecf8aa6dd4a8"
+    ],
+    "signature_threshold": 2,
+    "master_key_present": false,
+    "forced_update": false,
+    "update_requires_user_consent": true
+  },
+  "essence": {
+    "protocol_name": "aegis",
+    "essence_version": 1,
+    "wire_format_id": "wire-v1",
+    "trust_model_id": "trust-v1",
+    "invariants": [
+      "distinct_jurisdictions",
+      "fail_closed",
+      "independent_operators",
+      "multi_hop",
+      "no_forced_update",
+      "no_master_key",
+      "pir_non_colluding_replicas",
+      "reproducible_signed_builds"
+    ]
+  },
+  "license": {
+    "brand_policy_declared": true,
+    "trademark_granted_by_code_license": false,
+    "public_restrictive_license": true,
+    "commercial_paid_license": true,
+    "external_code_contributions_closed": true,
+    "license_text_finalized": false
+  },
+  "claims": [
+    {
+      "kind": "declarations_validated",
+      "evidence_kinds": [
+        "unit_tests"
+      ]
+    }
+  ]
+}
