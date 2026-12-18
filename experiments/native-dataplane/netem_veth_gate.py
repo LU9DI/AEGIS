@@ -38,13 +38,26 @@ def evaluate(ev):
         arms[arm] = {
             "n": len(rs),
             "goodput_mbps_median": round(median([r["tx"]["goodput_mbps"] for r in rs]), 2),
+            "lat_p50_ms_median": round(median([r["tx"].get("lat_p50_ms", 0) for r in rs]), 2),
+            "lat_p95_ms_median": round(median([r["tx"].get("lat_p95_ms", 0) for r in rs]), 2),
             "lat_p99_ms_median": round(median([r["tx"]["lat_p99_ms"] for r in rs]), 2),
             "retx_median": median([r["tx"]["retx"] for r in rs]),
             "wall_s_median": round(median([r["tx"]["wall_s"] for r in rs]), 3),
         }
     tol = max(0.25 * prof["rtt_ms"], 5.0)
+    # Calibration estimator (2026-12-18): median of post-warm-up samples,
+    # SAME tolerance as the old mean -- a one-off transient (ARP/qdisc
+    # settle) must not invalidate, and a systematically misapplied delay
+    # still fails. Hard floor on received samples so a degenerate
+    # few-survivor median cannot pass. Legacy evidence without the
+    # median fields keeps the original mean check, unchanged.
+    if "ping_rtt_ms_median" in cal:
+        ping_ok = (cal.get("ping_samples_received", 0) >= 20
+                   and abs(cal["ping_rtt_ms_median"] - prof["rtt_ms"]) <= tol)
+    else:
+        ping_ok = abs(cal["ping_rtt_ms_avg"] - prof["rtt_ms"]) <= tol
     validity = {
-        "ping_rtt_within_tol": abs(cal["ping_rtt_ms_avg"] - prof["rtt_ms"]) <= tol,
+        "ping_rtt_within_tol": ping_ok,
         "qdisc_netem_present_both_egress": bool(cal["qdisc_netem_present"]),
         "all_runs_complete": bool(runs) and all(
             r["tx"]["complete"] == 1 and r["rx"]["complete"] == 1 for r in runs),
@@ -57,12 +70,42 @@ def evaluate(ev):
     ratio_p99 = a["lat_p99_ms_median"] / d["lat_p99_ms_median"] if d["lat_p99_ms_median"] else 0
     efficacy = {
         "goodput_ratio_aegis_over_direct": round(ratio_g, 3),
+        "lat_p50_ratio_aegis_over_direct": round(a["lat_p50_ms_median"] / d["lat_p50_ms_median"], 3) if d["lat_p50_ms_median"] else 0,
+        "lat_p95_ratio_aegis_over_direct": round(a["lat_p95_ms_median"] / d["lat_p95_ms_median"], 3) if d["lat_p95_ms_median"] else 0,
         "lat_p99_ratio_aegis_over_direct": round(ratio_p99, 3),
         "noninferior_goodput_ge_0.90": ratio_g >= 0.90,
         "noninferior_p99_le_1.10": ratio_p99 <= 1.10,
         "superior_goodput_gt_1.0": ratio_g > 1.0,
     }
     ev["arms"] = arms
+    _bytes = int(prof.get("bytes", 0)); _frame = int(prof.get("frame", 1200))
+    _frames = -(-_bytes // _frame) if _frame else 0
+    _pad = _frames * _frame - _bytes if _bytes else 0
+    ev["evidence_manifest"] = {
+        "schema": "evidence_manifest/v1",
+        "scope": "netem_veth_single_runner_not_wan",
+        "license_spdx": None,
+        "overhead": {
+            "unit": "bytes",
+            "payload_bytes": _bytes,
+            "frame_bytes": _frame,
+            "frames": _frames,
+            "framing_bytes_per_frame": 24,
+            "aead_tag_bytes_per_hop_frame": 16,
+            "padding_minimum": {
+                "policy": "pad_final_partial_frame_to_fixed_frame_bytes",
+                "status": "budget_declared_not_yet_in_wan_harness",
+                "padding_bytes": _pad,
+                "max_padding_bytes_per_flow": _frame - 1,
+                "padding_ratio_dimensionless": round(_pad / _bytes, 6) if _bytes else 0,
+                "budget_ratio_max_dimensionless": 0.01,
+                "within_budget": (_pad / _bytes <= 0.01) if _bytes else False,
+                "fingerprint_note": "fixed-size frames hide final-frame size only; timing/count fingerprint remains, no privacy claim",
+            },
+        },
+        "latency_unit": "ms",
+        "latency_percentiles_reported": [50, 95, 99],
+    }
     ev["gates"] = {
         "validity": validity,
         "validity_pass": all(validity.values()),
