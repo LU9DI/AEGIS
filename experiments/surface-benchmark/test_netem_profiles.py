@@ -21,12 +21,18 @@ for arm in ("aegis_fast", "aegis_shielded", "aegis_streaming"):
     assert ARMS[arm]["hops"] == 3 and ARMS[arm]["sacrifices"]
 assert ARMS["aegis_shielded"]["wire_ratio"] >= 2.0
 assert ARMS["aegis_streaming"]["wire_ratio"] <= 1.20
-# Pre-fixed gate outcome is recorded as-is (negative publishable):
-# Fast 1KiB passes N2 p5, 256KiB fails it; Shielded/Streaming pass theirs.
+# Fast256 correction preregistered 2026-12-18 (docs/NETEM-FAST256-
+# CORRECTION-20261218.md): wire derived from real framing + <=1%
+# padding budget, shaping window <=0.5ms, gate unchanged 0.95.
+# Prior negative 0.9386 stays in the previous doc/manifest.
+fast256 = cells["N2_wan_declared/262144B"]["aegis_fast"]
+assert ARMS["aegis_fast"]["padding_budget_ratio"] <= 0.01
+assert ARMS["aegis_fast"]["shaping_ms"][1] <= 0.5
+assert fast256["wire_ratio"] <= 1.02, fast256["wire_ratio"]
 assert cells["N2_wan_declared/1024B"]["aegis_fast"]["latency_ratio_vs_surface"]["p5"] >= 0.95
-assert cells["N2_wan_declared/262144B"]["aegis_fast"]["latency_ratio_vs_surface"]["p5"] < 0.95
-assert m["gates"]["simulation_verdict"] == "FAIL_SIMULATION"
-assert len(m["gates"]["failed"]) == 1 and "262144" in m["gates"]["failed"][0]
+assert fast256["latency_ratio_vs_surface"]["p5"] >= 0.95, fast256
+assert m["gates"]["simulation_verdict"] == "PASS_SIMULATION_ONLY"
+assert m["gates"]["failed"] == []
 assert m["gates"]["external_claim_verdict"] == "BLOCKED"
 # Shielded/Streaming declared costs land in their preregistered bands.
 sh = cells["N2_wan_declared/1024B"]["aegis_shielded"]
@@ -48,7 +54,7 @@ wan = build_manifest(cells, "b" * 40, dirty=False); wan["scope"] = "wan_paired"
 assert validate_manifest(wan)[2] == "PASS_WITH_RESTRICTIONS"
 # Committed evidence matches a fresh deterministic run (metrics+gates).
 committed = json.loads((Path(__file__).parent /
-                        "netem-three-profiles-simulation-20261218.json").read_text())
+                        "netem-fast256-correction-20261218.json").read_text())
 assert committed["metrics"] == cells and committed["gates"] == m["gates"]
 assert validate_manifest(committed)[0]
 print("PASS netem_profiles deterministic simulation + manifest caps")

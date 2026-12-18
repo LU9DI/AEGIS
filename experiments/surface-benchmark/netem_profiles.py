@@ -41,9 +41,16 @@ ARMS = {
                 "route_overhead_ms": 60.0, "proc_ms_256kib": 6.0,
                 "recovery_rtt_factor": 2.0,
                 "sacrifices": "latency (declared model, NOT measured Tor)"},
-    "aegis_fast": {"hops": 3, "wire_ratio": 1.10,
+    # Fast correction preregistered 2026-12-18
+    # (docs/NETEM-FAST256-CORRECTION-20261218.md): wire derived from
+    # real framing (hdr12+tag16 per 128KiB chunk) + <=1% light
+    # anti-WF padding budget; shaping release window <=0.5ms.
+    # Route 2ms and proc 1.45ms (worst loopback p95) unchanged.
+    "aegis_fast": {"hops": 3, "wire_ratio": None,  # derived, see wire_bytes
+                "padding_budget_ratio": 0.01, "frame_overhead_bytes": 28,
+                "frame_chunk_bytes": 131072,
                 "route_overhead_ms": 2.0, "proc_ms_256kib": 1.45,
-                "recovery_rtt_factor": 0.25, "shaping_ms": (0.0, 2.0),
+                "recovery_rtt_factor": 0.25, "shaping_ms": (0.0, 0.5),
                 "sacrifices": "strong anonymity / temporal-correlation resistance"},
     "aegis_shielded": {"hops": 3, "wire_ratio": 2.25,
                 "route_overhead_ms": 2.0, "proc_ms_256kib": 1.45,
@@ -79,7 +86,12 @@ class Rng:
 def wire_bytes(arm, payload):
     if arm == "tor_reference_model":  # 512B cells, 498B usable (declared)
         return math.ceil(payload / 498) * 512
-    return payload * ARMS[arm]["wire_ratio"]
+    p = ARMS[arm]
+    if p["wire_ratio"] is None:  # Fast: derived framing + padding budget
+        chunks = max(1, math.ceil(payload / p["frame_chunk_bytes"]))
+        return payload * (1 + p["padding_budget_ratio"]) \
+            + chunks * p["frame_overhead_bytes"]
+    return payload * p["wire_ratio"]
 
 def sample(arm, scen, payload, common, rng):
     """One paired sample. `common` carries shared jitter/loss draws so
@@ -180,13 +192,14 @@ def bottleneck(cells):
         surf = cells[f"N2_wan_declared/{payload}B"]["surface"]["latency_ms"]["p50"]
         fast = cells[f"N2_wan_declared/{payload}B"]["aegis_fast"]
         serial_surf = payload * 8 / (SCENARIOS["N2_wan_declared"]["rate_mbit"] * 1e6) * 1000
-        fixed = 2.0 + 1.45 * payload / 262144 + 1.0  # route+proc+shaping median
+        fixed = 2.0 + 1.45 * payload / 262144 + 0.25  # route+proc+shaping median
         budget = surf * (1 / 0.95 - 1)
         out[f"N2/{payload}B"] = {
             "surface_p50_ms": surf, "fast_p50_ms": fast["latency_ms"]["p50"],
             "added_budget_ms_for_0.95_at_p50": round(budget, 3),
             "fixed_added_ms_route_proc_shaping": round(fixed, 3),
-            "serial_diff_ms_at_wire_1.10": round(0.10 * serial_surf, 3),
+            "serial_diff_ms_at_fast_wire": round(
+                (wire_bytes("aegis_fast", payload) / payload - 1) * serial_surf, 3),
             "max_wire_ratio_for_0.95_at_p50": round(
                 1 + (budget - fixed) / serial_surf, 4) if serial_surf else None,
             "surface_p5_ms": cells[f"N2_wan_declared/{payload}B"]["surface"]["latency_ms"]["p5"],
