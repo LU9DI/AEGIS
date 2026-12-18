@@ -16,6 +16,7 @@ from anonlab.pir_rpc import (
     PirRpcError,
     retrieve_two_server_pir_rpc,
     _REQUEST_DOMAIN,
+    _tls_spki_sha256,
     _pack_transport_envelope,
     _verify_transport_envelope,
 )
@@ -157,6 +158,76 @@ class PirRpcTlsTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TLS 1.2+ encrypted", result.transport)
         self.assertIsNone(endpoints[0].shared_key)
         self.assertEqual(result.server_ids, ("replica-a", "replica-b"))
+
+    async def test_same_tls_identity_at_both_replicas_rejected_before_any_mask(self):
+        # Adversarial: distinct server IDs, ports and verified hostnames, but
+        # one operator presents the same certificate/key at both replicas.
+        # Accepting would hand that operator both masks, whose XOR reveals
+        # the selected index, so retrieval must fail before any mask is sent.
+        self.server_a = await AuthenticatedPirRpcServer(
+            self.records, server_id="replica-a", ssl_context=self.server_context_a
+        ).start()
+        same_identity_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        same_identity_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        same_identity_context.load_cert_chain(*(str(value) for value in self.cert_paths["a"]))
+        self.server_b = await AuthenticatedPirRpcServer(
+            self.records, server_id="replica-b", ssl_context=same_identity_context
+        ).start()
+        endpoints = (
+            PirRpcEndpoint("replica-a", "127.0.0.1", self.server_a.port,
+                           ssl_context=self.client_context, server_hostname="replica-a.test"),
+            # IP SAN on the same certificate verifies under a distinct name.
+            PirRpcEndpoint("replica-b", "127.0.0.1", self.server_b.port,
+                           ssl_context=self.client_context, server_hostname="127.0.0.1"),
+        )
+        with self.assertRaisesRegex(ValueError, "distinct TLS identities"):
+            await retrieve_two_server_pir_rpc(endpoints, len(self.records), 11, record_bytes=3, timeout_seconds=2)
+        self.assertEqual(self.server_a.aggregate_stats["requests_accepted"], 0)
+        self.assertEqual(self.server_b.aggregate_stats["requests_accepted"], 0)
+
+    async def test_same_tls_hostname_rejected_before_connecting(self):
+        endpoints = await self._start_servers()
+        aliased = (
+            endpoints[0],
+            PirRpcEndpoint("replica-b", "127.0.0.1", endpoints[1].port,
+                           ssl_context=self.client_context, server_hostname="Replica-A.test."),
+        )
+        with self.assertRaisesRegex(ValueError, "distinct TLS identities"):
+            await retrieve_two_server_pir_rpc(aliased, len(self.records), 11, record_bytes=3, timeout_seconds=2)
+        self.assertEqual(self.server_a.aggregate_stats["requests_accepted"], 0)
+        self.assertEqual(self.server_b.aggregate_stats["requests_accepted"], 0)
+
+    async def test_opt_in_spki_pin_accepts_match_and_rejects_mismatch_before_mask(self):
+        endpoints = await self._start_servers()
+        pin_a = _tls_spki_sha256(ssl.PEM_cert_to_DER_cert(self.cert_paths["a"][0].read_text()))
+        pin_b = _tls_spki_sha256(ssl.PEM_cert_to_DER_cert(self.cert_paths["b"][0].read_text()))
+        self.assertNotEqual(pin_a, pin_b)
+        pinned = (
+            PirRpcEndpoint("replica-a", "127.0.0.1", endpoints[0].port,
+                           ssl_context=self.client_context, server_hostname="replica-a.test",
+                           tls_spki_sha256=pin_a),
+            PirRpcEndpoint("replica-b", "127.0.0.1", endpoints[1].port,
+                           ssl_context=self.client_context, server_hostname="replica-b.test",
+                           tls_spki_sha256=pin_b),
+        )
+        result = await retrieve_two_server_pir_rpc(pinned, len(self.records), 3, record_bytes=3, timeout_seconds=2)
+        self.assertEqual(result.record, self.records[3])
+        wrong_pin = (
+            PirRpcEndpoint("replica-a", "127.0.0.1", endpoints[0].port,
+                           ssl_context=self.client_context, server_hostname="replica-a.test",
+                           tls_spki_sha256=pin_b),
+            pinned[1],
+        )
+        with self.assertRaisesRegex(PirRpcError, "SPKI pin"):
+            await retrieve_two_server_pir_rpc(wrong_pin, len(self.records), 3, record_bytes=3, timeout_seconds=2)
+        # Only the accepted retrieval sent masks.
+        self.assertEqual(self.server_a.aggregate_stats["requests_accepted"], 1)
+        self.assertEqual(self.server_b.aggregate_stats["requests_accepted"], 1)
+        with self.assertRaises(ValueError):
+            PirRpcEndpoint("replica-a", "127.0.0.1", endpoints[0].port,
+                           ssl_context=self.client_context, server_hostname="replica-a.test",
+                           tls_spki_sha256="not-a-digest")
+
 
     async def test_live_tls_certificate_rotation_changes_new_handshakes(self):
         endpoints = await self._start_servers()

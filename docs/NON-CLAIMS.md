@@ -29,7 +29,9 @@ the target under independent review.
 Privacy of the composed system (PIR + routing + cover/delay + directory +
 transport together) is **not proven**. Component results do not compose
 automatically: colluding PIR replicas can recover the requested index,
-traffic metadata is not hidden by PIR, and correlation, selective-failure
+traffic metadata is not hidden by PIR, distinct TLS certificate identities
+at the PIR replicas do not prove non-collusion or operational independence,
+and correlation, selective-failure
 (privacy-with-abort) and common-mode failures remain open. No claim of
 joint/composed privacy may be made until a composition argument and
 end-to-end evaluation against the declared adversary exist.
