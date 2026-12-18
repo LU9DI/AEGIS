@@ -72,6 +72,17 @@ The remaining blockers are tracked explicitly:
 
 The CI workflow runs on every push to `main`, pull requests, and manual dispatch. It validates archive checksums, extracts the recovered snapshot, applies the explicit remote-PIR safety overlay, installs the package, checks dependencies and console scripts, compiles code, and runs the complete test suite against both the recovered snapshot and the checked-out source. Check the latest [GitHub Actions runs](https://github.com/LU9DI/AEGIS/actions) for the current result.
 
+## Product ideas (2026-12-18)
+
+[Consolidated product ideas](docs/PRODUCT-IDEAS-2026-12-18.md) record the
+design decisions for domains without KYC (short names only on Pro, expiry
+by inactivity, light proof-of-work at creation, blind-token payment and
+revocation for abuse), the integrated-but-isolated workspace (thin Rust
+shell + system WebView, hibernation, explicit-action integration), the
+three explicit privacy profiles under the Das trilemma (Fast, Shielded,
+Streaming), separation of trust, and monetization/resilience. Design
+record only — not a claim of implementation or measured privacy/speed.
+
 ## Licensing status
 
 The project license decision is intentionally deferred until AEGIS reaches a release-ready state. No license is declared in package metadata at this stage. Before distribution, choose the intended license, add its complete text, and reconcile metadata and notices. Public visibility alone does not grant reuse rights. Removing the current metadata does not retroactively change earlier commits, releases, or rights that may already have been granted.
