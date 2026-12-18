@@ -48,3 +48,37 @@ class RouteProfilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CorridorPoolTransportTest(unittest.TestCase):
+    def test_corridor_and_randomized_below_ceiling(self):
+        import random
+        from route_profiles import select_route_randomized
+        hops = [Hop(f"h{i}", "sa-east-1", "BR", f"op{i}", 100 + i,
+                    0.5 + i * 0.1, latlon=(-23.5 + i * 0.1, -46.6))
+                for i in range(8)]
+        hops.append(Hop("far", "us", "US", "opx", 999, 0.1,
+                        latlon=(40.0, -74.0)))
+        r = select_route_randomized(hops, "sa-east-1", (-23.5, -46.6),
+                                    "speed", corridor_km=500,
+                                    rng=random.Random(7))
+        self.assertIsNotNone(r)
+        self.assertNotIn("far", [h.name for h in r["route"]])
+        self.assertLessEqual(r["est_route_rtt_ms"], 30)
+        self.assertGreater(r["candidates"], 1)
+
+    def test_reserve_pool_short_life(self):
+        from route_profiles import ReservePool
+        pool = ReservePool("balanced", reserve_ttl_s=15)
+        pool.add("c1", now=0.0); pool.add("c2", now=10.0)
+        self.assertEqual(pool.size(now=20.0), 1)
+        cid, limiter = pool.checkout(now=20.0)
+        self.assertEqual(cid, "c2")
+        self.assertIsNone(pool.checkout(now=20.0))
+
+    def test_transport_params_tlp_rack_bdp(self):
+        from route_profiles import transport_params
+        t = transport_params(rtt_ms=80, bandwidth_mbps=100)
+        self.assertEqual(t["tlp_probe_timeout_ms"], 160)
+        self.assertEqual(t["rack_reo_window_ms"], 20)
+        self.assertEqual(t["bdp_bytes"], 1000000)

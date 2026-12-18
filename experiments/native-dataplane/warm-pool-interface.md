@@ -28,3 +28,4 @@ semantics with `experiments/surface-benchmark/warm_dataplane.py`.
 - Route/profile layer: experiments/surface-benchmark/route_profiles.py
   (same-region selection, distinct operator+ASN fail-closed, circuit
   life/volume limits, speed/balanced/privacy declared tradeoffs).
+- Transport: persistent QUIC/UDP, TLP probe 2*SRTT, RACK reo window SRTT/4, buffers/flow-control sized to BDP (route_profiles.transport_params). Zero-copy: sendmsg/writev, reusable buffers, no per-frame allocation, no payload copy in relay hot path beyond kernel. Reserve pool short TTL, randomized anti-concentration route draw below latency ceiling inside geographic corridor.
