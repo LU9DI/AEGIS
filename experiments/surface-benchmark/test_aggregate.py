@@ -5,13 +5,13 @@ def recs(aegis_ms=104, aegis_mbps=96, err_every=0, n=40):
     out=[]
     for p in CRITICAL_PATHS:
         for i in range(n):
-            out.append(dict(path=p,surface_ms=100,aegis_ms=aegis_ms,surface_mbps=100,
+            out.append(dict(path=p,pair_id=f"{p}-{i}",baseline="direct_same_conditions",surface_ms=100,aegis_ms=aegis_ms,surface_mbps=100,
                             aegis_mbps=aegis_mbps,error=bool(err_every and i%err_every==0)))
     return out
 class T(unittest.TestCase):
     def test_synthetic_pass(self): self.assertEqual(evaluate(recs())["verdict"],"PASS")
     def test_slow_fails(self): self.assertEqual(evaluate(recs(aegis_ms=200))["verdict"],"FAIL")
-    def test_error_fails(self): self.assertEqual(evaluate(recs(err_every=2))["verdict"],"FAIL")
+    def test_error_fails(self): self.assertEqual(evaluate(recs(err_every=2,n=80))["verdict"],"FAIL")
     def test_missing_path_invalid(self):
         self.assertEqual(evaluate([r for r in recs() if r["path"]!="dns"])["verdict"],"INVALID")
     def test_small_n_invalid(self): self.assertEqual(evaluate(recs(n=10))["verdict"],"INVALID")
@@ -25,4 +25,24 @@ class T(unittest.TestCase):
         for bad in ({"aegis_p95_ms":math.nan},{"samples":True},{"error_rate":-1},
                     {"paths":list(CRITICAL_PATHS)+["dns"]},{"surface_mbps":0}):
             self.assertEqual(validate({**base,**bad})["verdict"],"INVALID",bad)
+
+    def test_rounding_cannot_pass(self):  # 0.94996 rounds to 0.95 but must FAIL
+        self.assertEqual(evaluate(recs(aegis_ms=100/0.94996,aegis_mbps=100))["verdict"],"FAIL")
+    def test_error_samples_do_not_inflate(self):  # fast errors excluded; good pairs slow
+        r=recs(aegis_ms=200,n=40)
+        for i,x in enumerate(r):
+            if i%40<1: x.update(error=True,aegis_ms=1,aegis_mbps=10000)
+        self.assertEqual(evaluate(r)["verdict"],"FAIL")
+    def test_duplicate_pair_invalid(self):
+        r=recs(); r[1]={**r[1],"pair_id":r[0]["pair_id"]}
+        self.assertEqual(evaluate(r)["verdict"],"INVALID")
+    def test_unpaired_baseline_invalid(self):
+        for bad in ({"baseline":"other"},{"pair_id":""},{"pair_id":None}):
+            r=recs(); r[0]={**r[0],**bad}
+            self.assertEqual(evaluate(r)["verdict"],"INVALID",bad)
+    def test_slow_tail_fails_p5(self):  # 10% very slow pairs: p5 catches tail
+        r=recs(n=40)
+        for i,x in enumerate(r):
+            if i%40<4: x["aegis_ms"]=1000
+        self.assertEqual(evaluate(r)["verdict"],"FAIL")
 if __name__=="__main__": unittest.main()
