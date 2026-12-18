@@ -68,7 +68,12 @@ apply_dir "$RXNS" veth-rx "$RATE_REV" "$DELAY_REV" "$JIT_REV" "$LOSS_REV" "$REOR
 ip netns exec "$TXNS" tc qdisc show dev veth-tx > "$WORK/qdisc-tx.txt"
 ip netns exec "$RXNS" tc qdisc show dev veth-rx > "$WORK/qdisc-rx.txt"
 cat "$WORK/qdisc-tx.txt" "$WORK/qdisc-rx.txt"
-ip netns exec "$TXNS" ping -c 20 -i 0.2 -W 2 10.99.0.2 > "$WORK/ping.txt" || true
+# Calibration ping: discard a warm-up burst first (neighbor/ARP
+# resolution + qdisc/tbf settle are one-off transients that skew a
+# 20-sample mean, worst on lossy-mobile), then 50 samples; the gate
+# checks the MEDIAN against the same pre-registered tolerance.
+ip netns exec "$TXNS" ping -c 5 -i 0.2 -W 2 10.99.0.2 > /dev/null 2>&1 || true
+ip netns exec "$TXNS" ping -c 50 -i 0.1 -W 2 10.99.0.2 > "$WORK/ping.txt" || true
 cat "$WORK/ping.txt"
 run_arm() { # block arm hops mode port
   ip netns exec "$RXNS" "$BIN" --role=rx --impair=off --transport=udp \
@@ -116,8 +121,10 @@ REORDER_FWD="$REORDER_FWD" REORDER_REV="$REORDER_REV" \
 BYTES="$BYTES" SEED="$SEED" AEGIS_HOPS="$AEGIS_HOPS" WORK="$WORK" python3 - <<'PY'
 import glob, json, os, re
 w = os.environ["WORK"]
+import statistics
 ping = open(f"{w}/ping.txt").read()
 m = re.search(r"rtt min/avg/max/mdev = [\d.]+/([\d.]+)/", ping)
+samples = [float(x) for x in re.findall(r"time[=<]([\d.]+) ms", ping)]
 runs = []
 for txf in sorted(glob.glob(f"{w}/run-*-tx.json")):
     mm = re.search(r"run-(\d+)-(\w+)-tx\.json$", txf)
@@ -141,6 +148,9 @@ ev = {
                 "rev_ack_rx_to_tx": {"rate_mbit": int(os.environ["RATE_REV"]), "delay_ms": int(os.environ["DELAY_REV"]),
                   "jitter_ms": int(os.environ["JIT_REV"]), "loss": os.environ["LOSS_REV"], "reorder_pct": int(os.environ["REORDER_REV"])}}},
   "calibration": {"ping_rtt_ms_avg": float(m.group(1)) if m else -1,
+                  "ping_rtt_ms_median": statistics.median(samples) if samples else -1,
+                  "ping_samples_received": len(samples),
+                  "ping_samples_sent": 50, "ping_warmup_discarded": 5,
                   "qdisc_netem_present": all("netem" in open(f"{w}/qdisc-{s}.txt").read() for s in ("tx", "rx")),
                   "qdisc_tx": open(f"{w}/qdisc-tx.txt").read(), "qdisc_rx": open(f"{w}/qdisc-rx.txt").read(),
                   "qdisc_tx_stats": open(f"{w}/qdisc-tx-stats.txt").read(),

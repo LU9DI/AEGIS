@@ -61,3 +61,22 @@ _e = evaluate(ev())["gates"]["efficacy"]
 assert _e["lat_p50_ratio_aegis_over_direct"] == 0.6
 assert _e["lat_p95_ratio_aegis_over_direct"] == 0.6
 print("PASS netem_veth_gate p50/p95/p99 + padding manifest units")
+
+# --- ping calibration transient (2026-12-18): median, same tolerance ---
+def ev_ping(avg, median, received):
+    e = ev(ping=avg)
+    e["calibration"].update(ping_rtt_ms_median=median,
+                            ping_samples_received=received)
+    return e
+
+# one-off transient skews mean to 120 but median is on-target: valid
+assert evaluate(ev_ping(120.0, 61.0, 37))["gates"]["validity_pass"]
+# systematically misapplied delay: median off-target still invalid
+assert not evaluate(ev_ping(120.0, 120.0, 37))["gates"]["validity_pass"]
+# degenerate few-survivor median cannot pass
+assert not evaluate(ev_ping(61.0, 61.0, 10))["gates"]["validity_pass"]
+# efficacy thresholds untouched by the calibration fix
+neg_ping = evaluate({**ev_ping(120.0, 61.0, 37),
+                     "runs": ev(aegis_g=10.0)["runs"]})["gates"]
+assert neg_ping["validity_pass"] and not neg_ping["efficacy_pass"]
+print("PASS netem_veth_gate ping median transient, efficacy unchanged")

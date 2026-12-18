@@ -131,3 +131,17 @@ mínimo anti-fingerprint declarado: pad do frame final parcial até
 status honesto `budget_declared_not_yet_in_wan_harness` — frame fixo
 esconde só o tamanho do frame final, fingerprint de timing/contagem
 permanece, sem claim de privacidade. Negativo publicável como está.
+
+**Emenda validade ping (2026-12-18, matriz PR #246):** `lossy-mobile`
+inválido por ping médio fora da tolerância com os demais perfis
+verdes — transiente inicial (resolução ARP/vizinho + assentamento
+qdisc/tbf) infla a média de 20 amostras, pior sob gemodel. Correção
+de estimador, **sem afrouxar tolerância nem eficácia**: warm-up de 5
+pings descartado, calibração com 50 amostras, gate confere a
+**mediana** contra a mesma tolerância ±25% (ou ±5 ms) e exige ≥20
+amostras recebidas (mediana degenerada de poucos sobreviventes não
+passa). Delay sistematicamente mal aplicado segue inválido;
+evidência antiga sem campos de mediana mantém a checagem por média
+original. Eficácia intacta: goodput ≥0,90 e p99 ≤1,10. Rerun da
+matriz de 5 perfis exigido; merge só com tudo verde. Sem claim
+WAN/95%/ZK.

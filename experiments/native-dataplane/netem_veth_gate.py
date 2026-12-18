@@ -45,8 +45,19 @@ def evaluate(ev):
             "wall_s_median": round(median([r["tx"]["wall_s"] for r in rs]), 3),
         }
     tol = max(0.25 * prof["rtt_ms"], 5.0)
+    # Calibration estimator (2026-12-18): median of post-warm-up samples,
+    # SAME tolerance as the old mean -- a one-off transient (ARP/qdisc
+    # settle) must not invalidate, and a systematically misapplied delay
+    # still fails. Hard floor on received samples so a degenerate
+    # few-survivor median cannot pass. Legacy evidence without the
+    # median fields keeps the original mean check, unchanged.
+    if "ping_rtt_ms_median" in cal:
+        ping_ok = (cal.get("ping_samples_received", 0) >= 20
+                   and abs(cal["ping_rtt_ms_median"] - prof["rtt_ms"]) <= tol)
+    else:
+        ping_ok = abs(cal["ping_rtt_ms_avg"] - prof["rtt_ms"]) <= tol
     validity = {
-        "ping_rtt_within_tol": abs(cal["ping_rtt_ms_avg"] - prof["rtt_ms"]) <= tol,
+        "ping_rtt_within_tol": ping_ok,
         "qdisc_netem_present_both_egress": bool(cal["qdisc_netem_present"]),
         "all_runs_complete": bool(runs) and all(
             r["tx"]["complete"] == 1 and r["rx"]["complete"] == 1 for r in runs),
