@@ -34,6 +34,26 @@ homoglyph warning, opt-in community reputation lists with no central
 censorship, premium short names under differentiated rules, anonymous
 payment and mainly anonymous donations.
 
+## Humanity, exit nodes, and internal domains without clearnet
+
+- **Blind tokens (Privacy Pass) to prove human, not identity.** Rate-limit
+  and anti-abuse checks use unlinkable blind-signed tokens: the issuer
+  cannot link issuance to redemption, so proving "a human, within quota"
+  never becomes proving *who*. Same mechanism unlinks Pro payment from
+  the domains it pays for.
+- **Clean, distributed exit nodes, anti-abuse by design.** Exits are
+  spread across independent operators/jurisdictions, selected under a
+  latency ceiling with anti-concentration randomization; abuse is fought
+  with per-circuit lifetime/volume limits, revocation, and reputation
+  lists (opt-in, no central censorship) — not by logging users or
+  requiring identity at the exit.
+- **Internal domains never touch clearnet, and never see a captcha.**
+  AEGIS-internal names resolve and connect inside the network (signed
+  local snapshot / PIR directory); there is no clearnet DNS lookup, no
+  third-party captcha, and no "prove you are human" wall from an outside
+  provider. Anti-abuse inside is proof-of-work, blind tokens, and
+  inactivity expiry — all local, none collecting personal data.
+
 ## Workspace: integrated on screen, isolated inside
 
 Apps may look like one workspace to the user, but underneath they stay
