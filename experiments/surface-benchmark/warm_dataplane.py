@@ -11,9 +11,12 @@ in experiments/native-dataplane/warm-pool-interface.md.
 
 Honest targets, fixed before running:
   * warm paired overhead (aegis_ms - surface_ms) p95 <= 1.5 ms per size;
-  * warm aegis p99 < 45 ms per size (kill the cold tail);
+  * warm aegis p99 < 45 ms per size (absolute loopback ceiling only;
+    NOT a 95%-of-surface tail claim -- see docs/WAN-METRIC-AUDIT-20261218.md);
   * ratio >= 0.95 ONLY under the declared WAN model RTT=80 ms added to
-    both sides: ratio_model = (80+surface)/(80+aegis), p5 per size.
+    both sides: ratio_model = (80+surface)/(80+aegis), p5 per size,
+    warm cells only (cold excluded from this gate). Equal addition
+    assumes zero detour vs direct; model arithmetic, not WAN measurement.
     Loopback ratio is reported but can never pass the 95 gate.
 Sizes 64B/1KiB/32KiB/256KiB, cold n>=30, warm n>=60, interleaved order,
 5 warmup pairs discarded. Report p50/p95/p99 absolute + paired overhead
