@@ -1,0 +1,27 @@
+# Native warm-pool dataplane interface (prepared 2026-12-18)
+
+Reference: `warm_pool_bench.c` (this directory), wire-compatible in
+semantics with `experiments/surface-benchmark/warm_dataplane.py`.
+
+## Contract for the production native arm
+- Frame: `hdr(len u32 BE, seq u64 BE) || payload || tag16`;
+  tag = HMAC-SHA256(hop_key, hdr||payload)[:16] in the bench; production
+  must use reviewed AEAD (compact_framing.py design), same fail-closed
+  rule: bad length/tag/replay closes the connection, nothing forwarded,
+  no partial delivery.
+- Sockets: TCP_NODELAY, 256 KiB SO_RCVBUF/SO_SNDBUF, one writev per
+  frame, reusable buffers, no per-frame allocation in the hot path.
+- Pooling: persistent circuit connections reused across requests.
+  Correlation risk declared: reuse links requests by timing/size/volume
+  at guard+exit. Production must bound it (rotation budget by
+  requests/bytes/time, padding, mixing) before any privacy claim;
+  bench implements none of those mitigations.
+- Relay: synchronous request/response per connection in the bench
+  (kills pump-thread tail); production event loop must preserve the
+  no-extra-wakeup property and per-hop timestamp instrumentation
+  (recv+verify, retag+send) behind a compile/runtime flag.
+- Measured on 4 shared vCPU loopback: chunking 16/64 KiB hurt vs one
+  256 KiB frame; do not reintroduce chunking without re-measuring.
+- Targets (preregistered): warm overhead p95 <= 1.5 ms, warm p99
+  < 45 ms, ratio >= 0.95 only under declared WAN RTT 80 ms model.
+  Loopback numbers never pass the 95 gate; real WAN paired run required.
