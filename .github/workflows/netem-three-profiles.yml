@@ -1,0 +1,96 @@
+# READY-TO-MOVE: place at .github/workflows/netem-three-profiles.yml
+# (workflow push returned 403 from the GitHub integration, 2026-12-18).
+# Fast/Shielded/Streaming vs surface/Tor-reference (preregistered in
+# docs/NETEM-THREE-PROFILES-20261218.md). Simulation job: deterministic
+# model + evidence_manifest/v1, validity hard, efficacy reported
+# (negative result publishable, does not redden CI). Netem job: real
+# tc netem veth pair on the ephemeral runner, AEGIS_HOPS=3 approximates
+# the Fast dataplane vs direct surface; Shielded/Streaming netem arms
+# and measured Tor stay BLOCKED (no shaping in harness, no external
+# network/cost). Netem on one runner != WAN; no 95%/Tor/ZK claim.
+name: Netem three profiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Netem impairment profile (veth pair)
+        required: true
+        default: burst-jitter-reorder
+        type: choice
+        options:
+          - burst-jitter-reorder
+          - reorder-heavy
+          - lossy-mobile
+          - asym-ack-throttled
+          - asym-rev-loss-jitter
+  pull_request:
+    paths:
+      - ".github/workflows/netem-three-profiles.yml"
+      - "docs/NETEM-THREE-PROFILES-20261218.md"
+      - "experiments/surface-benchmark/netem_profiles.py"
+      - "experiments/surface-benchmark/test_netem_profiles.py"
+      - "experiments/surface-benchmark/netem-three-profiles-simulation-20261218.json"
+      - "experiments/native-dataplane/netem_veth_pair.sh"
+      - "experiments/native-dataplane/netem_veth_gate.py"
+      - "experiments/native-dataplane/wan_harness.c"
+permissions:
+  contents: read
+concurrency:
+  group: netem-three-profiles-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  simulation:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Deterministic simulation + manifest tests
+        run: python3 experiments/surface-benchmark/test_netem_profiles.py
+      - name: Generate evidence_manifest/v1 for this commit
+        run: >-
+          python3 experiments/surface-benchmark/netem_profiles.py
+          --commit-sha "${{ github.sha }}" --clean
+          --out netem-three-profiles-manifest.json
+      - name: Upload manifest artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: netem-three-profiles-manifest-${{ github.run_id }}
+          path: netem-three-profiles-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+  netem-fast-veth:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build wan_harness
+        working-directory: experiments/native-dataplane
+        run: cc -O2 -o wan_harness wan_harness.c -lcrypto -lpthread -lm
+      - name: Dry-run profile + hops check (no root needed)
+        run: >-
+          NETEM_VETH_DRY_RUN=1 AEGIS_HOPS=3
+          bash experiments/native-dataplane/netem_veth_pair.sh
+          "${{ inputs.profile || 'burst-jitter-reorder' }}"
+      - name: Run paired surface vs AEGIS Fast (hops=3) under tc netem
+        run: >-
+          sudo WAN_HARNESS="$PWD/experiments/native-dataplane/wan_harness"
+          AEGIS_HOPS=3 NETEM_REPS=2 NETEM_BYTES=1048576
+          bash experiments/native-dataplane/netem_veth_pair.sh
+          "${{ inputs.profile || 'burst-jitter-reorder' }}"
+          "netem-fast-veth.json"
+      - name: Upload netem evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: netem-fast-veth-${{ github.run_id }}
+          path: netem-fast-veth.json
+          if-no-files-found: error
+          retention-days: 14
