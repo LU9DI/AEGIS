@@ -53,3 +53,45 @@
 - ASNs declarados distintos >=3 para claim "3 ASN"; operadores entry!=exit
   exigido para qualquer claim acima de pass-with-restrictions (hoje: não).
 - Ratio surface/AEGIS reportado sem gate 0,95 neste transporte mailbox.
+
+## Coleta run 50397219833 (2026-12-19, rodada 34)
+- Único run do workflow até a coleta: `workflow_dispatch` 2026-12-18T22:00:08Z
+  (19:00 BRT), head `4889c03` (pré-PR #251), conclusão `success`, 8m15s,
+  3 jobs (client 1m18s; middle/exit ~8min), artefato `aegis-wan-manifest`
+  568 B, sha256 `4656e1a71536663b542c23e82bc9b88a843a61ee41f6205b3018c4c9d85885e0`.
+- Inferível do código+exit 0 (pipefail): 30/30 probes AEGIS, erros 0, perda 0.
+  p50/p95 estavam só dentro do artefato; download de artefato/log exige auth
+  (401/403 sem token), então os números não são coletáveis publicamente.
+- Manifesto da época não tinha p99/goodput/perdas (entraram no PR #251,
+  `6c2b78f`, ainda sem run WAN que os exercite). ASNs/operadores são inputs
+  declarados (`8075,<render>,8075` / `actions,render,actions`), não medidos;
+  distintos declarados = 2 se Render != 8075. Entry/exit/middle todos Actions.
+- Correção: cliente publica o manifesto no `GITHUB_STEP_SUMMARY` (visível na
+  página pública do run), manifesto ganha `samples`, método de percentil
+  (n=30: p99=máximo), `goodputNote` pacing-limited e non-claim da chave
+  compartilhada com o middle. Sem claim anonimato/ZK/95%.
+
+## Rodada 35 (2026-12-19): auditoria do manifesto + controles negativos locais
+- Sem artefato local da run 50397219833 no repo; números WAN seguem não coletados
+  (não inventar). Auditoria de `b651cdd` + controles negativos pré-correção
+  (loopback): `--probes=0` saía 0 com manifesto nulo; 1 célula indecifrável na
+  fila do cliente derrubava 3/3 probes (cascata de seq-mismatch); 1 célula
+  indecifrável matava o processo exit; p50 loopback 207,9ms (n=5) por
+  quantização de polling (poll curto de 25ms clampado a 100ms no hub, 2 saltos).
+- Correções: validação de probes/intervalo/timeout (exit 2); cliente descarta
+  célula indecifrável (`discardedInvalid`) e resposta atrasada (`discardedStale`)
+  e segue esperando até `--probe-timeout-ms` (default 30s, poll limitado ao
+  prazo restante); exit descarta célula ruim e continua; middle com loops
+  long-poll independentes por direção (5s) e hub com check de 5ms; filas
+  escopadas por run (`GITHUB_RUN_ID` ou `--run-id`) contra célula velha de run
+  anterior no hub persistente; percentil nearest-rank `ceil(p*n)` (n=30:
+  p50=15º, p95=29º, p99=máx); falha ao publicar no `GITHUB_STEP_SUMMARY` agora
+  avisa em stderr em vez de silenciar.
+- Teste `experiments/wan-r0/test-manifest.mjs` virou 4 fases: feliz (15 probes,
+  p50/p95/p99 ordenados, goodput>0, perdas 0, summary publicado), perda total
+  sem middle/exit do run-id (exit 1, perdas 2/2=1, percentis/ratio nulos,
+  goodput AEGIS 0, surface 2/2), lixo nas filas exit+cliente (descartado,
+  3/3 ok, exit vivo) e `--probes=0` rejeitado. Loopback pós-correção (host
+  compartilhado, jitter domina a cauda; sem gate absoluto): n=30 p50 19,6ms,
+  p95 99,0ms, p99 200,6ms, surface p50 1,9ms, perdas 0, goodput pacing-limited
+  0,655 Mbit/s. Não é medida WAN nem claim 95%/anonimato/ZK.

@@ -44,7 +44,7 @@ export const server = http.createServer(async (req, res) => {
     while (Date.now() < deadline) {
       const q = queues.get(role) || [];
       if (q.length) return send(res, 200, {cell: q.shift()});
-      await new Promise(r => setTimeout(r, 25)); // simple check loop: no waiter races
+      await new Promise(r => setTimeout(r, 5)); // simple check loop: no waiter races; 5ms bounds per-hop poll quantization
     }
     return send(res, 200, {cell:null});
   }
