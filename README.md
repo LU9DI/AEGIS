@@ -83,6 +83,21 @@ three explicit privacy profiles under the Das trilemma (Fast, Shielded,
 Streaming), separation of trust, and monetization/resilience. Design
 record only — not a claim of implementation or measured privacy/speed.
 
+## Test-speed funnel protocol
+
+[docs/TEST-SPEED-FUNNEL.md](docs/TEST-SPEED-FUNNEL.md) records the staged
+test funnel (smoke → triage → multi-seed sim gate → netem → WAN) used to
+spend expensive stages only on surviving candidates. The mechanisms live
+in `src/anonlab/test_speed_funnel.py` with tests in
+`tests/test_test_speed_funnel.py`. Hard rule, validated fail-closed:
+triage seeds are pre-registered and disjoint from gate seeds — a seed
+used to iterate or triage a candidate never reappears in the final gate,
+and any overlap or duplicate is rejected rather than repaired. Triage
+never approves a gate, early stopping is futility-only, and latency
+measurements are never cache-reused as evidence. This is test
+infrastructure only: it makes no WAN, speed-ratio, privacy, or ZK claim,
+and it is not yet wired into the existing gate runners.
+
 ## Licensing status
 
 The project license decision is intentionally deferred until AEGIS reaches a release-ready state. No license is declared in package metadata at this stage. Before distribution, choose the intended license, add its complete text, and reconcile metadata and notices. Public visibility alone does not grant reuse rights. Removing the current metadata does not retroactively change earlier commits, releases, or rights that may already have been granted.
