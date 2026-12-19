@@ -1,0 +1,76 @@
+{
+  "model": "virtual-clock constant-rate + quantized total, exact enumeration, uniform prior over volume classes",
+  "classes_real_cells": [
+    16,
+    64,
+    128,
+    256
+  ],
+  "policy": {
+    "cell_wire": 1024,
+    "cells_per_tick": 64,
+    "quantum_cells": 128,
+    "min_cells": 128
+  },
+  "arms": {
+    "A_unshaped": {
+      "observed_totals_cells": [
+        16,
+        64,
+        128,
+        256
+      ],
+      "identification_accuracy": 1.0,
+      "aggregate_wire_over_real": 1.0,
+      "duration_ticks": [
+        1,
+        1,
+        2,
+        4
+      ]
+    },
+    "B_fixed_size_only": {
+      "observed_totals_cells": [
+        16,
+        64,
+        128,
+        256
+      ],
+      "identification_accuracy": 1.0,
+      "aggregate_wire_over_real": 1.0,
+      "duration_ticks": [
+        1,
+        1,
+        2,
+        4
+      ]
+    },
+    "C_constant_rate_quantized": {
+      "observed_totals_cells": [
+        128,
+        128,
+        128,
+        256
+      ],
+      "identification_accuracy": 0.5,
+      "aggregate_wire_over_real": 1.37931,
+      "duration_ticks": [
+        2,
+        2,
+        2,
+        4
+      ]
+    }
+  },
+  "prereg_thresholds": {
+    "positive_control_valid": true,
+    "accuracy_le_0.500": true,
+    "aggregate_overhead_le_1.50": true,
+    "pass": true
+  },
+  "non_claims": [
+    "opt-in model, not wired into dataplane",
+    "no WAN/95%/>=Tor/ZK claim",
+    "volume granularity above quantum still leaks"
+  ]
+}
