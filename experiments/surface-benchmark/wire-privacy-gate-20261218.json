@@ -1,0 +1,50 @@
+{
+  "schema": "evidence_manifest/v1",
+  "scope": "deterministic_size_leakage_classifier_not_wan_not_measured_tor",
+  "license_spdx": null,
+  "cost": {
+    "mode": "zero",
+    "actual_cost_usd": 0
+  },
+  "seeds": [
+    20261218
+  ],
+  "config": {
+    "sites": 20,
+    "visits_per_site": 50,
+    "jitter": "+-2%",
+    "observer": "total wire bytes only"
+  },
+  "metrics": {
+    "fast_10102": {
+      "classifier_accuracy": 1.0,
+      "mean_wire_ratio": 1.0109
+    },
+    "tor_cells": {
+      "classifier_accuracy": 1.0,
+      "mean_wire_ratio": 1.0117
+    },
+    "fixed_cell": {
+      "classifier_accuracy": 0.927,
+      "mean_wire_ratio": 1.0627
+    },
+    "shielded": {
+      "classifier_accuracy": 0.776,
+      "mean_wire_ratio": 2.8811
+    }
+  },
+  "gates": {
+    "fast_strong_size_privacy": false,
+    "tor_cells_strong_size_privacy": false,
+    "fast_no_worse_than_tor_cells_size": true,
+    "fast_padding_ambiguity_band_ge_1_10": false,
+    "fast_declared_sacrifice_only": true,
+    "wan_mailbox_fixed_cell_separate": true
+  },
+  "verdict": "FAIL_STRONG_SIZE_PRIVACY_ALL_ARMS_FAST_NOT_WORSE_THAN_TOR_CELLS",
+  "non_claims": [
+    "tor_cells is size quantization model, not Tor",
+    "timing/count leakage not modelled here",
+    "no WAN/95%/anonymity/ZK claim"
+  ]
+}

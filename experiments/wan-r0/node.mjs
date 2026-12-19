@@ -40,13 +40,12 @@ if (role === 'middle') { // opaque forward client->exit and exit->client, consta
     const {seq, payload} = open(Buffer.from(c,'base64')); // AEAD verify fail-closed (throws)
     await post('/cell', {to:'middle-back', cell: seal(seq, payload).toString('base64')}); }
 } else {
-  const rtts = [], surface = []; let errors = 0;
+  const rtts = [], surface = []; let errors = 0, surfaceErrors = 0; const tStart = performance.now();
   for (let seq = 0; seq < probes; seq++) {
     const payload = Buffer.from(JSON.stringify({seq, t:Date.now(), pad:'x'.repeat(256)}));
     const cell = seal(seq, payload);
     const s0 = performance.now(); // surface: direct padded echo at hub
-    await post('/echo', {cell: cell.toString('base64')}).catch(()=>{});
-    surface.push(performance.now()-s0);
+    try { await post('/echo', {cell: cell.toString('base64')}); surface.push(performance.now()-s0); } catch { surfaceErrors++; }
     const t0 = performance.now();
     try { await post('/cell', {to:'middle-fwd', cell: cell.toString('base64')});
       let got = null; const deadline = Date.now()+30000;
@@ -57,11 +56,19 @@ if (role === 'middle') { // opaque forward client->exit and exit->client, consta
     } catch (e) { errors++; console.error('probe', seq, e.message); }
     await new Promise(r=>setTimeout(r, intervalMs)); // constant-rate pacing (padding in time)
   }
-  const manifest = {schema:'aegis-wan-r0/v1', role, probes, errors,
-    cellBytes: CELL, padding:'fixed-size+constant-rate',
-    aegisRttMs:{p50:pct(rtts,.5), p95:pct(rtts,.95)},
-    surfaceRttMs:{p50:pct(surface,.5), p95:pct(surface,.95)},
+  const elapsedS = (performance.now()-tStart)/1000;
+  const goodput = n => elapsedS ? (n*CELL*8/elapsedS/1e6) : 0; // Mbit/s delivered cells
+  const manifest = {schema:'evidence_manifest/v1', scope:'aegis-wan-r0/v1',
+    commitSha: process.env.GITHUB_SHA || null, dirty: process.env.GITHUB_SHA ? false : null,
+    license_spdx: null, role, probes, errors,
+    losses:{aegisLostProbes: probes-rtts.length, aegisLossRatio: probes?(probes-rtts.length)/probes:null,
+      surfaceLostProbes: surfaceErrors, surfaceLossRatio: probes?surfaceErrors/probes:null},
+    cellBytes: CELL, padding:'fixed-size+constant-rate', elapsedS,
+    aegisRttMs:{p50:pct(rtts,.5), p95:pct(rtts,.95), p99:pct(rtts,.99)},
+    surfaceRttMs:{p50:pct(surface,.5), p95:pct(surface,.95), p99:pct(surface,.99)},
     ratioP50: pct(surface,.5)/pct(rtts,.5),
+    goodputMbps:{aegis:goodput(rtts.length), surface:goodput(surface.length)},
+    goodput_ratio: surface.length ? rtts.length/surface.length : null,
     operators: arg('operators','actions,render,actions').split(','),
     asnsDeclared: arg('asns','').split(',').filter(Boolean),
     distinctAsnsDeclared: new Set(arg('asns','').split(',').filter(Boolean)).size,
