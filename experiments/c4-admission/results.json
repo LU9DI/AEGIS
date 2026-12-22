@@ -1,0 +1,184 @@
+{
+  "criterion": "CRITERIO.md + CRITERIO-FOLLOWUP2.md (both pre-declared 2026-12-22)",
+  "model": {
+    "cell_B": 1024,
+    "tick_ms": 4.096,
+    "cap_bulk": 128,
+    "cap_inter": 16,
+    "token_rate": 150.0,
+    "seeds": 32,
+    "auc_n_per_class": 1024,
+    "auc_seeds": "1000-2023 (fresh, not nested in n=64)",
+    "auc_se_null": 0.0128
+  },
+  "r1_reproduction": {
+    "c4prime_burst": {
+      "p95_ms": 10.6344,
+      "bulk_served": 768,
+      "bulk_done_s": 3.9698,
+      "max_qb": 128,
+      "max_deferred": 640,
+      "deferred_end_max": 0
+    },
+    "c4prime_sustained": {
+      "p95_ms": 8.4832,
+      "bulk_served": 3670.5,
+      "bulk_total": 3670.5,
+      "max_qb": 128,
+      "max_deferred": 174,
+      "deferred_end_max": 0
+    },
+    "c4i_flood_token150": {
+      "p95_ms": 25.1025,
+      "admitted": 464.7188,
+      "offered": 1198.4062,
+      "admitted_frac": 0.388,
+      "rejected": 733.6875,
+      "bulk_served": 768,
+      "bulk_done_s": 5.0492,
+      "max_qi": 13
+    },
+    "c4i_normal_token150": {
+      "p95_ms": 10.6344,
+      "admitted": 201.1875,
+      "rejected": 0,
+      "bulk_served": 768
+    }
+  },
+  "r2_peer_isolation": {
+    "per_peer": {
+      "victim_admitted_frac": 0.9902,
+      "victim_p95_ms": 14.9662,
+      "flood_admitted": 97,
+      "flood_offered": 1198.0938,
+      "bulk_served": 768,
+      "bulk_done_s": 4.7398,
+      "max_qi": 9,
+      "max_qb": 128
+    },
+    "aggregate_control": {
+      "victim_admitted_frac": 0.3217,
+      "victim_p95_ms": 23.7509,
+      "flood_admitted": 369.875,
+      "flood_offered": 1198.0938,
+      "bulk_served": 768,
+      "bulk_done_s": 5.0496,
+      "max_qi": 14,
+      "max_qb": 128
+    }
+  },
+  "r3_auc": {
+    "defer": {
+      "n_per_class": 1024,
+      "se_null": 0.0128,
+      "padded": {
+        "count": 0.5,
+        "bytes100_mean": 0.5063,
+        "bytes100_std": 0.4987,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.4973,
+        "gap_std_ms": 0.5006,
+        "max_abs_dev": 0.0063,
+        "max_abs_dev_over_se": 0.49
+      },
+      "no_padding_ablation": {
+        "count": 0.8347,
+        "bytes100_mean": 0.8347,
+        "bytes100_std": 0.1252,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.1806,
+        "gap_std_ms": 0.0164,
+        "max_abs_dev": 0.4836,
+        "max_abs_dev_over_se": 37.9
+      }
+    },
+    "reject_normal": {
+      "n_per_class": 1024,
+      "se_null": 0.0128,
+      "padded": {
+        "count": 0.5,
+        "bytes100_mean": 0.5044,
+        "bytes100_std": 0.5052,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.4906,
+        "gap_std_ms": 0.4945,
+        "max_abs_dev": 0.0094,
+        "max_abs_dev_over_se": 0.74
+      },
+      "no_padding_ablation": {
+        "count": 0.9954,
+        "bytes100_mean": 0.9954,
+        "bytes100_std": 0.0022,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.0058,
+        "gap_std_ms": 0.0005,
+        "max_abs_dev": 0.4995,
+        "max_abs_dev_over_se": 39.14
+      }
+    },
+    "reject_flood": {
+      "n_per_class": 1024,
+      "se_null": 0.0128,
+      "padded": {
+        "count": 0.5,
+        "bytes100_mean": 0.499,
+        "bytes100_std": 0.4864,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.494,
+        "gap_std_ms": 0.5061,
+        "max_abs_dev": 0.0136,
+        "max_abs_dev_over_se": 1.07
+      },
+      "no_padding_ablation": {
+        "count": 0.9961,
+        "bytes100_mean": 0.9961,
+        "bytes100_std": 0.0048,
+        "bytes100_max": 0.5,
+        "gap_mean_ms": 0.005,
+        "gap_std_ms": 0.0007,
+        "max_abs_dev": 0.4993,
+        "max_abs_dev_over_se": 39.13
+      }
+    }
+  },
+  "r4_sybil_group_bound": {
+    "hierarchical_peer_group": {
+      "victim_admitted_frac": 0.99,
+      "victim_p95_ms": 15.6419,
+      "attacker_group_admitted": 97,
+      "attacker_group_offered": 1196.3438,
+      "bulk_served": 768,
+      "bulk_done_s": 4.764,
+      "max_qi": 9,
+      "max_qb": 128
+    },
+    "flat_per_peer_control": {
+      "victim_admitted_frac": 0.3336,
+      "victim_p95_ms": 93.1472,
+      "attacker_group_admitted": 471.5312,
+      "attacker_group_offered": 1196.3438,
+      "bulk_served": 768,
+      "bulk_done_s": 5.4848,
+      "max_qi": 16,
+      "max_qb": 128
+    }
+  },
+  "checks": {
+    "R1_burst_p95_10.63": true,
+    "R1_sustained_p95_8.48": true,
+    "R1_flood_p95_25.10": true,
+    "R1_normal_zero_reject": true,
+    "R2_victim_frac>=0.95": true,
+    "R2_victim_p95<=150": true,
+    "R2_flood<=99": true,
+    "R2_bulk_768_caps": true,
+    "R3_defer_maxdev<=0.05": true,
+    "R3_reject_normal_maxdev<=0.05": true,
+    "R3_reject_flood_maxdev<=0.05": true,
+    "F3_victim_frac>=0.95": true,
+    "F3_victim_p95<=150": true,
+    "F3_attacker_group<=99": true,
+    "F3_bulk_768_caps": true
+  },
+  "all_pass": true
+}
