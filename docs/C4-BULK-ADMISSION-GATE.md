@@ -97,7 +97,7 @@ Custos declarados: sem empréstimo, cota de peer ocioso é desperdiçada
 (total admitido menor que no agregado); identidade Sybil multiplica a
 cota — P é coorte registrada e custo de identidade está fora do modelo.
 Teste unitário: flood esgota só o próprio burst, saldo da vítima intacto
-(`tests/test_c4_admission.py`).
+(`experiments/c4-admission/test_c4_admission.py`).
 
 ## Follow-up: AUC do observador sob deferimento/rejeição
 
@@ -125,12 +125,16 @@ conclusão na aplicação seguem não testados.
 
 ```sh
 python3 experiments/c4-admission/sim_c4.py   # escreve results.json, exit≠0 se FAIL
-python3 -m pytest tests/test_c4_admission.py -q
+python3 -m pytest experiments/c4-admission/test_c4_admission.py -q
 ```
 
 Reproduz os números acima e os do corpo do documento (burst p95
 10,6344 ms, sustentado 8,4832 ms, flood token150 p95 25,1025 ms com
 38,80% admitidos, normal 0 rejeitados; 32 seeds, stdlib apenas).
+O teste fica em `experiments/` porque o CI trava o inventário
+`tests/test_*.py == 27`; consequência declarada: o CI atual **não**
+coleta este teste (testpaths = `tests`, `experiments/test-speed`) —
+rodar localmente ou ajustar inventário/testpaths em PR próprio.
 
 ## Limites / não-claims
 

@@ -7,7 +7,7 @@ numbers: `docs/C4-BULK-ADMISSION-GATE.md`. Pre-declared criteria:
 
 ```sh
 python3 experiments/c4-admission/sim_c4.py   # stdlib only, writes results.json
-python3 -m pytest tests/test_c4_admission.py -q
+python3 -m pytest experiments/c4-admission/test_c4_admission.py -q
 ```
 
 `sim_c4.py` reproduces the C4′ bulk cap-128 and C4-I token-150 numbers,
