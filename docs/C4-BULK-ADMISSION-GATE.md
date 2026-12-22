@@ -1,6 +1,8 @@
 # C4 substituto — admissão limitada bulk + flood interativo (gate CPU)
 
-Data: 2026-12-22. Estado: **proposta docs-only, sem merge, sem promoção.**
+Data: 2026-12-22. Estado: **proposta, sem merge, sem promoção**
+(follow-up 2026-12-22: scripts reprodutíveis no repo, bucket por peer e
+AUC sob deferimento/rejeição — seções finais).
 Sem claim WAN/ZK, sem custo, sem deploy. Evidência: simulação local
 determinística (32 seeds/cenário, asserts OK), envelope constante
 1024 B / 4,096 ms (2 Mbps, perfil O1), prioridade interativa com teto de
@@ -73,14 +75,67 @@ em 25 ms e o bulk termine. Rejeitar (vs diferir) devolve envelope ao bulk
 de sem-perda usa diferir e aceita p95 de segundos no excesso. A escolha
 rejeitar-vs-diferir é de produto, não deste gate.
 
+## Follow-up: bucket isolado por peer (substitui o agregado)
+
+O bucket agregado acima tem o defeito apontado em auditoria: um peer em
+flood seca a cota dos demais. Desenho corrigido: coorte de P peers
+registrados, cada um com token bucket próprio de **150/P células/s,
+burst 8, sem empréstimo** de cota ociosa. Critério pré-declarado em
+`experiments/c4-admission/CRITERIO.md` (sha256
+`4fd1080ce48613ee12385544977628a9b600e1ab669a02ad19bc093e47acfff5`),
+antes da rodada. Cenário: P=5, 1 flood 400/s×3 s + 4 vítimas 25/s×3 s +
+bulk 768, 32 seeds:
+
+| política | vítima admitida | p95 vítima | flood admitido | bulk |
+|---|---:|---:|---:|---|
+| **por peer 30/s burst 8** | **99,02%** | **14,97 ms** | 97,0/1.198,1 | 768/768, 4,740 s |
+| agregado 150/s (controle) | 32,17% | 23,75 ms | 369,9/1.198,1 | 768/768, 5,050 s |
+
+Passa no critério pré-declarado (vítima ≥95%, p95 ≤150 ms, flood ≤99 =
+30/s×3 s+burst+1, caps respeitados: fila interativa máx 9, bulk 128).
+Custos declarados: sem empréstimo, cota de peer ocioso é desperdiçada
+(total admitido menor que no agregado); identidade Sybil multiplica a
+cota — P é coorte registrada e custo de identidade está fora do modelo.
+Teste unitário: flood esgota só o próprio burst, saldo da vítima intacto
+(`tests/test_c4_admission.py`).
+
+## Follow-up: AUC do observador sob deferimento/rejeição
+
+Mesmo observador do C6 (64 traces/classe, janela 10 s, 6 features,
+jitter N(0; 0,2 ms) independente da classe). Classe 0: só bulk
+sustentado com cap128 diferindo. Classe 1: bulk idem + interativo.
+Critério pré-declarado: com padding+pacing, max |AUC−0,5| ≤ 0,05.
+
+| variante classe 1 | AUC count | bytes média/desvio/máx | gap média/desvio | max \|dev\| | ablação sem padding max \|dev\| |
+|---|---:|---|---:|---:|---:|
+| defer (25/s, C4′ ativo) | 0,500 | 0,516/0,501/0,500 | 0,487/0,512 | **0,0156** | 0,4885 |
+| reject-normal (66,7/s, token150) | 0,500 | 0,477/0,520/0,500 | 0,543/0,500 | **0,0430** | 0,5000 |
+| reject-flood (400/s 3 s + 25/s, token150) | 0,500 | 0,469/0,455/0,500 | 0,526/0,511 | **0,0454** | 0,5000 |
+
+Passa nas três variantes, com ressalvas obrigatórias: (1) com envelope
+constante o fio padded é idêntico por construção — AUC≈0,5 mede a
+construção, não prova indistinguibilidade real; sem padding o leak é
+total (dev 0,49–0,50), é o dummy que fecha. (2) dev 0,043–0,045 está
+perto do teto 0,05 e dentro do ruído amostral de n=64/classe
+(EP do AUC sob nulo ≈0,051) — evidência fraca, não margem confortável.
+Jitter correlacionado à carga, dummy distinguível e leak por tempo de
+conclusão na aplicação seguem não testados.
+
+## Reprodução (no repo)
+
+```sh
+python3 experiments/c4-admission/sim_c4.py   # escreve results.json, exit≠0 se FAIL
+python3 -m pytest tests/test_c4_admission.py -q
+```
+
+Reproduz os números acima e os do corpo do documento (burst p95
+10,6344 ms, sustentado 8,4832 ms, flood token150 p95 25,1025 ms com
+38,80% admitidos, normal 0 rejeitados; 32 seeds, stdlib apenas).
+
 ## Limites / não-claims
 
 - Simulação CPU local de um único envelope; sem WAN, sem NAT/TURN, sem ZK.
-- Token bucket agregado por classe: **não** modela justiça entre peers —
-  um peer em flood pode consumir os tokens dos demais. Quota por peer é
-  trabalho aberto antes de qualquer promoção.
-- Parâmetros (cap bulk 128, token 150/s burst 16) valem para o envelope
+- Bucket por peer assume coorte registrada (Sybil fora do modelo) e
+  desperdiça cota ociosa por não emprestar.
+- Parâmetros (cap bulk 128, token 150/s) valem para o envelope
   O1 2 Mbps; escalar com o envelope, não copiar como constantes.
-- Reprodução: scripts e JSONs no pacote local
-  `aegis-c4-admissao-formal-20261222` (sim_admissao_bulk.py,
-  sim_flood_interativo.py; seeds 10000–10031; asserts nos dois).
