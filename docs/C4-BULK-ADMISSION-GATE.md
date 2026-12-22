@@ -2,7 +2,8 @@
 
 Data: 2026-12-22. Estado: **proposta, sem merge, sem promoção**
 (follow-up 2026-12-22: scripts reprodutíveis no repo, bucket por peer e
-AUC sob deferimento/rejeição — seções finais).
+AUC sob deferimento/rejeição; follow-up 2 na mesma data: teste no CI,
+AUC n=1024/classe e bucket hierárquico anti-Sybil por grupo — seção final).
 Sem claim WAN/ZK, sem custo, sem deploy. Evidência: simulação local
 determinística (32 seeds/cenário, asserts OK), envelope constante
 1024 B / 4,096 ms (2 Mbps, perfil O1), prioridade interativa com teto de
@@ -132,14 +133,86 @@ Reproduz os números acima e os do corpo do documento (burst p95
 10,6344 ms, sustentado 8,4832 ms, flood token150 p95 25,1025 ms com
 38,80% admitidos, normal 0 rejeitados; 32 seeds, stdlib apenas).
 O teste fica em `experiments/` porque o CI trava o inventário
-`tests/test_*.py == 27`; consequência declarada: o CI atual **não**
-coleta este teste (testpaths = `tests`, `experiments/test-speed`) —
-rodar localmente ou ajustar inventário/testpaths em PR próprio.
+`tests/test_*.py == 27`. (Superado pelo follow-up 2 abaixo: o CI
+passou a coletá-lo sem tocar o inventário.)
 
 ## Limites / não-claims
 
 - Simulação CPU local de um único envelope; sem WAN, sem NAT/TURN, sem ZK.
-- Bucket por peer assume coorte registrada (Sybil fora do modelo) e
-  desperdiça cota ociosa por não emprestar.
+- Bucket por peer assume coorte registrada e desperdiça cota ociosa
+  por não emprestar; Sybil dentro de um grupo é limitado pelo bucket
+  de grupo (follow-up 2), Sybil em muitos grupos e custo de
+  identidade/grupo seguem fora do modelo.
 - Parâmetros (cap bulk 128, token 150/s) valem para o envelope
   O1 2 Mbps; escalar com o envelope, não copiar como constantes.
+
+## Follow-up 2 (2026-12-22, noite): CI, AUC n=1024, Sybil por grupo
+
+Critério pré-declarado antes da rodada em
+`experiments/c4-admission/CRITERIO-FOLLOWUP2.md` (sha256
+`3f45427be6c6134740ccc7121f4c16f623a3312116894a37205970a33c5cd76a`).
+Sem merge sem ordem de Lucas, sem claim WAN/ZK, custo zero.
+
+### F1 — teste no CI
+
+`test_c4_admission.py` (agora 11 testes) roda no CI por dois caminhos:
+`testpaths` do `pyproject.toml` ganhou `experiments/c4-admission` (o
+`pytest -q` do passo de validação do checkout coleta) e esse passo
+ganhou linha explícita
+`python -m pytest -q experiments/c4-admission/test_c4_admission.py`.
+Inventário travado intacto (`tests == 27`, `src/anonlab == 43`).
+
+### F2 — AUC com n=1024/classe (antes 64)
+
+Mesmo observador/variantes, seeds novas 1000–2023 (independentes da
+rodada n=64). EP sob nulo `sqrt((n+m+1)/(12nm))`: n=64 → 0,0512
+(maior que o limiar 0,05); n=1024 → **0,0128** (limiar ≈ 3,9 EP).
+Limiar inalterado (max|dev| ≤ 0,05):
+
+| variante | max \|dev\| n=64 (EP 0,0512) | max \|dev\| n=1024 (EP 0,0128) | dev/EP | ablação sem padding |
+|---|---:|---:|---:|---:|
+| defer | 0,0156 | **0,0063** | 0,49 | 0,4836 |
+| reject-normal | 0,0430 | **0,0094** | 0,74 | 0,4995 |
+| reject-flood | 0,0454 | **0,0136** | 1,07 | 0,4993 |
+
+Leitura honesta: os desvios encolheram com o EP (dev/EP ≈ 0,5–1,1,
+compatível com ruído sob nulo) e agora estão longe do teto — mas
+segue valendo a ressalva de construção: envelope constante ⇒ fio
+padded idêntico por construção; isto valida o envelope, não uma
+implementação real (jitter correlacionado, dummy distinguível e leak
+de conclusão não testados). Sem padding o leak segue total.
+
+### F3 — Sybil: bucket hierárquico peer + grupo
+
+Desenho: bucket por peer dentro de bucket por grupo (ASN/prefixo
+IP/NAT; agrupamento é entrada do operador, fora do modelo). Grupo:
+150/G células/s, burst 8; peer: taxa do grupo ÷ peers do grupo,
+burst 8; admissão exige os dois tokens, debita só se ambos houver.
+1 peer/grupo reproduz o R2 exatamente. **Limite formal:** identidades
+no mesmo grupo não multiplicam a cota — admitidos do grupo em janela
+T ≤ `8 + (150/G)·T + 1`, independente do nº de identidades. Quem
+controla g grupos fica com até g/G: Sybil distribuído por muitos
+ASNs/IPs **não** é resolvido; custo de identidade/grupo (registro,
+PoW, stake, convite) é pré-requisito declarado de qualquer claim
+anti-Sybil. Custo: peers legítimos atrás do mesmo NAT/ASN dividem a
+cota do grupo. Teste unitário fixa também o limite (10 grupos ×
+burst 8 = 80 admitidos em t=0), para nenhum claim passar dele.
+
+Cenário (32 seeds): 4 vítimas 25/s em grupos próprios + atacante com
+20 identidades num grupo, 20/s cada (400/s agregado, flood do R2) +
+bulk 768; G=5 ⇒ grupo atacante 30/s:
+
+| política | vítima admitida | p95 vítima | grupo atacante admitido | bulk |
+|---|---:|---:|---:|---|
+| **hierárquico peer+grupo** | **99,00%** | **15,64 ms** | **97,0/1.196,3** | 768/768, 4,764 s |
+| flat por peer 150/24 (controle) | 33,36% | 93,15 ms | 471,5/1.196,3 | 768/768, 5,485 s |
+
+Passa no pré-declarado (vítima ≥95%, p95 ≤150 ms, grupo ≤99, caps:
+fila interativa máx 9, bulk 128). No controle flat as 20 identidades
+diluem a vítima para 150/24=6,25/s (33,36% com burst) — é a diluição
+Sybil que a hierarquia corrige, dentro do limite formal acima.
+
+Reprodução: `python3 experiments/c4-admission/sim_c4.py` (stdlib,
+~1 min com AUC n=1024; escreve `results.json`, exit≠0 se FAIL) e
+`python3 -m pytest experiments/c4-admission/test_c4_admission.py -q`
+(11 testes, também no CI — F1).

@@ -3,7 +3,11 @@
 
 Reproduces the PR #257 numbers and adds, per CRITERIO.md (declared
 before this round): per-peer isolated token buckets and wire-observer
-AUC under bulk deferral / interactive rejection. Stdlib only.
+AUC under bulk deferral / interactive rejection. Follow-up 2
+(CRITERIO-FOLLOWUP2.md, also pre-declared): AUC at n=1024 traces/class
+with the Mann-Whitney null SE reported, and hierarchical peer+group
+buckets bounding Sybil identities inside one group (ASN/IP/NAT).
+Stdlib only.
 Envelope: constant 1024 B cell / 4.096 ms slot (2 Mbps, profile O1),
 interactive priority capped at 75% of slots while bulk is queued,
 dummy cells fill idle slots. No WAN/ZK claim.
@@ -176,6 +180,124 @@ class PerPeerBuckets:
         return False
 
 
+class HierarchicalPeerBuckets:
+    """Per-peer bucket nested in a per-group bucket (anti-Sybil bound).
+
+    peer_to_group maps each registered peer to its group (ASN, IP
+    prefix or NAT; grouping is an operator/cohort input, outside this
+    model). Group rate = total_rate / G (G groups), burst 8; peer rate
+    = group rate / peers in its group, burst 8. Admission needs a
+    token from both buckets and debits only if both have one.
+
+    Formal bound: identities added inside one group do not multiply
+    that group's quota -- group admissions in any window T are
+    <= burst + (total_rate/G)*T + 1 regardless of identity count.
+    Controlling g distinct groups still yields up to g/G of total
+    admission: Sybil spread over many ASNs/IPs is NOT solved here,
+    and identity/group cost stays outside the model. With one peer
+    per group this is exactly PerPeerBuckets (150/P, burst 8).
+    Declared cost: legitimate peers behind one NAT/ASN share the
+    group quota."""
+
+    def __init__(self, peer_to_group, total_rate=TOKEN_RATE, burst=8):
+        self.peer_to_group = dict(peer_to_group)
+        groups = {}
+        for peer, group in self.peer_to_group.items():
+            groups.setdefault(group, []).append(peer)
+        self.group_rate = total_rate / len(groups)
+        self.burst = float(burst)
+        self.peer_rate = {p: self.group_rate / len(groups[g])
+                          for p, g in self.peer_to_group.items()}
+        self.peer_tokens = {p: float(burst) for p in self.peer_to_group}
+        self.group_tokens = {g: float(burst) for g in groups}
+        self._last = 0.0
+
+    def refill(self, t):
+        dt = max(0.0, t - self._last)
+        self._last = t
+        for p in self.peer_tokens:
+            self.peer_tokens[p] = min(
+                self.burst, self.peer_tokens[p] + self.peer_rate[p] * dt)
+        for g in self.group_tokens:
+            self.group_tokens[g] = min(
+                self.burst, self.group_tokens[g] + self.group_rate * dt)
+
+    def try_admit(self, peer, t):
+        self.refill(t)
+        group = self.peer_to_group[peer]
+        if self.peer_tokens[peer] >= 1.0 and self.group_tokens[group] >= 1.0:
+            self.peer_tokens[peer] -= 1.0
+            self.group_tokens[group] -= 1.0
+            return True
+        return False
+
+
+def run_sybil_scenario(seed, hierarchical, n_victims=4, n_sybil=20):
+    """4 victims 25/s (own group each) + n_sybil identities in ONE
+    group at 400/n_sybil per s each (400/s aggregate flood), 3 s,
+    bulk burst 768. hierarchical=True: peer+group buckets (G=5, the
+    attacker group gets 30/s however many identities it registers).
+    hierarchical=False: flat per-peer control, 150/(4+n_sybil) each,
+    so Sybil identities dilute the victims."""
+    victims = [f"victim{i}" for i in range(n_victims)]
+    sybils = [f"sybil{i}" for i in range(n_sybil)]
+    peers = victims + sybils
+    arrivals = []
+    for i, peer in enumerate(peers):
+        rng = random.Random(40000 + seed * 64 + i)
+        rate = 25.0 if peer in victims else 400.0 / n_sybil
+        arrivals += [(t, peer) for t in poisson(rng, rate, 3.0)]
+    arrivals.sort()
+    if hierarchical:
+        buckets = HierarchicalPeerBuckets(
+            {**{v: v for v in victims}, **{s_: "attacker" for s_ in sybils}})
+    else:
+        buckets = PerPeerBuckets(peers)
+    qb, qi, def_b = deque(), deque(), deque()
+    bi = ai = 0
+    bulk = [0.0] * 768
+    tokens = 8.0
+    stats = {p: dict(offered=0, admitted=0, rejected=0, delays=[])
+             for p in peers}
+    bulk_served, max_qi, max_qb, done = 0, 0, 0, None
+    for k in range(int(12.0 / TICK)):
+        t = k * TICK
+        while bi < len(bulk) and bulk[bi] <= t:
+            (qb if len(qb) < CAP_BULK else def_b).append(bulk[bi])
+            bi += 1
+        while ai < len(arrivals) and arrivals[ai][0] <= t:
+            arr, peer = arrivals[ai]
+            ai += 1
+            stats[peer]["offered"] += 1
+            if len(qi) < CAP_INTER and buckets.try_admit(peer, t):
+                qi.append((arr, peer))
+                stats[peer]["admitted"] += 1
+            else:
+                stats[peer]["rejected"] += 1
+        while def_b and len(qb) < CAP_BULK:
+            qb.append(def_b.popleft())
+        max_qb, max_qi = max(max_qb, len(qb)), max(max_qi, len(qi))
+        tokens = min(8.0, tokens + 0.75)
+        kind = _schedule(qi, qb, tokens)
+        if kind == "inter":
+            arr, peer = qi.popleft()
+            stats[peer]["delays"].append((t + TICK - arr) * 1e3)
+            if tokens >= 1.0:
+                tokens -= 1.0
+        elif kind == "bulk":
+            qb.popleft()
+            bulk_served += 1
+            if bulk_served == len(bulk):
+                done = t + TICK
+        if ai >= len(arrivals) and not qb and not qi and not def_b:
+            break
+    for st in stats.values():
+        st["p95_ms"] = pct(st.pop("delays"), 0.95)
+    return dict(peers=stats, victims=victims, sybils=sybils,
+                bulk_served=bulk_served, bulk_done_s=done,
+                max_qi=max_qi, max_qb=max_qb)
+
+
 def run_peer_scenario(seed, isolated, n_victims=4):
     """1 flood peer 400/s + n_victims peers 25/s, 3 s, bulk burst 768.
 
@@ -243,12 +365,29 @@ def run_peer_scenario(seed, isolated, n_victims=4):
 
 # --- R3: wire-observer AUC under deferral / rejection ---
 def auc(pos, neg):
-    """Mann-Whitney AUC, ties 0.5."""
+    """Mann-Whitney AUC, ties 0.5. Rank-based O(n log n), identical
+    value to the pairwise definition (needed at n=1024/class)."""
     if not pos or not neg:
         return None
-    wins = sum(1.0 if p > n else 0.5 if p == n else 0.0
-               for p in pos for n in neg)
-    return wins / (len(pos) * len(neg))
+    tagged = sorted([(v, 1) for v in pos] + [(v, 0) for v in neg])
+    rank_sum_pos, i = 0.0, 0
+    while i < len(tagged):
+        j = i
+        while j < len(tagged) and tagged[j][0] == tagged[i][0]:
+            j += 1
+        avg_rank = (i + 1 + j) / 2.0  # ranks i+1..j, averaged over ties
+        rank_sum_pos += avg_rank * sum(t for _, t in tagged[i:j])
+        i = j
+    n, m = len(pos), len(neg)
+    return (rank_sum_pos - n * (n + 1) / 2.0) / (n * m)
+
+
+def auc_se_null(n, m):
+    """SE of Mann-Whitney AUC under H0 (AUC=0.5, no ties):
+    sqrt((n+m+1)/(12*n*m)). n=m=64 -> 0.0512, 512 -> 0.0180,
+    1024 -> 0.0128. With ties the true SE is smaller, so this is
+    the conservative (largest) SE to judge a deviation against."""
+    return math.sqrt((n + m + 1) / (12.0 * n * m))
 
 
 def trace_features(times_sizes, dur=10.0):
@@ -312,8 +451,15 @@ def wire_kinds(variant, seed, horizon=10.0):
     return kinds
 
 
+_KINDS_CACHE = {}
+
+
 def wire_trace(variant, seed, padded=True):
-    kinds = wire_kinds(variant, seed)
+    # padded and ablation traces share the same slot kinds; cache so
+    # n=1024/class does not simulate every trace twice
+    kinds = _KINDS_CACHE.get((variant, seed))
+    if kinds is None:
+        kinds = _KINDS_CACHE[(variant, seed)] = wire_kinds(variant, seed)
     # jitter stream independent per class/variant (paired seeds would make
     # padded traces literally identical and AUC trivially 0.5)
     offset = {"bulk_only": 500_000, "defer": 0,
@@ -332,10 +478,14 @@ def mean(rs, key):
 
 
 def main():
-    out = {"criterion": "CRITERIO.md (pre-declared 2026-12-22)",
+    out = {"criterion": "CRITERIO.md + CRITERIO-FOLLOWUP2.md "
+                        "(both pre-declared 2026-12-22)",
            "model": {"cell_B": CELL, "tick_ms": TICK * 1e3,
                      "cap_bulk": CAP_BULK, "cap_inter": CAP_INTER,
-                     "token_rate": TOKEN_RATE, "seeds": 32}}
+                     "token_rate": TOKEN_RATE, "seeds": 32,
+                     "auc_n_per_class": 1024,
+                     "auc_seeds": "1000-2023 (fresh, not nested in n=64)",
+                     "auc_se_null": round(auc_se_null(1024, 1024), 4)}}
     checks = {}
 
     burst = [run_bulk(CAP_BULK, "burst", s) for s in SEEDS]
@@ -400,20 +550,57 @@ def main():
                                   and pp["max_qb"] <= CAP_BULK
                                   and pp["max_qi"] <= CAP_INTER)
 
+    # F2: n=1024/class, fresh seeds 1000-2023 (CRITERIO-FOLLOWUP2.md).
+    # At n=64 the null SE (0.0512) exceeded the 0.05 threshold itself.
+    auc_seeds = range(1000, 2024)
     out["r3_auc"] = {}
     neg = {pad: [trace_features(wire_trace("bulk_only", s, pad))
-                 for s in range(64)] for pad in (True, False)}
+                 for s in auc_seeds] for pad in (True, False)}
     for variant in ("defer", "reject_normal", "reject_flood"):
-        entry = {}
+        entry = {"n_per_class": len(neg[True]),
+                 "se_null": round(auc_se_null(1024, 1024), 4)}
         for pad, label in ((True, "padded"), (False, "no_padding_ablation")):
-            pos = [trace_features(wire_trace(variant, s, pad)) for s in range(64)]
+            pos = [trace_features(wire_trace(variant, s, pad))
+                   for s in auc_seeds]
             entry[label] = {f: round(auc([x[f] for x in pos],
                                          [x[f] for x in neg[pad]]), 4)
                             for f in pos[0]}
             entry[label]["max_abs_dev"] = round(
                 max(abs(v - 0.5) for v in entry[label].values()), 4)
+            entry[label]["max_abs_dev_over_se"] = round(
+                entry[label]["max_abs_dev"] / auc_se_null(1024, 1024), 2)
         out["r3_auc"][variant] = entry
         checks[f"R3_{variant}_maxdev<=0.05"] = entry["padded"]["max_abs_dev"] <= 0.05
+
+    # F3: Sybil identities in one group vs flat per-peer control
+    syb = {}
+    for label, hier_flag in [("hierarchical_peer_group", True),
+                             ("flat_per_peer_control", False)]:
+        rs = [run_sybil_scenario(s, hier_flag) for s in SEEDS]
+        syb[label] = dict(
+            victim_admitted_frac=round(statistics.mean(
+                r["peers"][v]["admitted"] / r["peers"][v]["offered"]
+                for r in rs for v in r["victims"]), 4),
+            victim_p95_ms=round(statistics.mean(
+                r["peers"][v]["p95_ms"] for r in rs for v in r["victims"]), 4),
+            attacker_group_admitted=round(statistics.mean(
+                sum(r["peers"][x]["admitted"] for x in r["sybils"])
+                for r in rs), 4),
+            attacker_group_offered=round(statistics.mean(
+                sum(r["peers"][x]["offered"] for x in r["sybils"])
+                for r in rs), 4),
+            bulk_served=mean(rs, "bulk_served"),
+            bulk_done_s=mean(rs, "bulk_done_s"),
+            max_qi=max(r["max_qi"] for r in rs),
+            max_qb=max(r["max_qb"] for r in rs))
+    out["r4_sybil_group_bound"] = syb
+    hg = syb["hierarchical_peer_group"]
+    checks["F3_victim_frac>=0.95"] = hg["victim_admitted_frac"] >= 0.95
+    checks["F3_victim_p95<=150"] = hg["victim_p95_ms"] <= 150
+    checks["F3_attacker_group<=99"] = hg["attacker_group_admitted"] <= 99
+    checks["F3_bulk_768_caps"] = (hg["bulk_served"] == 768
+                                  and hg["max_qb"] <= CAP_BULK
+                                  and hg["max_qi"] <= CAP_INTER)
 
     out["checks"] = checks
     out["all_pass"] = all(checks.values())
