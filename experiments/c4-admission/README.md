@@ -19,6 +19,7 @@ rejection (padded vs no-padding ablation). Follow-up 2
 AUC at n=1024 traces/class with null SE reported, hierarchical
 peer+group buckets bounding Sybil identities inside one group
 (ASN/IP/NAT; many-group Sybil and identity cost remain outside the
-model), and this test file runs in CI via `testpaths` plus an explicit
-workflow step. Full sim takes ~1 min (AUC n=1024); the 11 tests are
+model), and this test file runs in CI via `testpaths` (an explicit workflow
+step is prepared but blocked: the integration lacks Workflows
+permission, 403 on `.github/workflows/*`). Full sim takes ~1 min (AUC n=1024); the 11 tests are
 fast. No WAN/ZK claim.

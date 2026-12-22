@@ -155,12 +155,17 @@ Sem merge sem ordem de Lucas, sem claim WAN/ZK, custo zero.
 
 ### F1 — teste no CI
 
-`test_c4_admission.py` (agora 11 testes) roda no CI por dois caminhos:
-`testpaths` do `pyproject.toml` ganhou `experiments/c4-admission` (o
-`pytest -q` do passo de validação do checkout coleta) e esse passo
-ganhou linha explícita
-`python -m pytest -q experiments/c4-admission/test_c4_admission.py`.
-Inventário travado intacto (`tests == 27`, `src/anonlab == 43`).
+`test_c4_admission.py` (agora 11 testes) roda no CI: `testpaths` do
+`pyproject.toml` ganhou `experiments/c4-admission`, então o `pytest -q`
+do passo de validação do checkout coleta e executa o arquivo (falha
+dele derruba o CI). Inventário travado intacto (`tests == 27`,
+`src/anonlab == 43`). Desvio declarado do critério F1: a linha
+explícita redundante no workflow
+(`python -m pytest -q experiments/c4-admission/test_c4_admission.py`)
+**não** entrou — push de `.github/workflows/*` pela integração
+retorna 403 (sem permissão Workflows, tentado 2× em 2026-12-22);
+patch pronto para aplicar com permissão, redundância apenas, o
+`testpaths` já põe o teste no CI.
 
 ### F2 — AUC com n=1024/classe (antes 64)
 
