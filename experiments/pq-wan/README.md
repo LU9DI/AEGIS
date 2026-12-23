@@ -39,15 +39,56 @@ padrão. Critério pré-declarado: `CRITERIO.md`. Doc do gate:
   de pesquisa (pow Python não é constant-time, RSA não é PQ, wire não
   é RFC 9578); não ligado em admissão/handshake.
 - `wan3_harness.py` — probe/serve com handshake PQ + eco AEAD sobre
-  UDP direto (Tailscale/WireGuard/público) ou TURN (RFC 8656 subset).
-  Credenciais só por env; via v2 opcional dos dois lados
-  (`hybrid_identity_private`/`pinned_hybrid_client_publics`,
-  relatório marca `identity_hybrid`). Sem gate items,
-  `--check-config` sai 2.
+  UDP direto (Tailscale/WireGuard/público) ou TURN (RFC 8656 subset:
+  Allocate/CreatePermission/Send/Data/ChannelBind/ChannelData/
+  Refresh). Controle TURN em UDP (padrão), TCP ou TLS
+  (`AEGIS_TURN_TRANSPORT=udp|tcp|tls` / `--turn-transport`), com
+  discagem via proxy HTTPS CONNECT quando configurado no env e
+  framing de stream com padding de 4 bytes; o transporte relayed
+  pedido segue UDP. Credenciais só por env (key Cloudflare ->
+  efêmeras, ou `AEGIS_TURN_*` pré-geradas); via v2 opcional dos
+  dois lados (`hybrid_identity_private`/
+  `pinned_hybrid_client_publics`, relatório marca
+  `identity_hybrid`). Sem gate items, `--check-config` sai 2.
+- `wan3_campaign.py` — runner da campanha 30/30/hop
+  (`CRITERIO-CAMPANHA.md`, congelado). Construção TURN corrigida em
+  2026-12-23: alocação única por hop reutilizada nos 30 handshakes
+  (refresh de alocação/permissão antes de expirar); `--serve` sem
+  `--peer-relayed` aprende o peer da primeira Data indication de
+  cada sessão, cria a permissão e responde a ele (explícito segue
+  como fallback p/ servidor que descarta indication sem permissão
+  prévia do IP remetente, junto com `--peer-relayed-ip` que
+  pré-cria a permissão do IP do relay e mantém o learning da porta
+  exata); serve anuncia
+  `relayed`+`mapped`+`identity_public_hex`. `--endpoint` ×3 são os
+  nós subjacentes (mapped/srflx), nunca relayed (alocações do mesmo
+  TURN compartilham o IP do relay); hop usa o relayed do peer. O
+  relatório declara `relay_route`/`relay_ratification` e os nós
+  subjacentes; Lucas ratificou o relay em 2026-12-23 — passar
+  `--relay-ratified` nos dois vantages; sem a flag, campanha relay
+  que passa é `RELAY_UNRATIFIED`, nunca `PASS_WAN`.
+  Loopback/duplicado subjacente segue `LOCAL_ONLY`.
 
 ```sh
-python3 -m pytest experiments/pq-wan/test_pq_wan.py -q   # também no CI via testpaths
+python3 -m pytest experiments/pq-wan -q   # também no CI via testpaths
 python3 experiments/pq-wan/wan3_harness.py --check-config --transport turn
+python3 experiments/pq-wan/wan3_campaign.py --transport turn --allocate-only
+# exit (60 sessões: initiator->exit + middle->exit), middle (30):
+python3 experiments/pq-wan/wan3_campaign.py --transport turn --serve 0.0.0.0:9000 --sessions 60
+python3 experiments/pq-wan/wan3_campaign.py --transport turn --serve 0.0.0.0:9000 --sessions 30
+# initiator (2 hops) e middle (1 hop), mesmos --endpoint subjacentes:
+python3 experiments/pq-wan/wan3_campaign.py --transport turn \
+  --endpoint <mapped-initiator> --endpoint <mapped-middle> --endpoint <mapped-exit> \
+  --hop initiator-\>middle=<relayed-middle>:<identity-middle> \
+  --hop initiator-\>exit=<relayed-exit>:<identity-exit> \
+  --distinct-networks-attested --out initiator.json
+python3 experiments/pq-wan/wan3_campaign.py --transport turn \
+  --endpoint <mapped-initiator> --endpoint <mapped-middle> --endpoint <mapped-exit> \
+  --hop middle-\>exit=<relayed-exit>:<identity-exit> \
+  --distinct-networks-attested --out middle.json
+python3 experiments/pq-wan/wan3_campaign.py --merge initiator.json middle.json
+# Lucas ratificou o relay em 2026-12-23: --relay-ratified nos dois
+# vantages (sem a flag o veredito trava em RELAY_UNRATIFIED).
 ```
 
 - `cloudflare_turn.py` — suporte Cloudflare TURN: key só por env do
