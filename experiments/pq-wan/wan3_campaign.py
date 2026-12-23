@@ -11,6 +11,20 @@ network touched), LOCAL_ONLY (loopback/duplicate/no attestation -- never
 counts as WAN) or OFFLINE_FAKE (in-memory doubles, never counts as WAN).
 Failures are kept in the report, never dropped or retried away.
 
+TURN construction (runner fix 2026-12-23; criterion and claim unchanged):
+--endpoint x3 are the underlying nodes (mapped/srflx of each network),
+never relayed addresses -- allocations from one TURN service share the
+relay IP and would always read as one host. The hop endpoint is the
+peer's relayed address; the runner allocates once per hop and reuses
+that allocation for all 30 handshakes (refreshing allocation and
+permission before they expire), and --serve learns the peer from the
+first Data indication of each session, creating the permission before
+answering (--peer-relayed remains as explicit fallback). The report
+declares relay_route and the underlying nodes explicitly; relay as a
+route is Lucas's ratification decision (ratified 2026-12-23; pass
+--relay-ratified explicitly on both vantages), so without the flag a
+passing relay campaign is RELAY_UNRATIFIED, never PASS_WAN.
+
 Credentials only from env (AEGIS_TURN_* via wan3_harness.check_config;
 node identity private key only AEGIS_NODE_IDENTITY_PRIVATE_HEX), never
 logged or written to reports. No WAN/ZK/anonymity claim: a PASS_WAN here
@@ -37,16 +51,22 @@ DEFAULT_PAYLOAD_BYTES = 1024
 @dataclass(frozen=True)
 class Hop:
     name: str
-    endpoint: str            # host:port of the peer node
+    endpoint: str            # peer host:port: relayed if TURN, else direct
     identity_public_hex: str  # pinned Ed25519 relay identity (public)
 
 
 @dataclass
 class CampaignConfig:
     hops: list[Hop]
-    node_endpoints: list[str]          # the 3 node endpoints (initiator, middle, exit)
+    # The 3 underlying node endpoints (initiator, middle, exit):
+    # mapped/srflx host:port per network, never relayed addresses.
+    node_endpoints: list[str]
     transport: str = "direct"          # direct | turn
+    turn_transport: str | None = None  # udp|tcp|tls; None = env or udp
     distinct_networks_attested: bool = False
+    # Operator asserts Lucas ratified relay as a route. Never assumed:
+    # without it a passing TURN campaign caps at RELAY_UNRATIFIED.
+    relay_ratified: bool = False
     handshakes_per_hop: int = REQUIRED_HANDSHAKES_PER_HOP
     echo_trials: int = DEFAULT_ECHO_TRIALS
     payload_bytes: int = DEFAULT_PAYLOAD_BYTES
@@ -75,7 +95,8 @@ def missing_gate_items(config: CampaignConfig) -> list[str]:
             f"handshakes_per_hop must be {REQUIRED_HANDSHAKES_PER_HOP} "
             "(pre-declared criterion; smaller runs are smoke, not campaign)")
     if len(config.node_endpoints) != 3:
-        missing.append("3 node endpoints (initiator, middle, exit)")
+        missing.append("3 underlying node endpoints (mapped/srflx of "
+                       "initiator, middle, exit; never relayed)")
     for ep in config.node_endpoints:
         host, _, port = ep.rpartition(":")
         if not host or not port.isdigit():
@@ -102,21 +123,55 @@ def missing_gate_items(config: CampaignConfig) -> list[str]:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import cloudflare_turn
         missing.extend(cloudflare_turn.missing_turn_gate_items(config.env))
+        selected = (config.turn_transport
+                    or config.env.get("AEGIS_TURN_TRANSPORT") or "udp")
+        if selected.strip().lower() not in ("udp", "tcp", "tls"):
+            missing.append(
+                f"AEGIS_TURN_TRANSPORT/--turn-transport must be "
+                f"udp|tcp|tls, got {selected!r}")
     elif config.transport != "direct":
         missing.append(f"unknown transport {config.transport!r} (direct|turn)")
     return missing
 
 
+def selected_turn_transport(config: CampaignConfig) -> str:
+    return (config.turn_transport
+            or config.env.get("AEGIS_TURN_TRANSPORT")
+            or "udp").strip().lower()
+
+
 def tier(config: CampaignConfig) -> dict:
+    """Tier on the underlying nodes, with the relay route declared.
+
+    Relayed addresses are not tier input: allocations from one TURN
+    service share the relay IP (ports differ), so feeding them here
+    forced LOCAL_ONLY even on a perfect 30/30. Loopback/duplicate
+    underlying hosts stay LOCAL_ONLY exactly as before.
+    """
     hosts = [_host(e) for e in config.node_endpoints]
     loopback = any(_is_loopback_host(h) for h in hosts)
     distinct = (len(set(config.node_endpoints)) == 3
                 and len(set(hosts)) == 3)
-    is_wan = bool(distinct and not loopback
-                  and config.distinct_networks_attested)
-    return {"tier": "wan_3node" if is_wan else "local_only",
+    relay_route = config.transport == "turn"
+    underlying_ok = bool(distinct and not loopback
+                         and config.distinct_networks_attested)
+    is_wan = bool(underlying_ok
+                  and (not relay_route or config.relay_ratified))
+    if is_wan:
+        tier_name = "wan_3node"
+    elif underlying_ok and relay_route:
+        tier_name = "wan_3node_relay_unratified"
+    else:
+        tier_name = "local_only"
+    return {"tier": tier_name,
             "is_wan_measurement": is_wan,
-            "loopback_present": loopback, "distinct_endpoints": distinct}
+            "loopback_present": loopback, "distinct_endpoints": distinct,
+            "relay_route": relay_route,
+            "relay_ratification": (
+                "not_applicable_direct" if not relay_route else
+                "operator_attested_ratified" if config.relay_ratified else
+                "pending_lucas_decision"),
+            "underlying_conditions_met": underlying_ok}
 
 
 def _percentile(values: list[float], q: float) -> float | None:
@@ -157,6 +212,17 @@ def summarize_hop(name: str, attempts: list[dict], payload_bytes: int) -> dict:
                             else None),
         "goodput_mbps": (round(echo_ok * payload_bytes * 8 / duration / 1e6, 4)
                          if duration > 0 else None),
+        # Route declaration: relayed vs underlying, never conflated.
+        # A single allocation per hop means exactly one local relayed
+        # endpoint across the 30 attempts; more than one is visible.
+        "relay_route": any(a.get("relay_route") for a in attempts),
+        "local_relayed_endpoints": sorted(
+            {a["local_relayed"] for a in attempts if a.get("local_relayed")}),
+        "local_mapped_endpoints": sorted(
+            {a["local_mapped"] for a in attempts if a.get("local_mapped")}),
+        "peer_relayed_endpoint": next(
+            (a["peer_relayed"] for a in attempts if a.get("peer_relayed")),
+            None),
         "attempts": attempts,
     }
 
@@ -181,9 +247,14 @@ def verdict(hop_summaries: list[dict], tier_info: dict,
                    for h in REQUIRED_HOPS)
     if not all_hops:
         return "FAIL"
-    if not tier_info["is_wan_measurement"]:
-        return "LOCAL_ONLY"
-    return "PASS_WAN"
+    if tier_info["is_wan_measurement"]:
+        return "PASS_WAN"
+    if tier_info.get("underlying_conditions_met") \
+            and tier_info.get("relay_route"):
+        # Measured over 3 distinct underlying nodes via relay, but
+        # relay as a route is Lucas's decision, not yet ratified.
+        return "RELAY_UNRATIFIED"
+    return "LOCAL_ONLY"
 
 
 def run_campaign(config: CampaignConfig, hop_runner,
@@ -195,8 +266,17 @@ def run_campaign(config: CampaignConfig, hop_runner,
     missing = missing_gate_items(config)
     tier_info = tier(config)
     base = {"transport": config.transport,
+            "turn_transport": (selected_turn_transport(config)
+                               if config.transport == "turn" else None),
             "node_endpoints": config.node_endpoints,
+            "underlying_node_endpoints": config.node_endpoints,
+            "endpoint_semantics": (
+                "node_endpoints/underlying_node_endpoints are the "
+                "mapped/srflx endpoints of the 3 underlying nodes; "
+                "hop endpoints are peer relayed addresses on the "
+                "TURN route and are never tier input"),
             "distinct_networks_attested": config.distinct_networks_attested,
+            "relay_ratified": config.relay_ratified,
             **tier_info,
             "criterion": {"handshakes_per_hop": REQUIRED_HANDSHAKES_PER_HOP,
                           "required_hops": list(REQUIRED_HOPS),
@@ -225,11 +305,19 @@ def merge_reports(reports: list[dict]) -> dict:
     endpoints: set[str] = set()
     attested = bool(reports) and all(
         r.get("distinct_networks_attested") for r in reports)
+    transports = {r.get("transport", "direct") for r in reports}
+    transport = transports.pop() if len(transports) == 1 else "mixed"
+    if transport == "mixed":
+        problems.append("vantage reports disagree on transport "
+                        f"({sorted(transports)})")
+    relay_ratified = bool(reports) and all(
+        r.get("relay_ratified") for r in reports)
     for report in reports:
         if report.get("verdict") in ("BLOCKED", "OFFLINE_FAKE"):
             problems.append(f"report verdict {report.get('verdict')} "
                             "cannot merge into a WAN campaign")
-        endpoints.update(report.get("node_endpoints", []))
+        endpoints.update(report.get("underlying_node_endpoints")
+                         or report.get("node_endpoints", []))
         for summary in report.get("hops", []):
             if summary["hop"] in hops:
                 problems.append(f"duplicate hop {summary['hop']}")
@@ -239,20 +327,37 @@ def merge_reports(reports: list[dict]) -> dict:
             problems.append(f"missing hop {name}")
     tier_info = tier(CampaignConfig(
         hops=[], node_endpoints=sorted(endpoints),
-        distinct_networks_attested=attested)) if len(endpoints) == 3 else {
+        transport=transport if transport in ("direct", "turn") else "direct",
+        distinct_networks_attested=attested,
+        relay_ratified=relay_ratified)) if len(endpoints) == 3 else {
         "tier": "local_only", "is_wan_measurement": False,
         "loopback_present": any(_is_loopback_host(_host(e)) for e in endpoints),
-        "distinct_endpoints": False}
+        "distinct_endpoints": False,
+        "relay_route": transport == "turn",
+        "relay_ratification": (
+            "not_applicable_direct" if transport != "turn" else
+            "operator_attested_ratified" if relay_ratified else
+            "pending_lucas_decision"),
+        "underlying_conditions_met": False}
     if len(endpoints) != 3:
-        problems.append(f"expected exactly 3 node endpoints, got "
-                        f"{len(endpoints)}")
+        problems.append(f"expected exactly 3 underlying node endpoints, "
+                        f"got {len(endpoints)}")
     result = verdict(list(hops.values()), tier_info)
-    if problems and result == "PASS_WAN":
+    if problems and result in ("PASS_WAN", "RELAY_UNRATIFIED"):
         result = "FAIL"
     return {"verdict": result, "problems": problems, **tier_info,
+            "transport": transport,
+            "relay_ratified": relay_ratified,
             "node_endpoints": sorted(endpoints),
+            "underlying_node_endpoints": sorted(endpoints),
+            "endpoint_semantics": (
+                "underlying mapped/srflx endpoints of the 3 nodes; "
+                "hop peer_relayed_endpoint values are relay "
+                "addresses, never tier input"),
             "hops": [hops[h] for h in REQUIRED_HOPS if h in hops],
-            "note": "No ZK/anonymity claim; PASS_WAN is transport only."}
+            "note": "No ZK/anonymity claim; PASS_WAN is transport only. "
+                    "RELAY_UNRATIFIED means the relay route still "
+                    "awaits Lucas's ratification."}
 
 
 # --- offline doubles: memory transport + fake TURN (never WAN) ---
@@ -337,63 +442,196 @@ def offline_fake_hop_runner(hop: Hop, config: CampaignConfig) -> list[dict]:
                          "trials": config.echo_trials,
                          "echo_ok": config.echo_trials,
                          "integrity_ok": True, "rtt_p50_ms": 2.0,
-                         "rtt_p95_ms": 3.0, "duration_s": 0.05})
+                         "rtt_p95_ms": 3.0, "duration_s": 0.05,
+                         "relay_route": config.transport == "turn",
+                         "local_relayed": f"{mine[0]}:{mine[1]}",
+                         "local_mapped": None,
+                         "peer_relayed": f"{peer[0]}:{peer[1]}"})
     return attempts
 
 
 # --- real runner / serve (lazy harness import; only with gate items) ---
 
-def real_hop_runner(hop: Hop, config: CampaignConfig) -> list[dict]:
+def _fmt_addr(addr) -> str | None:
+    if not addr:
+        return None
+    return f"{addr[0]}:{addr[1]}"
+
+
+def _make_turn_client(env: dict, timeout_s: float, factory=None,
+                      turn_transport: str | None = None):
+    """One TURN client, credentials resolved fail-closed.
+
+    Cloudflare TURN key (vault env) -> ephemeral credentials via
+    cloudflare_turn (#264), or the static AEGIS_TURN_* env; exactly
+    one source, never a silent fallback. The control transport is
+    udp|tcp|tls (explicit turn_transport, else AEGIS_TURN_TRANSPORT
+    env, else udp) and is passed to the real TurnClient; an injected
+    factory keeps the runner-fix test contract
+    factory(server, username, password, timeout=...).
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cloudflare_turn
+    import wan3_harness as wan3  # noqa: E402
+
+    creds = cloudflare_turn.resolve_turn_credentials(env)
+    selected = (turn_transport or wan3.turn_transport_from_env(env))
+    if selected not in wan3.TURN_TRANSPORTS:
+        raise ValueError(
+            f"AEGIS_TURN_TRANSPORT/--turn-transport must be "
+            f"udp|tcp|tls, got {selected!r}")
+    s_host, _, s_port = creds.server.rpartition(":")
+    server = (s_host, int(s_port))
+    if factory is not None:
+        return factory(server, creds.username, creds.password,
+                       timeout=timeout_s)
+    return wan3.TurnClient(server, creds.username, creds.password,
+                           timeout=timeout_s, transport=selected)
+
+
+def real_hop_runner(hop: Hop, config: CampaignConfig,
+                    turn_client_factory=None) -> list[dict]:
+    """30 handshakes over ONE transport/allocation for the whole hop.
+
+    Allocating per handshake was the blockade: the serve side answers
+    the relayed address it learned (or was pinned to), so a fresh
+    allocation per handshake strands replies at a dead port from the
+    second handshake on. Allocation/permission are refreshed before
+    expiry instead. Credentials are resolved once per hop (Cloudflare
+    key -> ephemeral credentials, or static AEGIS_TURN_* env) and the
+    TURN control transport (udp|tcp|tls) comes from the config/env.
+    If setup itself fails (including credential resolution), all 30
+    attempts are recorded failed -- no silent reallocation, no
+    dropped runs.
+    """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import wan3_harness as wan3  # noqa: E402
 
-    # Resolve credentials once per hop (Cloudflare key -> ephemeral
-    # credentials via cloudflare_turn, or static AEGIS_TURN_* env).
-    # Fail-closed: resolution error = every attempt fails, kept.
-    creds = None
-    if config.transport == "turn":
-        import cloudflare_turn
-        try:
-            creds = cloudflare_turn.resolve_turn_credentials(config.env)
-        except Exception as exc:
-            return [{"ok": False, "error": type(exc).__name__,
-                     "duration_s": 0.0}
-                    for _ in range(config.handshakes_per_hop)]
-    attempts = []
-    for _ in range(config.handshakes_per_hop):
-        started = time.perf_counter()
-        try:
-            host, _, port = hop.endpoint.rpartition(":")
-            if config.transport == "turn":
-                s_host, _, s_port = creds.server.rpartition(":")
-                client = wan3.TurnClient(
-                    (s_host, int(s_port)), creds.username, creds.password,
-                    timeout=config.timeout_s)
+    host, _, port = hop.endpoint.rpartition(":")
+    route = {"relay_route": config.transport == "turn",
+             "local_relayed": None, "local_mapped": None,
+             "peer_relayed": hop.endpoint
+             if config.transport == "turn" else None,
+             "peer_endpoint": hop.endpoint}
+    transport = None
+    try:
+        if config.transport == "turn":
+            client = _make_turn_client(
+                config.env, config.timeout_s, turn_client_factory,
+                turn_transport=selected_turn_transport(config))
+            try:
                 client.allocate()
                 transport = wan3.TurnTransport(client, (host, int(port)))
-            else:
-                transport = wan3.DirectTransport(("0.0.0.0", 0),
-                                                 (host, int(port)))
-            transport.set_timeout(config.timeout_s)
-            result = wan3.probe(transport,
-                                bytes.fromhex(hop.identity_public_hex),
-                                trials=config.echo_trials,
-                                payload_bytes=config.payload_bytes)
-            attempts.append({"ok": True, **result,
-                             "duration_s": round(time.perf_counter() - started, 6)})
-        except Exception as exc:  # failure kept, campaign continues
-            attempts.append({"ok": False, "error": type(exc).__name__,
-                             "duration_s": round(time.perf_counter() - started, 6)})
+            except Exception:
+                close = getattr(client, "close", None)
+                if close is not None:
+                    close()
+                raise
+            route["local_relayed"] = _fmt_addr(client.relayed)
+            route["local_mapped"] = _fmt_addr(
+                getattr(client, "mapped", None))
+        else:
+            transport = wan3.DirectTransport(("0.0.0.0", 0),
+                                             (host, int(port)))
+            route["local_mapped"] = _fmt_addr(transport.local_endpoint)
+        transport.set_timeout(config.timeout_s)
+    except Exception as exc:  # setup failure: 30 kept failures
+        return [{"ok": False, "error": type(exc).__name__, **route,
+                 "duration_s": 0.0}
+                for _ in range(config.handshakes_per_hop)]
+
+    attempts = []
+    previous_failed = False
+    try:
+        for _ in range(config.handshakes_per_hop):
+            started = time.perf_counter()
+            try:
+                if previous_failed:
+                    # Drop stale fragments from the failed attempt so
+                    # they cannot poison the next handshake on the
+                    # reused allocation/socket.
+                    transport.drain(quiet_s=0.1)
+                transport.begin_session()
+                transport.ensure_fresh()
+                result = wan3.probe(
+                    transport, bytes.fromhex(hop.identity_public_hex),
+                    trials=config.echo_trials,
+                    payload_bytes=config.payload_bytes)
+                attempts.append(
+                    {"ok": True, **result, **route,
+                     "duration_s": round(time.perf_counter() - started, 6)})
+                previous_failed = False
+            except Exception as exc:  # failure kept, campaign continues
+                attempts.append(
+                    {"ok": False, "error": type(exc).__name__, **route,
+                     "duration_s": round(time.perf_counter() - started, 6)})
+                previous_failed = True
+    finally:
+        transport.close()
     return attempts
+
+
+def allocate_only(env: dict, turn_client_factory=None,
+                  timeout_s: float = 10.0) -> dict:
+    """Allocate once, report relayed+mapped, release. Lets the
+    initiator learn its underlying mapped endpoint for --endpoint
+    before the campaign (the campaign allocation will have a
+    different relayed port; the mapped host is the node identity
+    for tier purposes)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cloudflare_turn
+    import wan3_harness as wan3  # noqa: E402
+    missing = cloudflare_turn.missing_turn_gate_items(env)
+    try:
+        selected = wan3.turn_transport_from_env(env)
+    except ValueError as exc:
+        missing.append(str(exc))
+        selected = None
+    if missing:
+        return {"verdict": "BLOCKED", "missing_gate_items": missing}
+    client = _make_turn_client(env, timeout_s, turn_client_factory,
+                               turn_transport=selected)
+    try:
+        relayed = client.allocate()
+        info = {"relayed": _fmt_addr(relayed),
+                "mapped": _fmt_addr(getattr(client, "mapped", None)),
+                "relay_route": True,
+                "turn_transport": selected,
+                "note": "Allocation released. Use mapped host:port as "
+                        "this node's underlying --endpoint; the "
+                        "campaign hop allocates its own relayed "
+                        "address and reuses it for all 30 handshakes."}
+        try:
+            client.refresh(0)
+        except Exception:
+            pass
+        return info
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
 
 
 def serve_campaign(bind: str, sessions: int, echo_trials: int,
                    transport_kind: str, peer_relayed: str | None,
-                   env: dict) -> dict:
-    """Serve `sessions` PQ handshakes on this node; identity from env only,
-    or ephemeral (public key printed for pinning, declared non-persistent).
-    TURN serve needs the peer relayed endpoint known in advance (both sides
-    allocate first, exchange relayed addresses out of band)."""
+                   env: dict, turn_client_factory=None, announce=None,
+                   timeout_s: float = 10.0,
+                   idle_timeout_s: float = 1800.0,
+                   peer_relayed_ips=None) -> dict:
+    """Serve `sessions` PQ handshakes on this node; identity from env
+    only, or ephemeral (public key announced for pinning, declared
+    non-persistent).
+
+    TURN serve needs no peer known in advance: it allocates once,
+    announces relayed+mapped+identity_public_hex, learns the peer
+    from the first Data indication of each session, creates the
+    permission and answers that exact relayed address. An explicit
+    peer_relayed keeps the old pinned behaviour as fallback for
+    servers that drop indications to allocations without a
+    permission for the sender IP. The allocation is refreshed while
+    idle and across sessions, so one serve process can cover e.g.
+    exit's 60 sessions (initiator->exit + middle->exit, two peers).
+    """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import wan3_harness as wan3  # noqa: E402
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -408,37 +646,73 @@ def serve_campaign(bind: str, sessions: int, echo_trials: int,
         Encoding.Raw, PublicFormat.Raw).hex()
     host, _, port = bind.rpartition(":")
     served = failed = 0
-    relayed = None
+    relayed = mapped = None
     if transport_kind == "turn":
         import cloudflare_turn
         missing = cloudflare_turn.missing_turn_gate_items(env)
-        if missing or not peer_relayed:
-            return {"verdict": "BLOCKED", "missing_gate_items":
-                    missing + ([] if peer_relayed else
-                               ["--peer-relayed host:port (allocate both "
-                                "sides first, exchange out of band)"]),
-                    "identity_public_hex": public_hex}
-        creds = cloudflare_turn.resolve_turn_credentials(env)
-        s_host, _, s_port = creds.server.rpartition(":")
-        client = wan3.TurnClient((s_host, int(s_port)),
-                                 creds.username, creds.password)
-        relayed = client.allocate()
-        p_host, _, p_port = peer_relayed.rpartition(":")
-        transport = wan3.TurnTransport(client, (p_host, int(p_port)))
+        try:
+            wan3.turn_transport_from_env(env)
+        except ValueError as exc:
+            missing.append(str(exc))
+        if missing:
+            return {"verdict": "BLOCKED", "missing_gate_items": missing,
+                    "identity_public_hex": public_hex,
+                    "relay_route": True}
+        client = _make_turn_client(env, timeout_s, turn_client_factory)
+        try:
+            relayed = client.allocate()
+            mapped = getattr(client, "mapped", None)
+            peer = None
+            if peer_relayed:
+                p_host, _, p_port = peer_relayed.rpartition(":")
+                peer = (p_host, int(p_port))
+            transport = wan3.TurnTransport(
+                client, peer,
+                permission_ips=tuple(peer_relayed_ips or ()))
+        except Exception:
+            close = getattr(client, "close", None)
+            if close is not None:
+                close()
+            raise
     else:
         transport = wan3.DirectTransport((host, int(port)), None)
-    print(json.dumps({"serving": bind, "relayed": relayed,
-                      "identity_public_hex": public_hex,
-                      "identity_persistent": bool(private_hex)}),
-          file=sys.stderr)
-    for _ in range(sessions):
-        try:
-            wan3.serve_once(transport, identity, trials=echo_trials)
-            served += 1
-        except Exception:
-            failed += 1
+    transport.set_timeout(timeout_s)
+    transport.set_idle_timeout(idle_timeout_s)
+    info = {"serving": bind, "transport": transport_kind,
+            "turn_transport": (wan3.turn_transport_from_env(env)
+                               if transport_kind == "turn" else None),
+            "relay_route": transport_kind == "turn",
+            "relayed": relayed, "relayed_endpoint": _fmt_addr(relayed),
+            "mapped": mapped, "mapped_endpoint": _fmt_addr(mapped),
+            "peer_relayed": peer_relayed,
+            "peer_relayed_ips": list(peer_relayed_ips or []),
+            "peer_learning": transport_kind == "turn" and not peer_relayed,
+            "identity_public_hex": public_hex,
+            "identity_persistent": bool(private_hex),
+            "sessions": sessions}
+    if announce is not None:
+        announce(info)
+    print(json.dumps(info), file=sys.stderr)
+    try:
+        for _ in range(sessions):
+            try:
+                transport.begin_session()
+                wan3.serve_once(transport, identity, trials=echo_trials)
+                served += 1
+            except Exception:
+                failed += 1
+                transport.drain(quiet_s=0.1)
+    finally:
+        transport.close()
+    learned = getattr(transport, "learned_peer", None)
     return {"served": served, "failed": failed,
-            "identity_public_hex": public_hex}
+            "transport": transport_kind,
+            "relay_route": transport_kind == "turn",
+            "relayed": _fmt_addr(relayed),
+            "mapped": _fmt_addr(mapped),
+            "learned_peer_relayed": _fmt_addr(learned),
+            "identity_public_hex": public_hex,
+            "identity_persistent": bool(private_hex)}
 
 
 def _parse_hop(raw: str) -> Hop:
@@ -451,39 +725,84 @@ def _parse_hop(raw: str) -> Hop:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--endpoint", action="append", default=[],
-                        help="node endpoint host:port x3")
+                        help="underlying node endpoint host:port x3 "
+                             "(mapped/srflx of initiator, middle, exit; "
+                             "never relayed addresses)")
     parser.add_argument("--hop", action="append", default=[],
-                        help="name=host:port:identity_pub_hex, e.g. "
-                             "initiator->middle=100.64.0.2:9000:<64hex>")
+                        help="name=host:port:identity_pub_hex; host:port "
+                             "is the peer relayed address on TURN, e.g. "
+                             "initiator->middle=<relayed>:<port>:<64hex>")
     parser.add_argument("--transport", default="direct",
                         choices=["direct", "turn"])
+    parser.add_argument("--turn-transport", default=None,
+                        choices=["udp", "tcp", "tls"],
+                        help="TURN control transport (default: "
+                             "AEGIS_TURN_TRANSPORT env or udp)")
     parser.add_argument("--distinct-networks-attested", action="store_true")
+    parser.add_argument("--relay-ratified", action="store_true",
+                        help="only if Lucas ratified relay as a route; "
+                             "without it a passing TURN campaign caps "
+                             "at RELAY_UNRATIFIED, never PASS_WAN")
     parser.add_argument("--echo-trials", type=int, default=DEFAULT_ECHO_TRIALS)
     parser.add_argument("--payload-bytes", type=int,
                         default=DEFAULT_PAYLOAD_BYTES)
+    parser.add_argument("--timeout", type=float, default=10.0,
+                        help="per-datagram timeout seconds")
     parser.add_argument("--offline-fake", action="store_true",
                         help="in-memory doubles only; verdict OFFLINE_FAKE")
     parser.add_argument("--merge", nargs="+", metavar="REPORT.json")
     parser.add_argument("--serve", metavar="host:port")
     parser.add_argument("--sessions", type=int,
                         default=REQUIRED_HANDSHAKES_PER_HOP)
-    parser.add_argument("--peer-relayed", metavar="host:port")
+    parser.add_argument("--serve-idle-timeout", type=float, default=1800.0,
+                        help="seconds serve waits for the first "
+                             "datagram of a session (allocation is "
+                             "refreshed while waiting)")
+    parser.add_argument("--peer-relayed", metavar="host:port",
+                        help="optional pinned peer relayed address; "
+                             "default is learning the peer from the "
+                             "first Data indication of each session")
+    parser.add_argument("--peer-relayed-ip", action="append", default=[],
+                        metavar="IP",
+                        help="serve: pre-create TURN permission for "
+                             "this relay IP (repeatable) so peer "
+                             "learning works on servers that drop "
+                             "indications without a prior permission "
+                             "for the sender IP")
+    parser.add_argument("--allocate-only", action="store_true",
+                        help="TURN: allocate once, print relayed+mapped, "
+                             "release (learn this node's underlying "
+                             "mapped endpoint for --endpoint)")
     parser.add_argument("--out", metavar="REPORT.json")
     args = parser.parse_args(argv)
+    env = dict(os.environ)
+    if args.turn_transport:
+        env["AEGIS_TURN_TRANSPORT"] = args.turn_transport
 
     if args.merge:
         reports = [json.load(open(p)) for p in args.merge]
         report = merge_reports(reports)
+    elif args.allocate_only:
+        if args.transport != "turn":
+            report = {"verdict": "BLOCKED", "missing_gate_items": [
+                "--allocate-only needs --transport turn"]}
+        else:
+            report = allocate_only(env, timeout_s=args.timeout)
     elif args.serve:
         report = serve_campaign(args.serve, args.sessions, args.echo_trials,
                                 args.transport, args.peer_relayed,
-                                dict(os.environ))
+                                env, timeout_s=args.timeout,
+                                idle_timeout_s=args.serve_idle_timeout,
+                                peer_relayed_ips=args.peer_relayed_ip)
     else:
         config = CampaignConfig(
             hops=[_parse_hop(h) for h in args.hop],
             node_endpoints=args.endpoint, transport=args.transport,
+            turn_transport=args.turn_transport,
             distinct_networks_attested=args.distinct_networks_attested,
-            echo_trials=args.echo_trials, payload_bytes=args.payload_bytes)
+            relay_ratified=args.relay_ratified,
+            echo_trials=args.echo_trials, payload_bytes=args.payload_bytes,
+            timeout_s=args.timeout)
         report = run_campaign(
             config,
             offline_fake_hop_runner if args.offline_fake else real_hop_runner,
