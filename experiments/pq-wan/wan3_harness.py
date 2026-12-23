@@ -34,9 +34,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hybrid_handshake import (  # noqa: E402
-    HandshakeError, client_finish, client_finish_authenticated,
-    client_start, server_accept_authenticated, server_respond,
-    server_verify_client_confirm,
+    SUITE, SUITE_V2, HandshakeError, client_finish, client_finish_authenticated,
+    client_finish_hybrid_authenticated, client_finish_hybrid_identity,
+    client_start, server_accept_authenticated,
+    server_accept_hybrid_authenticated, server_respond,
+    server_respond_hybrid_identity, server_verify_client_confirm,
 )
 
 FRAG_MAGIC = b"A3F"
@@ -258,19 +260,41 @@ def _aead(key: bytes):
 
 def probe(transport, identity_public_raw: bytes, trials: int = 30,
           payload_bytes: int = 1024,
-          client_identity_private=None) -> dict:
+          client_identity_private=None,
+          hybrid_identity_public_raw: bytes | None = None,
+          client_hybrid_identity_private=None) -> dict:
     """One hop: hybrid handshake, then AEAD echo RTT/integrity trials.
 
     With client_identity_private, also sends a pinned-client auth
     proof (see hybrid_handshake.client_finish_authenticated); the
-    relay must be serving with pinned_client_publics. Default is the
-    anonymous path, unchanged."""
-    state = client_start()
+    relay must be serving with pinned_client_publics. With
+    hybrid_identity_public_raw (1984-byte Ed25519+ML-DSA-65 pin) the
+    v2 path is used instead: dual-verified relay, and with
+    client_hybrid_identity_private a dual-signed CA2 proof (relay
+    must serve with pinned_hybrid_client_publics). Mixing classical
+    and hybrid identity options is refused, never degraded. Default
+    is the anonymous v1 path, unchanged."""
+    hybrid = hybrid_identity_public_raw is not None
+    if client_hybrid_identity_private is not None and not hybrid:
+        raise HandshakeError(
+            "hybrid client identity requires the hybrid relay pin "
+            "(no classical fallback)")
+    if hybrid and client_identity_private is not None:
+        raise HandshakeError(
+            "classical client identity on the hybrid v2 path refused")
+    state = client_start((SUITE_V2,) if hybrid else (SUITE,))
     started = time.perf_counter()
     send_message(transport, state.hello.encode(), 1)
     server_hello = recv_message(transport)
     proof = None
-    if client_identity_private is None:
+    if hybrid and client_hybrid_identity_private is not None:
+        session_key, confirm, proof = client_finish_hybrid_authenticated(
+            state, server_hello, hybrid_identity_public_raw,
+            client_hybrid_identity_private)
+    elif hybrid:
+        session_key, confirm = client_finish_hybrid_identity(
+            state, server_hello, hybrid_identity_public_raw)
+    elif client_identity_private is None:
         session_key, confirm = client_finish(
             state, server_hello, identity_public_raw)
     else:
@@ -297,6 +321,7 @@ def probe(transport, identity_public_raw: bytes, trials: int = 30,
             failures += 1
     return {"handshake_ms": round(handshake_ms, 3),
             "client_authenticated": proof is not None,
+            "identity_hybrid": hybrid,
             "trials": trials,
             "echo_ok": len(rtts), "echo_failures": failures,
             "rtt_p50_ms": round(statistics.median(rtts), 3) if rtts else None,
@@ -306,15 +331,39 @@ def probe(transport, identity_public_raw: bytes, trials: int = 30,
 
 
 def serve_once(transport, identity_private, trials: int = 30,
-               pinned_client_publics=None) -> None:
+               pinned_client_publics=None,
+               hybrid_identity_private=None,
+               pinned_hybrid_client_publics=None) -> None:
     """Serve one probe. With pinned_client_publics, acceptance is
     fail-closed via server_accept_authenticated (confirm + pinned
     proof); an anonymous/unpinned client is rejected before any echo.
-    Default (None) is the anonymous path, unchanged."""
-    result = server_respond(recv_message(transport), identity_private)
+    With hybrid_identity_private the v2 dual-identity path is served
+    instead (identity_private is then unused); acceptance with
+    pinned_hybrid_client_publics is via
+    server_accept_hybrid_authenticated. Classical pins on the v2
+    path (or hybrid pins on v1) are refused. Default (all None) is
+    the anonymous v1 path, unchanged."""
+    if pinned_hybrid_client_publics is not None \
+            and hybrid_identity_private is None:
+        raise HandshakeError(
+            "hybrid client pins require a hybrid relay identity")
+    if hybrid_identity_private is not None \
+            and pinned_client_publics is not None:
+        raise HandshakeError(
+            "classical client pins refused on the hybrid v2 path")
+    client_hello = recv_message(transport)
+    if hybrid_identity_private is not None:
+        result = server_respond_hybrid_identity(
+            client_hello, hybrid_identity_private)
+    else:
+        result = server_respond(client_hello, identity_private)
     send_message(transport, result.hello.encode(), 1)
     confirm = recv_message(transport)
-    if pinned_client_publics is None:
+    if pinned_hybrid_client_publics is not None:
+        server_accept_hybrid_authenticated(
+            result, hybrid_identity_private.public_raw, confirm,
+            recv_message(transport), pinned_hybrid_client_publics)
+    elif pinned_client_publics is None:
         server_verify_client_confirm(result.session_key, confirm)
     else:
         from cryptography.hazmat.primitives.serialization import (
