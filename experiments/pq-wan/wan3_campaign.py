@@ -99,11 +99,9 @@ def missing_gate_items(config: CampaignConfig) -> list[str]:
             missing.append(f"hop {hop.name}: pinned identity public key "
                            "must be 64 hex chars (32 bytes)")
     if config.transport == "turn":
-        for name in ("AEGIS_TURN_SERVER", "AEGIS_TURN_USERNAME",
-                     "AEGIS_TURN_PASSWORD"):
-            if not config.env.get(name):
-                missing.append(f"{name} env (from vault, never chat/repo) -- "
-                               "TURN key creation is Lucas's gate")
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import cloudflare_turn
+        missing.extend(cloudflare_turn.missing_turn_gate_items(config.env))
     elif config.transport != "direct":
         missing.append(f"unknown transport {config.transport!r} (direct|turn)")
     return missing
@@ -349,16 +347,27 @@ def real_hop_runner(hop: Hop, config: CampaignConfig) -> list[dict]:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import wan3_harness as wan3  # noqa: E402
 
+    # Resolve credentials once per hop (Cloudflare key -> ephemeral
+    # credentials via cloudflare_turn, or static AEGIS_TURN_* env).
+    # Fail-closed: resolution error = every attempt fails, kept.
+    creds = None
+    if config.transport == "turn":
+        import cloudflare_turn
+        try:
+            creds = cloudflare_turn.resolve_turn_credentials(config.env)
+        except Exception as exc:
+            return [{"ok": False, "error": type(exc).__name__,
+                     "duration_s": 0.0}
+                    for _ in range(config.handshakes_per_hop)]
     attempts = []
     for _ in range(config.handshakes_per_hop):
         started = time.perf_counter()
         try:
             host, _, port = hop.endpoint.rpartition(":")
             if config.transport == "turn":
-                s_host, _, s_port = config.env["AEGIS_TURN_SERVER"].rpartition(":")
+                s_host, _, s_port = creds.server.rpartition(":")
                 client = wan3.TurnClient(
-                    (s_host, int(s_port)), config.env["AEGIS_TURN_USERNAME"],
-                    config.env["AEGIS_TURN_PASSWORD"],
+                    (s_host, int(s_port)), creds.username, creds.password,
                     timeout=config.timeout_s)
                 client.allocate()
                 transport = wan3.TurnTransport(client, (host, int(port)))
@@ -401,18 +410,18 @@ def serve_campaign(bind: str, sessions: int, echo_trials: int,
     served = failed = 0
     relayed = None
     if transport_kind == "turn":
-        missing = [n for n in ("AEGIS_TURN_SERVER", "AEGIS_TURN_USERNAME",
-                               "AEGIS_TURN_PASSWORD") if not env.get(n)]
+        import cloudflare_turn
+        missing = cloudflare_turn.missing_turn_gate_items(env)
         if missing or not peer_relayed:
             return {"verdict": "BLOCKED", "missing_gate_items":
                     missing + ([] if peer_relayed else
                                ["--peer-relayed host:port (allocate both "
                                 "sides first, exchange out of band)"]),
                     "identity_public_hex": public_hex}
-        s_host, _, s_port = env["AEGIS_TURN_SERVER"].rpartition(":")
+        creds = cloudflare_turn.resolve_turn_credentials(env)
+        s_host, _, s_port = creds.server.rpartition(":")
         client = wan3.TurnClient((s_host, int(s_port)),
-                                 env["AEGIS_TURN_USERNAME"],
-                                 env["AEGIS_TURN_PASSWORD"])
+                                 creds.username, creds.password)
         relayed = client.allocate()
         p_host, _, p_port = peer_relayed.rpartition(":")
         transport = wan3.TurnTransport(client, (p_host, int(p_port)))
