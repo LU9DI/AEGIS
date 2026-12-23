@@ -120,3 +120,33 @@ def test_unpinned_client_rejected_and_bad_confirm_rejected():
         hh.server_accept_authenticated_pq(
             result, _pub(relay), b"\x00" * 32, proof,
             {(_pub(ed), _pub(pq))})
+
+
+def test_ca2_proof_not_cross_accepted_by_v2_hybrid_path():
+    # Reconciliation #262 x main #261: both CA2/5360B, but v1-PQ binds a
+    # 32B relay key + split client keys, v2 binds 1984B hybrid keys and
+    # a v2 transcript. Neither verifier may accept the other's proof,
+    # even with the same client key material pinned in both shapes.
+    relay, state, result = _session()
+    ed, pq, pinned_pairs = _client()
+    _, confirm, proof_v1 = hh.client_finish_authenticated_pq(
+        state, result.hello.encode(), _pub(relay), ed, pq)
+    hybrid_client = hh.HybridIdentityPrivate(ed, pq)
+    hybrid_relay = hh.HybridIdentityPrivate.generate()
+    with pytest.raises(hh.HandshakeError):
+        hh.server_verify_hybrid_client_auth(
+            result.transcript, hybrid_relay.public_raw, proof_v1,
+            {hybrid_client.public_raw})
+
+    state2 = hh.client_start((hh.SUITE_V2,))
+    result2 = hh.server_respond_hybrid_identity(
+        state2.hello.encode(), hybrid_relay)
+    _, confirm2, proof_v2 = hh.client_finish_hybrid_authenticated(
+        state2, result2.hello.encode(), hybrid_relay.public_raw,
+        hybrid_client)
+    assert hh.server_accept_hybrid_authenticated(
+        result2, hybrid_relay.public_raw, confirm2, proof_v2,
+        {hybrid_client.public_raw}) == hybrid_client.public_raw
+    with pytest.raises(hh.HandshakeError):
+        hh.server_verify_client_auth_pq(
+            result2.transcript, _pub(relay), proof_v2, pinned_pairs)
