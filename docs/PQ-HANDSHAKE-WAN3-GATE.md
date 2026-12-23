@@ -28,10 +28,10 @@ seed determinística reproduz a pk. Hellos de 1.284 B por lado
 (fragmentados no harness). Tempo local do handshake completo
 (keygen+encaps/decaps+assinatura, CPU compartilhada, n=100):
 p50 ≈ 1,15 ms — número local ruidoso, não é medição WAN.
-Resíduo: isto é acordo de chave entre dois nós; não autentica o
-cliente, não esconde metadados de tamanho/tempo (hello PQ é
-reconhecível), e a identidade Ed25519 continua clássica (assinatura
-PQ, ex. ML-DSA, é follow-up).
+Resíduo original: isto é acordo de chave entre dois nós; não
+autenticava o cliente (fechado em H4 abaixo, opt-in), não esconde
+metadados de tamanho/tempo (hello PQ é reconhecível), e a identidade
+Ed25519 continua clássica (assinatura PQ, ex. ML-DSA, é follow-up).
 
 ## H2 — WAN real 3 nós (harness pronto; medição bloqueada no gate)
 
@@ -78,3 +78,30 @@ emissão↔uso, e o pool de probation como caminho sem token. Questões
 abertas antes de codar: quem emite, custo por token (PoW/pagamento/
 convite), linkabilidade por timing de emissão, e revogação. É a peça
 que limitaria g (grupos registrados por atacante) no H3.
+
+## H4 — autenticação de cliente pinada (fatia 2026-12-22, em PR)
+
+Critério pré-declarado em `experiments/pq-wan/CRITERIO-CLIENT-AUTH.md`.
+Reprodução antes: estranho anônimo qualquer completava o handshake e
+o relay aceitava só o HMAC de confirmação. Agora, relay que exige
+cliente conhecido aceita **só** via `server_accept_authenticated`:
+confirmação HMAC válida **e** prova de 99 B (`CA1`‖pub32‖sig64) —
+assinatura Ed25519 de longo prazo do cliente, com separação de
+domínio, sobre transcript completo + identidade do relay + chave do
+cliente — **e** chave no conjunto pinado não-vazio. Ausente,
+malformada, não-pinada, adulterada, replay de outra sessão ou prova
+para outro relay: rejeição fail-closed, sem fallback anônimo. O
+caminho anônimo v1 segue existindo e explicitamente não autenticado.
+Harness WAN3 ganhou auth opcional dos dois lados
+(`client_identity_private`/`pinned_client_publics`); padrão
+inalterado, relatório marca `client_authenticated`. Custo local
+(CPU compartilhada, n=100): handshake completo p50 ≈0,75 ms anônimo
+vs ≈0,97 ms autenticado — número local ruidoso, não é WAN. Testes:
+20 passed, 1 skipped (UDP do sandbox) em `experiments/pq-wan/`.
+
+Resíduos: identidade pinada é estável — o relay linka sessões do
+mesmo cliente (autenticação ≠ anonimato; tokens cegos/Privacy Pass
+seguem o follow-up não-linkável). Identidade continua clássica
+(Ed25519; ML-DSA é follow-up). Provisionamento/rotação/revogação das
+chaves pinadas fora de escopo; nenhuma chave real criada/commitada.
+WAN real segue bloqueada no mesmo gate de Lucas (H2).

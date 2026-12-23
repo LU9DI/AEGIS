@@ -7,7 +7,12 @@ padrão. Critério pré-declarado: `CRITERIO.md`. Doc do gate:
 
 - `hybrid_handshake.py` — X25519 + ML-KEM-768, suite única fail-closed
   (downgrade rejeitado antes de derivar chave), transcript assinado
-  Ed25519 pinado, HKDF sobre os dois segredos. Requer
+  Ed25519 pinado, HKDF sobre os dois segredos. Autenticação de
+  cliente opt-in fail-closed (`client_finish_authenticated` /
+  `server_accept_authenticated`, critério em
+  `CRITERIO-CLIENT-AUTH.md`): prova de 99 B sobre o transcript,
+  chave pinada obrigatória, sem fallback anônimo; identidade estável
+  linka sessões no relay (≠ anonimato). Requer
   `cryptography>=50` (extra `onion-lab`); sem a lib, recusa em vez de
   degradar para clássico.
 - `admission_global.py` — buckets peer⊂grupo⊂pool⊂global; grupos não

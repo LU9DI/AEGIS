@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from admission_global import AdmissionController  # noqa: E402
 from hybrid_handshake import (  # noqa: E402
-    SUITE, ClientHello, HandshakeError, client_finish, client_start,
+    CLIENT_PROOF_LEN, SUITE, ClientHello, HandshakeError, client_finish,
+    client_finish_authenticated, client_start, server_accept_authenticated,
     server_respond, server_verify_client_confirm,
 )
 import wan3_harness as wan3  # noqa: E402
@@ -339,3 +340,149 @@ def test_probe_over_fake_turn_relay():
     report = wan3.probe(initiator, identity_public, trials=5)
     thread.join(timeout=10)
     assert report["integrity_ok"] and report["echo_ok"] == 5
+
+
+# --- H4: client authentication (pinned identity, fail-closed) ---
+def _auth_session(client_private=None):
+    relay_private, relay_public = _identity()
+    if client_private is None:
+        client_private, client_public = _identity()
+    else:
+        client_public = client_private.public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw)
+    state = client_start()
+    result = server_respond(state.hello.encode(), relay_private)
+    session_key, confirm, proof = client_finish_authenticated(
+        state, result.hello.encode(), relay_public, client_private)
+    return (relay_private, relay_public, client_private, client_public,
+            state, result, session_key, confirm, proof)
+
+
+def test_pinned_client_accepted_and_keys_agree():
+    (_rp, relay_public, _cp, client_public, _st, result,
+     session_key, confirm, proof) = _auth_session()
+    assert len(proof) == CLIENT_PROOF_LEN == 99
+    assert session_key == result.session_key
+    accepted = server_accept_authenticated(
+        result, relay_public, confirm, proof, {client_public})
+    assert accepted == client_public
+
+
+def test_unpinned_and_anonymous_clients_rejected():
+    (_rp, relay_public, _cp, client_public, _st, result,
+     _k, confirm, proof) = _auth_session()
+    _other_private, other_public = _identity()
+    # Valid signature, but identity not pinned.
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result, relay_public, confirm, proof, {other_public})
+    # Anonymous: no proof / truncated / garbage / empty pinned set.
+    for bad_proof in [b"", proof[:-1], os.urandom(99), confirm]:
+        with pytest.raises(HandshakeError):
+            server_accept_authenticated(
+                result, relay_public, confirm, bad_proof, {client_public})
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result, relay_public, confirm, proof, set())
+    # No identity key on the client side: refuse, never degrade.
+    relay_private, relay_public2 = _identity()
+    state = client_start()
+    result2 = server_respond(state.hello.encode(), relay_private)
+    with pytest.raises(HandshakeError):
+        client_finish_authenticated(
+            state, result2.hello.encode(), relay_public2, None)
+
+
+def test_proof_replay_and_cross_relay_rejected():
+    client_private, client_public = _identity()
+    (_rp, relay_public, _cp, _pub, _st, _res,
+     _k, _confirm, proof) = _auth_session(client_private)
+    # Same client + same relay identity, new session: transcript differs.
+    relay_private = _rp
+    state = client_start()
+    result2 = server_respond(state.hello.encode(), relay_private)
+    _k2, confirm2, _proof2 = client_finish_authenticated(
+        state, result2.hello.encode(), relay_public, client_private)
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result2, relay_public, confirm2, proof, {client_public})
+    # Proof bound to relay A presented as if for relay B.
+    _other_relay_private, other_relay_public = _identity()
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result2, other_relay_public, confirm2, _proof2, {client_public})
+
+
+def test_tampered_proof_and_bad_confirm_rejected():
+    (_rp, relay_public, _cp, client_public, _st, result,
+     _k, confirm, proof) = _auth_session()
+    tampered = bytearray(proof)
+    tampered[-1] ^= 1  # signature byte
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result, relay_public, confirm, bytes(tampered), {client_public})
+    swapped = bytearray(proof)
+    swapped[3] ^= 1  # claimed client public key byte
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result, relay_public, confirm, bytes(swapped), {client_public})
+    # Valid proof does not rescue a bad HMAC confirmation.
+    with pytest.raises(HandshakeError):
+        server_accept_authenticated(
+            result, relay_public, os.urandom(32), proof, {client_public})
+
+
+def test_probe_over_memory_transport_authenticated():
+    relay_private, relay_public = _identity()
+    client_private, client_public = _identity()
+    client, server = _memory_pair()
+    thread = threading.Thread(
+        target=wan3.serve_once,
+        args=(server, relay_private, 5),
+        kwargs={"pinned_client_publics": {client_public}}, daemon=True)
+    thread.start()
+    report = wan3.probe(client, relay_public, trials=5,
+                        client_identity_private=client_private)
+    thread.join(timeout=10)
+    assert report["client_authenticated"] is True
+    assert report["integrity_ok"] and report["echo_ok"] == 5
+
+
+def test_serve_requiring_auth_rejects_anonymous_probe():
+    relay_private, relay_public = _identity()
+    _client_private, client_public = _identity()
+    client, server = _memory_pair()
+    errors = []
+
+    def serve():
+        try:
+            wan3.serve_once(server, relay_private, 1,
+                            pinned_client_publics={client_public})
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    # Anonymous probe: its first echo is consumed as the "proof" and
+    # rejected; the echo never comes back, so probe fails/times out
+    # on the memory transport instead of being served.
+    client.inbox_timeout = None
+    import queue as _queue
+    orig_recv = client.recv
+
+    def recv_short():
+        try:
+            return client.inbox.get(timeout=2)
+        except _queue.Empty:
+            raise TimeoutError("no echo: rejected as required")
+
+    client.recv = recv_short
+    try:
+        report = wan3.probe(client, relay_public, trials=1)
+        # Never served: no echo comes back.
+        assert report["echo_ok"] == 0 and report["integrity_ok"] is False
+        assert report["client_authenticated"] is False
+    finally:
+        client.recv = orig_recv
+    thread.join(timeout=10)
+    assert errors and isinstance(errors[0], HandshakeError)
