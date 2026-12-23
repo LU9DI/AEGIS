@@ -102,6 +102,40 @@ vs ≈0,97 ms autenticado — número local ruidoso, não é WAN. Testes:
 Resíduos: identidade pinada é estável — o relay linka sessões do
 mesmo cliente (autenticação ≠ anonimato; tokens cegos/Privacy Pass
 seguem o follow-up não-linkável). Identidade continua clássica
-(Ed25519; ML-DSA é follow-up). Provisionamento/rotação/revogação das
+(Ed25519; ML-DSA fechado na via v2 do H5 abaixo). Provisionamento/rotação/revogação das
 chaves pinadas fora de escopo; nenhuma chave real criada/commitada.
 WAN real segue bloqueada no mesmo gate de Lucas (H2).
+
+## H5 — identidade híbrida Ed25519+ML-DSA-65 (fatia 2026-12-22, em PR)
+
+Critério pré-declarado em `experiments/pq-wan/CRITERIO-PQ-IDENTIDADE.md`.
+Reprodução antes (main `0cf721a`): acordo PQ, mas identidade 100%
+clássica — assinatura do relay de 64 B e prova de cliente de 99 B,
+ambas só Ed25519; quebrar Ed25519 forjava as duas pontas pinadas.
+Agora a via v2 (suite única
+`aegis-hybrid-x25519-mlkem768-ed25519-mldsa65-v2`, ofertada sozinha e
+vinculada ao transcript) exige prova dual AND nas duas pontas: relay
+dual-assina transcript + sua chave híbrida inteira (Ed25519 pk 32 B ‖
+ML-DSA-65 pk 1952 B = 1984 B pinados; pin clássico de 32 B rejeitado)
+e o cliente prova com `CA2` de 5360 B (pk híbrida + sig Ed25519 64 B
++ sig ML-DSA-65 3309 B) sobre transcript + chave do relay + chave do
+cliente. Relay que exige identidade PQ só aceita via
+`server_accept_hybrid_authenticated` (HMAC + prova dual + pin híbrido
+não-vazio). Downgrade v1↔v2 nos dois sentidos, SH1 na via v2, prova
+CA1, chave só-Ed25519, adulteração em qualquer metade, replay,
+cross-relay e mix-and-match (Ed de A + ML-DSA de B): rejeição
+fail-closed, sem fallback clássico/anônimo. A via v1 segue existindo
+e explicitamente clássica na identidade. Harness WAN3 ganhou a via v2
+opcional dos dois lados (relatório marca `identity_hybrid`); padrão
+inalterado. Overhead local (CPU compartilhada, n=100, não é WAN):
+fio 2667→11269 B (+8602 B, 4,2×; CH 1284→1300, SH 1284→4609, prova
+99→5360) e handshake completo autenticado p50 0,95→2,13 ms. Testes:
+26 passed, 1 skipped (UDP do sandbox) em `experiments/pq-wan/`.
+
+Resíduos: identidade pinada continua estável/linkável no relay
+(autenticação ≠ anonimato; Privacy Pass/tokens cegos seguem só
+desenho, sem implementação). Hello/prova PQ reconhecíveis por
+tamanho, sem padding nesta fatia. Provisionamento/rotação/revogação
+fora de escopo; nenhuma chave real criada/commitada; sem auditoria
+independente da composição. WAN real segue bloqueada no mesmo gate
+de Lucas (H2); sem claim WAN/ZK.

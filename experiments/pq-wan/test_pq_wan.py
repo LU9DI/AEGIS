@@ -11,9 +11,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from admission_global import AdmissionController  # noqa: E402
 from hybrid_handshake import (  # noqa: E402
-    CLIENT_PROOF_LEN, SUITE, ClientHello, HandshakeError, client_finish,
-    client_finish_authenticated, client_start, server_accept_authenticated,
-    server_respond, server_verify_client_confirm,
+    CLIENT_PROOF_LEN, HYBRID_CLIENT_PROOF_LEN, HYBRID_IDENTITY_PK_LEN,
+    SUITE, SUITE_V2, ClientHello, HandshakeError, HybridIdentityPrivate,
+    ServerHelloV2, client_finish, client_finish_authenticated,
+    client_finish_hybrid_authenticated, client_finish_hybrid_identity,
+    client_start, server_accept_authenticated,
+    server_accept_hybrid_authenticated, server_respond,
+    server_respond_hybrid_identity, server_verify_client_confirm,
 )
 import wan3_harness as wan3  # noqa: E402
 
@@ -486,3 +490,200 @@ def test_serve_requiring_auth_rejects_anonymous_probe():
         client.recv = orig_recv
     thread.join(timeout=10)
     assert errors and isinstance(errors[0], HandshakeError)
+
+
+# --- H5: hybrid identity Ed25519+ML-DSA-65 (dual, fail-closed) ---
+def _hybrid_session(client_identity=None, relay_identity=None):
+    relay = relay_identity or HybridIdentityPrivate.generate()
+    client = client_identity or HybridIdentityPrivate.generate()
+    state = client_start((SUITE_V2,))
+    result = server_respond_hybrid_identity(state.hello.encode(), relay)
+    session_key, confirm, proof = client_finish_hybrid_authenticated(
+        state, result.hello.encode(), relay.public_raw, client)
+    return relay, client, state, result, session_key, confirm, proof
+
+
+def test_hybrid_identity_accepted_and_keys_agree():
+    relay, client, _st, result, session_key, confirm, proof = \
+        _hybrid_session()
+    assert len(client.public_raw) == HYBRID_IDENTITY_PK_LEN == 1984
+    assert len(proof) == HYBRID_CLIENT_PROOF_LEN == 5360
+    assert session_key == result.session_key
+    accepted = server_accept_hybrid_authenticated(
+        result, relay.public_raw, confirm, proof, {client.public_raw})
+    assert accepted == client.public_raw
+    # Anonymous client against a dual-verified relay also works.
+    state = client_start((SUITE_V2,))
+    result2 = server_respond_hybrid_identity(state.hello.encode(), relay)
+    key2, confirm2 = client_finish_hybrid_identity(
+        state, result2.hello.encode(), relay.public_raw)
+    assert key2 == result2.session_key
+    server_verify_client_confirm(result2.session_key, confirm2)
+
+
+def test_hybrid_downgrade_rejected_both_directions():
+    relay = HybridIdentityPrivate.generate()
+    classical_private, classical_public = _identity()
+    # v1 offer to the v2 server, and v2 offer to the v1 server.
+    state_v1 = client_start()
+    with pytest.raises(HandshakeError):
+        server_respond_hybrid_identity(state_v1.hello.encode(), relay)
+    state_v2 = client_start((SUITE_V2,))
+    with pytest.raises(HandshakeError):
+        server_respond(state_v2.hello.encode(), classical_private)
+    # Mixed/extra offers never start.
+    for offered in [(SUITE, SUITE_V2), (SUITE_V2, SUITE),
+                    (b"ed25519-only",), (b"mldsa65-only",)]:
+        with pytest.raises(HandshakeError):
+            client_start(offered)
+    # SH1 (classical relay) presented to a v2 client.
+    state = client_start((SUITE_V2,))
+    # Forge an SH1 by running v1 with a fresh state, then replay its
+    # hello bytes into the v2 finish: rejected as downgrade.
+    v1_state = client_start()
+    v1_result = server_respond(v1_state.hello.encode(), classical_private)
+    with pytest.raises(HandshakeError):
+        client_finish_hybrid_identity(
+            state, v1_result.hello.encode(), relay.public_raw)
+    # Classical 32-byte pin on the v2 path, and bare Ed25519 keys
+    # where a hybrid identity is required: refused, never degraded.
+    result = server_respond_hybrid_identity(state.hello.encode(), relay)
+    with pytest.raises(HandshakeError):
+        client_finish_hybrid_identity(
+            state, result.hello.encode(), classical_public)
+    with pytest.raises(HandshakeError):
+        client_finish_hybrid_authenticated(
+            state, result.hello.encode(), relay.public_raw,
+            classical_private)
+    with pytest.raises(HandshakeError):
+        server_respond_hybrid_identity(
+            client_start((SUITE_V2,)).hello.encode(), classical_private)
+    with pytest.raises(HandshakeError):
+        HybridIdentityPrivate(classical_private, None)
+    with pytest.raises(HandshakeError):
+        HybridIdentityPrivate(None, relay.mldsa65_private)
+
+
+def test_hybrid_tamper_either_half_rejected():
+    relay, client, _st, result, _k, confirm, proof = _hybrid_session()
+    # Tamper relay Ed25519 half, then ML-DSA half, in the SH2.
+    state = client_start((SUITE_V2,))
+    fresh = server_respond_hybrid_identity(state.hello.encode(), relay)
+    hello = ServerHelloV2.decode(fresh.hello.encode())
+    for field in ("ed_signature", "mldsa_signature"):
+        bad = bytearray(getattr(hello, field))
+        bad[0] ^= 1
+        tampered = ServerHelloV2(
+            hello.suite, hello.nonce, hello.x25519_public,
+            hello.mlkem_ciphertext,
+            bytes(bad) if field == "ed_signature" else hello.ed_signature,
+            bytes(bad) if field == "mldsa_signature"
+            else hello.mldsa_signature,
+            hello.confirm)
+        with pytest.raises(HandshakeError):
+            client_finish_hybrid_identity(
+                state, tampered.encode(), relay.public_raw)
+    # Tamper client proof: Ed sig byte, ML-DSA sig byte, claimed pk.
+    for index in (3, 3 + HYBRID_IDENTITY_PK_LEN,
+                  HYBRID_CLIENT_PROOF_LEN - 1):
+        bad_proof = bytearray(proof)
+        bad_proof[index] ^= 1
+        with pytest.raises(HandshakeError):
+            server_accept_hybrid_authenticated(
+                result, relay.public_raw, confirm, bytes(bad_proof),
+                {client.public_raw})
+    # Valid proof does not rescue a bad HMAC confirmation.
+    with pytest.raises(HandshakeError):
+        server_accept_hybrid_authenticated(
+            result, relay.public_raw, os.urandom(32), proof,
+            {client.public_raw})
+
+
+def test_hybrid_unpinned_anonymous_and_v1_proof_rejected():
+    relay, client, _st, result, _k, confirm, proof = _hybrid_session()
+    other = HybridIdentityPrivate.generate()
+    _classical_private, classical_public = _identity()
+    with pytest.raises(HandshakeError):  # valid dual sig, not pinned
+        server_accept_hybrid_authenticated(
+            result, relay.public_raw, confirm, proof, {other.public_raw})
+    for bad_proof in [b"", proof[:-1], os.urandom(HYBRID_CLIENT_PROOF_LEN),
+                      confirm]:
+        with pytest.raises(HandshakeError):
+            server_accept_hybrid_authenticated(
+                result, relay.public_raw, confirm, bad_proof,
+                {client.public_raw})
+    for bad_pins in [set(), {classical_public}, {client.public_raw[:32]},
+                     None]:
+        with pytest.raises(HandshakeError):
+            server_accept_hybrid_authenticated(
+                result, relay.public_raw, confirm, proof, bad_pins)
+    # A v1 CA1 proof (classical identity) is not a v2 proof.
+    _rp, _rpub, _cp, _cpub, _s, _r, _k1, _c1, v1_proof = _auth_session()
+    assert len(v1_proof) == CLIENT_PROOF_LEN
+    with pytest.raises(HandshakeError):
+        server_accept_hybrid_authenticated(
+            result, relay.public_raw, confirm, v1_proof,
+            {client.public_raw})
+
+
+def test_hybrid_replay_cross_relay_and_mix_and_match_rejected():
+    relay, client, _st, _res, _k, _confirm, proof = _hybrid_session()
+    # Replay into a new session with the same relay+client.
+    state = client_start((SUITE_V2,))
+    result2 = server_respond_hybrid_identity(state.hello.encode(), relay)
+    _k2, confirm2, proof2 = client_finish_hybrid_authenticated(
+        state, result2.hello.encode(), relay.public_raw, client)
+    with pytest.raises(HandshakeError):
+        server_accept_hybrid_authenticated(
+            result2, relay.public_raw, confirm2, proof,
+            {client.public_raw})
+    # Proof bound to relay A presented as if for relay B.
+    other_relay = HybridIdentityPrivate.generate()
+    with pytest.raises(HandshakeError):
+        server_accept_hybrid_authenticated(
+            result2, other_relay.public_raw, confirm2, proof2,
+            {client.public_raw})
+    # Mix-and-match: Ed half of the pinned client + ML-DSA half of
+    # another identity (and vice versa) is a different hybrid key.
+    stranger = HybridIdentityPrivate.generate()
+    for composite in (
+            HybridIdentityPrivate(client.ed25519_private,
+                                  stranger.mldsa65_private),
+            HybridIdentityPrivate(stranger.ed25519_private,
+                                  client.mldsa65_private)):
+        _r, _c, _s, res, _kk, conf, comp_proof = _hybrid_session(
+            client_identity=composite, relay_identity=relay)
+        assert composite.public_raw != client.public_raw
+        with pytest.raises(HandshakeError):
+            server_accept_hybrid_authenticated(
+                res, relay.public_raw, conf, comp_proof,
+                {client.public_raw})
+
+
+def test_probe_over_memory_transport_hybrid_identity():
+    relay = HybridIdentityPrivate.generate()
+    client = HybridIdentityPrivate.generate()
+    client_t, server_t = _memory_pair()
+    thread = threading.Thread(
+        target=wan3.serve_once,
+        args=(server_t, None, 5),
+        kwargs={"hybrid_identity_private": relay,
+                "pinned_hybrid_client_publics": {client.public_raw}},
+        daemon=True)
+    thread.start()
+    report = wan3.probe(
+        client_t, b"", trials=5,
+        hybrid_identity_public_raw=relay.public_raw,
+        client_hybrid_identity_private=client)
+    thread.join(timeout=10)
+    assert report["identity_hybrid"] is True
+    assert report["client_authenticated"] is True
+    assert report["integrity_ok"] and report["echo_ok"] == 5
+    # Mixing classical and hybrid options is refused before any I/O.
+    with pytest.raises(HandshakeError):
+        wan3.probe(client_t, b"", trials=1,
+                   client_hybrid_identity_private=client)
+    classical_private, _pub = _identity()
+    with pytest.raises(HandshakeError):
+        wan3.serve_once(server_t, classical_private, 1,
+                        pinned_hybrid_client_publics={client.public_raw})
