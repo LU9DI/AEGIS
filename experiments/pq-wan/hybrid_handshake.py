@@ -31,7 +31,8 @@ pinned 1984-byte hybrid key. The v2 path never falls back to the
 classical-identity v1 path: a v1 offer/hello/proof presented to v2
 (or vice versa) is a downgrade and is rejected. Criterion:
 CRITERIO-PQ-IDENTIDADE.md. A pinned hybrid identity is still stable
-and linkable at the relay; Privacy Pass remains design-only.
+and linkable at the relay; unlinkability is the separate
+Privacy Pass slice (privacy_pass.py), not this identity path.
 
 Requires cryptography>=50 (onion-lab extra; ML-KEM landed in 47/48).
 No WAN/ZK/anonymity claim: this is key agreement between two nodes.
@@ -84,6 +85,12 @@ HYBRID_CLIENT_PROOF_LEN = (3 + HYBRID_IDENTITY_PK_LEN + 64
                            + MLDSA65_SIG_LEN)         # 5360, b"CA2"...
 RELAY_IDENTITY_DOMAIN_V2 = b"aegis-hybrid-relay-identity-v2\x00"
 CLIENT_AUTH_DOMAIN_V2 = b"aegis-hybrid-client-auth-v2\x00"
+# Main #261 (v1 suite, classical 32B relay, PQ client): same CA2 wire
+# shape/domain, but the signed message binds a 32B relay key + split
+# client keys, while v2 binds 1984B hybrid keys and a v2 transcript;
+# pin lengths differ, so neither verifier accepts the other's proof.
+CLIENT_AUTH_PQ_DOMAIN = CLIENT_AUTH_DOMAIN_V2
+CLIENT_PROOF_PQ_LEN = HYBRID_CLIENT_PROOF_LEN
 _P25519 = (1 << 255) - 19
 
 
@@ -660,3 +667,98 @@ def server_accept_hybrid_authenticated(
     return server_verify_hybrid_client_auth(
         result.transcript, relay_hybrid_public_raw, proof,
         pinned_hybrid_client_publics)
+
+
+# --- main #261: PQ client auth on v1 (classical relay identity) ---
+def _client_auth_pq_message(transcript: bytes, relay_public_raw: bytes,
+                            ed_public_raw: bytes,
+                            mldsa_public_raw: bytes) -> bytes:
+    return (CLIENT_AUTH_PQ_DOMAIN + transcript + relay_public_raw
+            + ed_public_raw + mldsa_public_raw)
+
+
+def client_finish_authenticated_pq(
+        state: ClientState, server_hello_raw: bytes,
+        identity_public_raw: bytes,
+        client_ed_private: Ed25519PrivateKey,
+        client_mldsa_private: MLDSA65PrivateKey,
+        ) -> tuple[bytes, bytes, bytes]:
+    """Hybrid-PQ authenticated finish: (session_key, confirm, proof).
+
+    Proof CA2 carries Ed25519 AND ML-DSA-65 signatures over the same
+    domain-separated message binding transcript, relay identity and
+    both client public keys. Missing either key type raises; there is
+    no classical-only or PQ-only variant of this path.
+    """
+    if not isinstance(client_ed_private, Ed25519PrivateKey) or \
+            not isinstance(client_mldsa_private, MLDSA65PrivateKey):
+        raise HandshakeError(
+            "hybrid client identity required: Ed25519 + ML-DSA-65 "
+            "(no single-signature fallback)")
+    session_key, client_confirm, transcript = _client_finish_core(
+        state, server_hello_raw, identity_public_raw)
+    ed_public_raw = client_ed_private.public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw)
+    mldsa_public_raw = client_mldsa_private.public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw)
+    message = _client_auth_pq_message(
+        transcript, identity_public_raw, ed_public_raw, mldsa_public_raw)
+    proof = (b"CA2" + ed_public_raw + mldsa_public_raw
+             + client_ed_private.sign(message)
+             + client_mldsa_private.sign(message))
+    return session_key, client_confirm, proof
+
+
+def server_verify_client_auth_pq(transcript: bytes,
+                                 relay_identity_public_raw: bytes,
+                                 proof: bytes,
+                                 pinned_client_pairs) -> tuple[bytes, bytes]:
+    """Verify a CA2 proof; return (ed_pub, mldsa_pub). Fail-closed:
+    empty/malformed pinned pairs, CA1/anonymous/malformed proof,
+    unpinned or mix-and-match pair, or EITHER signature invalid all
+    raise HandshakeError. The pin is the pair, so a valid Ed25519 key
+    of client A combined with a valid ML-DSA key of client B fails."""
+    try:
+        pinned = {(bytes(ed), bytes(pq)) for ed, pq in pinned_client_pairs}
+    except (TypeError, ValueError) as exc:
+        raise HandshakeError("pinned client pairs are required") from exc
+    if not pinned or any(len(ed) != 32 or len(pq) != MLDSA65_PK_LEN
+                         for ed, pq in pinned):
+        raise HandshakeError(
+            "pinned set must be non-empty (32B Ed25519, 1952B ML-DSA-65) "
+            "public-key pairs")
+    if len(transcript) != 32 or len(relay_identity_public_raw) != 32:
+        raise HandshakeError("transcript/relay identity must be 32 bytes")
+    if len(proof) != CLIENT_PROOF_PQ_LEN or not proof.startswith(b"CA2"):
+        raise HandshakeError("malformed hybrid client auth proof")
+    ed_public_raw = proof[3:35]
+    mldsa_public_raw = proof[35:35 + MLDSA65_PK_LEN]
+    ed_sig = proof[35 + MLDSA65_PK_LEN:35 + MLDSA65_PK_LEN + 64]
+    mldsa_sig = proof[35 + MLDSA65_PK_LEN + 64:]
+    if (ed_public_raw, mldsa_public_raw) not in pinned:
+        raise HandshakeError("hybrid client identity pair is not pinned")
+    message = _client_auth_pq_message(
+        transcript, relay_identity_public_raw,
+        ed_public_raw, mldsa_public_raw)
+    try:
+        Ed25519PublicKey.from_public_bytes(ed_public_raw).verify(
+            ed_sig, message)
+        MLDSA65PublicKey.from_public_bytes(mldsa_public_raw).verify(
+            mldsa_sig, message)
+    except (InvalidSignature, ValueError) as exc:
+        raise HandshakeError(
+            "hybrid client identity signature mismatch") from exc
+    return ed_public_raw, mldsa_public_raw
+
+
+def server_accept_authenticated_pq(result: ServerResult,
+                                   relay_identity_public_raw: bytes,
+                                   client_confirm: bytes, proof: bytes,
+                                   pinned_client_pairs) -> tuple[bytes, bytes]:
+    """Only acceptance path for a relay requiring hybrid-PQ client
+    auth: HMAC confirmation AND a valid CA2 pinned-pair proof over
+    this session's transcript. Never fall back to CA1 or anonymous."""
+    server_verify_client_confirm(result.session_key, client_confirm)
+    return server_verify_client_auth_pq(
+        result.transcript, relay_identity_public_raw, proof,
+        pinned_client_pairs)

@@ -23,10 +23,21 @@ padrão. Critério pré-declarado: `CRITERIO.md`. Doc do gate:
   downgrade v1↔v2 rejeitado nos dois sentidos, sem fallback
   clássico. Overhead local medido: 2667→11269 B no fio e p50
   0,95→2,13 ms (CPU compartilhada, n=100; não é WAN). Identidade
-  pinada segue linkável; Privacy Pass continua só desenho.
+  pinada segue linkável (não-linkabilidade é a fatia Privacy Pass
+  abaixo, separada). Coexiste com a via da main #261 (suite v1,
+  relay clássico 32 B, cliente PQ CA2 pinado em par
+  `server_accept_authenticated_pq`): mesmo formato CA2, mas
+  mensagem/transcript e tamanhos de pin distintos — nenhum
+  verificador aceita a prova do outro.
 - `admission_global.py` — buckets peer⊂grupo⊂pool⊂global; grupos não
   registrados dividem um pool de probation (10%), então inventar
   grupos/identidades não multiplica a cota (limite formal no módulo).
+- `privacy_pass.py` — tokens cegos estilo Privacy Pass (assinatura
+  cega RSA RSABSSA-SHA384-PSS, RFC 9474; critério em
+  `CRITERIO-PRIVACY-PASS.md`): emissor assina sem ver o nonce, resgate
+  de uso único com nullifier e loja com teto fail-closed. Protótipo
+  de pesquisa (pow Python não é constant-time, RSA não é PQ, wire não
+  é RFC 9578); não ligado em admissão/handshake.
 - `wan3_harness.py` — probe/serve com handshake PQ + eco AEAD sobre
   UDP direto (Tailscale/WireGuard/público) ou TURN (RFC 8656 subset).
   Credenciais só por env; via v2 opcional dos dois lados

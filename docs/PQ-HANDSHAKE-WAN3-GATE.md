@@ -133,8 +133,8 @@ fio 2667→11269 B (+8602 B, 4,2×; CH 1284→1300, SH 1284→4609, prova
 26 passed, 1 skipped (UDP do sandbox) em `experiments/pq-wan/`.
 
 Resíduos: identidade pinada continua estável/linkável no relay
-(autenticação ≠ anonimato; Privacy Pass/tokens cegos seguem só
-desenho, sem implementação). Hello/prova PQ reconhecíveis por
+(autenticação ≠ anonimato; Privacy Pass/tokens cegos são fatia
+separada já na main, não ligados a esta via de identidade). Hello/prova PQ reconhecíveis por
 tamanho, sem padding nesta fatia. Provisionamento/rotação/revogação
 fora de escopo; nenhuma chave real criada/commitada; sem auditoria
 independente da composição. WAN real segue bloqueada no mesmo gate
