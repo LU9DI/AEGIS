@@ -18,6 +18,12 @@ padrão. Critério pré-declarado: `CRITERIO.md`. Doc do gate:
 - `admission_global.py` — buckets peer⊂grupo⊂pool⊂global; grupos não
   registrados dividem um pool de probation (10%), então inventar
   grupos/identidades não multiplica a cota (limite formal no módulo).
+- `privacy_pass.py` — tokens cegos estilo Privacy Pass (assinatura
+  cega RSA RSABSSA-SHA384-PSS, RFC 9474; critério em
+  `CRITERIO-PRIVACY-PASS.md`): emissor assina sem ver o nonce, resgate
+  de uso único com nullifier e loja com teto fail-closed. Protótipo
+  de pesquisa (pow Python não é constant-time, RSA não é PQ, wire não
+  é RFC 9578); não ligado em admissão/handshake.
 - `wan3_harness.py` — probe/serve com handshake PQ + eco AEAD sobre
   UDP direto (Tailscale/WireGuard/público) ou TURN (RFC 8656 subset).
   Credenciais só por env. Sem gate items, `--check-config` sai 2.
