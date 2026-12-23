@@ -34,7 +34,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hybrid_handshake import (  # noqa: E402
-    HandshakeError, client_finish, client_start, server_respond,
+    HandshakeError, client_finish, client_finish_authenticated,
+    client_start, server_accept_authenticated, server_respond,
     server_verify_client_confirm,
 )
 
@@ -256,15 +257,30 @@ def _aead(key: bytes):
 
 
 def probe(transport, identity_public_raw: bytes, trials: int = 30,
-          payload_bytes: int = 1024) -> dict:
-    """One hop: hybrid handshake, then AEAD echo RTT/integrity trials."""
+          payload_bytes: int = 1024,
+          client_identity_private=None) -> dict:
+    """One hop: hybrid handshake, then AEAD echo RTT/integrity trials.
+
+    With client_identity_private, also sends a pinned-client auth
+    proof (see hybrid_handshake.client_finish_authenticated); the
+    relay must be serving with pinned_client_publics. Default is the
+    anonymous path, unchanged."""
     state = client_start()
     started = time.perf_counter()
     send_message(transport, state.hello.encode(), 1)
-    session_key, confirm = client_finish(
-        state, recv_message(transport), identity_public_raw)
+    server_hello = recv_message(transport)
+    proof = None
+    if client_identity_private is None:
+        session_key, confirm = client_finish(
+            state, server_hello, identity_public_raw)
+    else:
+        session_key, confirm, proof = client_finish_authenticated(
+            state, server_hello, identity_public_raw,
+            client_identity_private)
     handshake_ms = (time.perf_counter() - started) * 1e3
     send_message(transport, confirm, 2)
+    if proof is not None:
+        send_message(transport, proof, 4)
     aead, rtts, failures = _aead(session_key), [], 0
     payload = os.urandom(payload_bytes)
     for trial in range(trials):
@@ -279,7 +295,9 @@ def probe(transport, identity_public_raw: bytes, trials: int = 30,
                 rtts.append((time.perf_counter() - t0) * 1e3)
         except Exception:
             failures += 1
-    return {"handshake_ms": round(handshake_ms, 3), "trials": trials,
+    return {"handshake_ms": round(handshake_ms, 3),
+            "client_authenticated": proof is not None,
+            "trials": trials,
             "echo_ok": len(rtts), "echo_failures": failures,
             "rtt_p50_ms": round(statistics.median(rtts), 3) if rtts else None,
             "rtt_p95_ms": round(sorted(rtts)[max(0, int(len(rtts) * 0.95) - 1)], 3)
@@ -287,10 +305,25 @@ def probe(transport, identity_public_raw: bytes, trials: int = 30,
             "integrity_ok": failures == 0 and len(rtts) == trials}
 
 
-def serve_once(transport, identity_private, trials: int = 30) -> None:
+def serve_once(transport, identity_private, trials: int = 30,
+               pinned_client_publics=None) -> None:
+    """Serve one probe. With pinned_client_publics, acceptance is
+    fail-closed via server_accept_authenticated (confirm + pinned
+    proof); an anonymous/unpinned client is rejected before any echo.
+    Default (None) is the anonymous path, unchanged."""
     result = server_respond(recv_message(transport), identity_private)
     send_message(transport, result.hello.encode(), 1)
-    server_verify_client_confirm(result.session_key, recv_message(transport))
+    confirm = recv_message(transport)
+    if pinned_client_publics is None:
+        server_verify_client_confirm(result.session_key, confirm)
+    else:
+        from cryptography.hazmat.primitives.serialization import (
+            Encoding, PublicFormat)
+        relay_public = identity_private.public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw)
+        server_accept_authenticated(
+            result, relay_public, confirm, recv_message(transport),
+            pinned_client_publics)
     aead = _aead(result.session_key)
     for trial in range(trials):
         nonce = trial.to_bytes(12, "big")

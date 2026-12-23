@@ -10,6 +10,18 @@ pinned Ed25519 identity and both sides confirm with HMACs, so tampering
 with any field (offer list, nonce, key, ciphertext) breaks the
 handshake instead of silently changing the key.
 
+Client authentication (opt-in, fail-closed): the anonymous path above
+does NOT authenticate the client -- anyone can confirm. A relay that
+requires a known client must accept only via
+``server_accept_authenticated``: the client signs the session
+transcript + relay identity + its own long-term Ed25519 public key
+(domain-separated), and the relay checks the signature against a
+non-empty pinned set. Missing/malformed/unpinned/replayed proof is
+rejected; there is no fallback to the anonymous path. A pinned
+identity is stable, so the relay can link that client's sessions:
+authentication is not anonymity (blind tokens/Privacy Pass remain the
+unlinkable-credential follow-up).
+
 Requires cryptography>=50 (onion-lab extra; ML-KEM landed in 47/48).
 No WAN/ZK/anonymity claim: this is key agreement between two nodes.
 """
@@ -47,6 +59,8 @@ MLKEM_PK_LEN = 1184   # FIPS 203 ML-KEM-768
 MLKEM_CT_LEN = 1088
 NONCE_LEN = 32
 CONFIRM_LEN = 32
+CLIENT_AUTH_DOMAIN = b"aegis-hybrid-client-auth-v1\x00"
+CLIENT_PROOF_LEN = 3 + 32 + 64  # b"CA1" || client_pub || Ed25519 sig
 _P25519 = (1 << 255) - 19
 
 
@@ -184,6 +198,7 @@ def client_start(offered: tuple[bytes, ...] = (SUITE,)) -> ClientState:
 class ServerResult:
     hello: ServerHello
     session_key: bytes = field(repr=False)
+    transcript: bytes = field(default=b"", repr=False)
 
 
 def server_respond(client_hello_raw: bytes,
@@ -211,12 +226,12 @@ def server_respond(client_hello_raw: bytes,
     server_hello.signature = identity_private.sign(transcript)
     server_hello.confirm = hmac.new(session_key, b"server-confirm",
                                     hashlib.sha256).digest()
-    return ServerResult(server_hello, session_key)
+    return ServerResult(server_hello, session_key, transcript)
 
 
-def client_finish(state: ClientState, server_hello_raw: bytes,
-                  identity_public_raw: bytes) -> tuple[bytes, bytes]:
-    """Returns (session_key, client_confirm). Verifies pin + confirm."""
+def _client_finish_core(state: ClientState, server_hello_raw: bytes,
+                        identity_public_raw: bytes) -> tuple[bytes, bytes, bytes]:
+    """Returns (session_key, client_confirm, transcript)."""
     hello = ServerHello.decode(server_hello_raw)
     if hello.suite != SUITE:
         raise HandshakeError(f"downgrade rejected: server chose {hello.suite!r}")
@@ -244,7 +259,46 @@ def client_finish(state: ClientState, server_hello_raw: bytes,
         raise HandshakeError("server key confirmation mismatch")
     client_confirm = hmac.new(session_key, b"client-confirm",
                               hashlib.sha256).digest()
+    return session_key, client_confirm, transcript
+
+
+def client_finish(state: ClientState, server_hello_raw: bytes,
+                  identity_public_raw: bytes) -> tuple[bytes, bytes]:
+    """Anonymous finish: (session_key, client_confirm). Verifies pin +
+    confirm. Does NOT authenticate the client to the relay."""
+    session_key, client_confirm, _transcript_hash = _client_finish_core(
+        state, server_hello_raw, identity_public_raw)
     return session_key, client_confirm
+
+
+def _client_auth_message(transcript: bytes, relay_public_raw: bytes,
+                         client_public_raw: bytes) -> bytes:
+    return (CLIENT_AUTH_DOMAIN + transcript + relay_public_raw
+            + client_public_raw)
+
+
+def client_finish_authenticated(
+        state: ClientState, server_hello_raw: bytes,
+        identity_public_raw: bytes,
+        client_identity_private: Ed25519PrivateKey,
+        ) -> tuple[bytes, bytes, bytes]:
+    """Authenticated finish: (session_key, client_confirm, proof).
+
+    Proof = b"CA1" || client_pub(32) || Ed25519 sig(64) over the
+    domain-separated transcript + relay identity + client_pub, so it
+    cannot be replayed into another session or to another relay.
+    """
+    if not isinstance(client_identity_private, Ed25519PrivateKey):
+        raise HandshakeError(
+            "client identity private key required (no anonymous fallback)")
+    session_key, client_confirm, transcript = _client_finish_core(
+        state, server_hello_raw, identity_public_raw)
+    client_public_raw = client_identity_private.public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw)
+    signature = client_identity_private.sign(_client_auth_message(
+        transcript, identity_public_raw, client_public_raw))
+    proof = b"CA1" + client_public_raw + signature
+    return session_key, client_confirm, proof
 
 
 def server_verify_client_confirm(session_key: bytes,
@@ -253,3 +307,47 @@ def server_verify_client_confirm(session_key: bytes,
                         hashlib.sha256).digest()
     if not hmac.compare_digest(expected, client_confirm):
         raise HandshakeError("client key confirmation mismatch")
+
+
+def server_verify_client_auth(transcript: bytes,
+                              relay_identity_public_raw: bytes,
+                              proof: bytes,
+                              pinned_client_publics) -> bytes:
+    """Verify a client-auth proof; return the authenticated client
+    public key. Fail-closed: empty/invalid pinned set, malformed
+    proof, unpinned key, or bad signature all raise HandshakeError."""
+    try:
+        pinned = {bytes(k) for k in pinned_client_publics}
+    except TypeError as exc:
+        raise HandshakeError("pinned client set is required") from exc
+    if not pinned or any(len(k) != 32 for k in pinned):
+        raise HandshakeError(
+            "pinned client set must be non-empty 32-byte public keys")
+    if len(transcript) != 32 or len(relay_identity_public_raw) != 32:
+        raise HandshakeError("transcript/relay identity must be 32 bytes")
+    if len(proof) != CLIENT_PROOF_LEN or not proof.startswith(b"CA1"):
+        raise HandshakeError("malformed client auth proof")
+    client_public_raw, signature = proof[3:35], proof[35:]
+    if client_public_raw not in pinned:
+        raise HandshakeError("client identity is not pinned")
+    try:
+        Ed25519PublicKey.from_public_bytes(client_public_raw).verify(
+            signature, _client_auth_message(
+                transcript, relay_identity_public_raw, client_public_raw))
+    except InvalidSignature as exc:
+        raise HandshakeError("client identity signature mismatch") from exc
+    return client_public_raw
+
+
+def server_accept_authenticated(result: ServerResult,
+                                relay_identity_public_raw: bytes,
+                                client_confirm: bytes, proof: bytes,
+                                pinned_client_publics) -> bytes:
+    """The only acceptance path for a relay requiring client auth:
+    HMAC confirmation AND a valid pinned-client proof over this
+    session's transcript. Returns the authenticated client public key.
+    Never fall back to server_verify_client_confirm alone here."""
+    server_verify_client_confirm(result.session_key, client_confirm)
+    return server_verify_client_auth(
+        result.transcript, relay_identity_public_raw, proof,
+        pinned_client_publics)
