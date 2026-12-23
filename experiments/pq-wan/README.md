@@ -33,7 +33,16 @@ python3 -m pytest experiments/pq-wan/test_pq_wan.py -q   # também no CI via tes
 python3 experiments/pq-wan/wan3_harness.py --check-config --transport turn
 ```
 
-Gate de Lucas para WAN real: criar a TURN key (Cloudflare/Metered) no
-dashboard e guardar no cofre/env de cada nó (nunca chat/repo), ou
-fornecer 3 endereços Tailscale/WireGuard em redes distintas. Nenhuma
-conta/key/host foi criada nesta fatia; nenhuma medição WAN é alegada.
+- `cloudflare_turn.py` — suporte Cloudflare TURN: key só por env do
+  cofre (`AEGIS_CLOUDFLARE_TURN_KEY_ID`/`_API_TOKEN`), geração de
+  credenciais efêmeras (TTL 60–86400 s, padrão 3600) com validação
+  fail-closed e segredo redigido de repr/erro/log; alternativa
+  pré-gerada `AEGIS_TURN_*` mantida. Testes offline com mock HTTP em
+  `test_cloudflare_turn.py`. Passo mínimo do Lucas:
+  `docs/CLOUDFLARE-TURN.md`.
+
+Gate de Lucas para WAN real: criar a TURN key gratuita no dashboard
+Cloudflare e guardar no cofre/env de cada nó (nunca chat/repo; parar
+se pedir cartão), ou fornecer 3 endereços Tailscale/WireGuard em
+redes distintas. Nenhuma conta/key/host foi criada por agente;
+nenhuma medição WAN é alegada — segue `PASSA_LOCAL_SEM_CLAIM_WAN`.
