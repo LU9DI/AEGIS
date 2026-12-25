@@ -51,6 +51,10 @@ The full-history archive contains 458 ZIP entries, including 246 current-source 
 
 See [the GitHub/recovery audit](recovery/AEGIS-GITHUB-AUDIT-2026-10-10.md) for the latest verification, test results, gaps and security findings.
 
+## Product and architecture idea register
+
+The [product and architecture idea register](docs/PRODUCT-AND-ARCHITECTURE-IDEA-REGISTER-2026-12-15.md) consolidates AEGIS's product invariants, anonymity-network design, PIR research, transport alternatives, ad blocking, company-funded inventory, optional Pro tier, payment unlinkability and release gates. It distinguishes accepted policy from candidates and unimplemented research.
+
 ## Privacy and low-latency architecture guide
 
 The new [didactic architecture roadmap](docs/architecture/PRIVACY-PERFORMANCE-ROADMAP.md) consolidates the privacy and performance proposals into one navigable guide. It explains core concepts, separates complementary controls from competing architecture choices, records the threat-model caveats, defines benchmark requirements, and gives a staged implementation sequence.
