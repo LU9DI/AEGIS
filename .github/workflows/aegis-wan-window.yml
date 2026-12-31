@@ -11,14 +11,14 @@ jobs:
     timeout-minutes: 15
     strategy: {matrix: {role: [middle, exit]}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: node experiments/wan-r0/node.mjs --role=${{ matrix.role }} --hub=${{ inputs.hub }} --duration-min=8
         env: {AEGIS_WAN_TOKEN: "${{ secrets.AEGIS_WAN_TOKEN }}"}
   client:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           sleep 20
           node experiments/wan-r0/node.mjs --role=client --hub=${{ inputs.hub }} --probes=30 --interval-ms=1000 --operators=actions,render,actions --asns=8075,${{ inputs.render_asn }},8075 | tee manifest.json
